@@ -28,6 +28,7 @@ assert.deepEqual(ordenar(['Etiqueta_Termica'], 'Etiqueta_Termica'), []);
     assert.equal(await itens(), 1, 'o lote volta depois de reiniciar a ponte');
     r = await q.pedir('POST', '/api/folha/separacao', { ids: ['a1'] });
     assert.equal(r.status, 200, r.txt); assert.equal(r.json.situacao, 'impresso');
+    assert(r.json.args.includes('sides=two-sided-long-edge'), 'sem escolher, sai frente e verso pelo lado maior');
     const pdfs = q.impressos().filter((f) => f.startsWith('folha-Brother_Teste'));
     assert.equal(pdfs.length, 1);
     assert.equal(fs.readFileSync(path.join(q.saida, pdfs[0])).subarray(0, 5).toString(), '%PDF-');
@@ -39,6 +40,10 @@ assert.deepEqual(ordenar(['Etiqueta_Termica'], 'Etiqueta_Termica'), []);
     r = await q.pedir('POST', '/api/folha/separacao', { ids: [] });
     assert(r.status >= 400 && r.json.erro, 'sem seleção: erro claro');
     assert.equal((await q.pedir('POST', '/api/folha/separacao', { ids: ['a1'] }, { origin: 'https://site-qualquer.com' })).status, 403);
+    for (const [lados, esperado] of [['curto', 'two-sided-short-edge'], ['frente', 'one-sided'], ['longo', 'two-sided-long-edge'], ['constructor', 'two-sided-long-edge'], [undefined, 'two-sided-long-edge']]) {
+      const x = await q.pedir('POST', '/api/folha/separacao', { ids: ['a1'], lados });
+      assert(x.json.args.includes(`sides=${esperado}`), `${lados} -> ${esperado}; a escolha de uma impressão não fica para a próxima`);
+    }
     await q.pedir('POST', '/api/folha/separacao', { ids: ['a1'], fila: 'HP_Teste' });
     assert.equal((await q.pedir('GET', '/api/folha/impressoras')).json.escolhida, 'HP_Teste', 'lembra a última impressora');
     console.log('ok: checklist direto na impressora de folha; lote sobrevive a imprimir, baixar e reiniciar');

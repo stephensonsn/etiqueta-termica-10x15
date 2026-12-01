@@ -114,10 +114,11 @@ export function Separacao() {
   })
 
   const { data: folha } = useFolha()
+  const [lados, setLados] = useState<'longo' | 'curto' | 'frente'>('longo') // toda abertura começa em frente e verso
   const [filaEscolhida, setFilaEscolhida] = useState('')
   const fila = filaEscolhida || folha?.escolhida || ''
   const impressao = useMutation({
-    mutationFn: () => api<{ fila: string; situacao: 'impresso' | 'fila' }>('/api/folha/separacao', { fila, ids: [...selecao], allow_partial: parciais > 0 }),
+    mutationFn: () => api<{ fila: string; situacao: 'impresso' | 'fila' }>('/api/folha/separacao', { fila, lados, ids: [...selecao], allow_partial: parciais > 0 }),
     onSuccess: (r) => (r.situacao === 'impresso'
       ? toast.success(`Checklist enviado para ${nomeImpressora(r.fila)}.`)
       : toast.warning(`Na fila da ${nomeImpressora(r.fila)}. Confira se ela está ligada e com papel.`)),
@@ -147,6 +148,16 @@ export function Separacao() {
             <Select value={fila} onValueChange={setFilaEscolhida}>
               <SelectTrigger className='w-52' aria-label='Impressora do checklist'><SelectValue /></SelectTrigger>
               <SelectContent>{folha.filas.map((f) => <SelectItem key={f} value={f}>{nomeImpressora(f)}</SelectItem>)}</SelectContent>
+            </Select>
+          )}
+          {!!folha?.filas.length && (
+            <Select value={lados} onValueChange={(v) => setLados(v as typeof lados)}>
+              <SelectTrigger className='w-52' aria-label='Lados da folha'><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value='longo'>Frente e verso, lado maior</SelectItem>
+                <SelectItem value='curto'>Frente e verso, lado menor</SelectItem>
+                <SelectItem value='frente'>Só frente</SelectItem>
+              </SelectContent>
             </Select>
           )}
           <Button onClick={() => gerar('imprimir')} disabled={!escolhidos.length || !fila || impressao.isPending}>

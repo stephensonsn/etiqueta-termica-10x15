@@ -148,7 +148,7 @@ const servidor = http.createServer(async (req, res) => {
           const fila = String(b.fila || '') || (await folha.impressoras(cfg.impressoraFolha)).escolhida;
           const r = await separacao.repassar('POST', 'pdf', JSON.stringify({ ids: b.ids, allow_partial: b.allow_partial === true }));
           if (r.status !== 200) return json(JSON.parse(r.corpo), r.status);
-          const feito = await folha.imprimirPdf(r.corpo, fila);
+          const feito = await folha.imprimirPdf(r.corpo, fila, Object.hasOwn(folha.LADOS, b.lados) ? b.lados : 'longo');
           salvarConfig({ impressoraFolha: fila }); // da próxima vez já vem escolhida
           log(`separação enviada para ${fila} (${feito.trabalho || 'sem número'}): ${feito.situacao}`);
           return json(feito);

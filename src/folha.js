@@ -24,20 +24,21 @@ async function impressoras(escolhida = '') {
   return { filas: lista, escolhida: lista.includes(escolhida) ? escolhida : lista[0] || '' };
 }
 
-// A4 sem ajuste de escala, sempre frente e verso virando pelo lado maior (como folha de livro)
-const argsLp = (fila, arq) => ['-d', fila, '-t', 'Separação do dia', '-o', 'media=A4', '-o', 'sides=two-sided-long-edge', '-o', 'print-scaling=none', arq];
+// Padrão: frente e verso virando pelo lado maior (como folha de livro); a tela pode trocar a cada impressão.
+const LADOS = { longo: 'two-sided-long-edge', curto: 'two-sided-short-edge', frente: 'one-sided' };
+const argsLp = (fila, arq, lados = 'longo') => ['-d', fila, '-t', 'Separação do dia', '-o', 'media=A4', '-o', `sides=${LADOS[lados] || LADOS.longo}`, '-o', 'print-scaling=none', arq];
 
 // Devolve { fila, trabalho, situacao }: "impresso" quando o macOS terminou de mandar; "fila" se ainda espera.
-async function imprimirPdf(pdf, fila) {
+async function imprimirPdf(pdf, fila, lados = 'longo') {
   if (pdf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error('o checklist não veio em PDF');
   const { filas } = await impressoras();
   if (!filas.includes(fila)) throw new Error('escolha uma impressora de folha instalada neste Mac');
-  if (SAIDA_TESTE) { fs.writeFileSync(path.join(SAIDA_TESTE, `folha-${fila}-${Date.now()}.pdf`), pdf); return { fila, trabalho: `${fila}-1`, situacao: 'impresso' }; }
+  if (SAIDA_TESTE) { fs.writeFileSync(path.join(SAIDA_TESTE, `folha-${fila}-${Date.now()}.pdf`), pdf); return { fila, trabalho: `${fila}-1`, situacao: 'impresso', args: argsLp(fila, 'x.pdf', lados) }; }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'separacao-'));
   const arq = path.join(dir, 'Separacao.pdf');
   try {
     fs.writeFileSync(arq, pdf, { mode: 0o600 });
-    const saida = await rodar('/usr/bin/lp', argsLp(fila, arq), 30000);
+    const saida = await rodar('/usr/bin/lp', argsLp(fila, arq, lados), 30000);
     const trabalho = (saida.match(/\b(\S+-\d+)\b/) || [])[1] || '';
     for (let i = 0; i < 20 && trabalho; i++) {
       await new Promise((r) => setTimeout(r, 1000));
@@ -48,4 +49,4 @@ async function imprimirPdf(pdf, fila) {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-module.exports = { impressoras, imprimirPdf, ordenar, argsLp };
+module.exports = { impressoras, imprimirPdf, ordenar, argsLp, LADOS };
