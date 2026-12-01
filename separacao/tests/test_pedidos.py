@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pedidos import (ErroImportacao, finais_unicos, extrair_xlsx, importar_documento, mesclar,
+from pedidos import (ErroImportacao, finais_unicos, ordenar_separacao, secoes_separacao, extrair_xlsx, importar_documento, mesclar,
                      pacotes_parciais, quantidade, selecionar_codigo)
 from pdf_checklist import gerar_pdf
 
@@ -124,6 +124,33 @@ class TestPedidos(unittest.TestCase):
             if c['text'] == 'Etiqueta impressa':
                 c['text'] = 'Etiqueta pronta para impressão'
         self.assertEqual(len(importar_documento(doc, 'ml.xlsx')[0]), 3)
+
+    def test_ordem_por_sku_maior_quantidade_primeiro(self):
+        def it(grupo, sku, q, **k):
+            return dict(dict(channel='Mercado Livre', order=grupo, package='', buyer='C', code='4800000' + grupo, tracking='',
+                             title='P ' + sku, sku=sku, product_id='MLB' + sku, variation='', quantity=q, group=grupo, id=grupo + sku,
+                             ship_date='', final=grupo), **k)
+        lote = [it('1001', 'A', 1), it('1002', 'B', 1), it('1003', 'A', 1), it('1004', 'B', 4), it('1005', 'A', 2),
+                it('1006', 'A', 9), it('1006', 'B', 1), it('1007', 'b ', 1)]
+        self.assertEqual([i['group'] for i in ordenar_separacao(lote)],
+                         ['1004', '1002', '1007', '1005', '1001', '1003', '1006', '1006'])
+        self.assertEqual(secoes_separacao(lote)[-1][1], None)  # pacote misto inteiro, no fim
+        self.assertEqual(sorted(map(id, ordenar_separacao(lote))), sorted(map(id, lote)))  # ninguém some nem dobra
+        # sem SKU: o anúncio e a variação separam os produtos
+        x = [it('1', '', 1, product_id='M1', variation='Azul'), it('2', '', 1, product_id='M1', variation='Rosa'),
+             it('3', '', 1, product_id='M1', variation='azul')]
+        self.assertEqual([i['group'] for i in ordenar_separacao(x)], ['1', '3', '2'])
+        # plataformas separadas, a de mais unidades primeiro, mesmo com SKU igual nas duas e planilhas juntadas
+        tt = [it('2001', 'A', 30, channel='TikTok Shop'), it('2002', 'B', 1, channel='TikTok Shop')]
+        um, _ = mesclar(lote[:3], tt[:1])
+        junto, _ = mesclar(um, lote[3:] + tt[1:])
+        outra, _ = mesclar(lote[3:] + tt[1:], lote[:3] + tt[:1])
+        for l in (junto, outra):
+            self.assertEqual([i['channel'] for i in l], ['TikTok Shop'] * 2 + ['Mercado Livre'] * 8)
+            self.assertEqual([i['group'] for i in l][:4], ['2001', '2002', '1004', '1002'])
+        self.assertTrue(gerar_pdf(junto).startswith(b'%PDF'))
+        self.assertTrue(gerar_pdf(lote * 1).startswith(b'%PDF'))
+        self.assertTrue(gerar_pdf([it(str(5000 + n), 'S%d' % (n % 7), 1 + n % 3) for n in range(120)]).startswith(b'%PDF'))
 
     def test_reimportar_nao_duplica(self):
         itens, _ = importar_documento(pacote_ml(), 'um.xlsx')

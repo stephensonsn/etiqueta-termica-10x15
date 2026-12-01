@@ -302,6 +302,52 @@ def importar_documento(documento, origem, canceladas=None):
     return itens, avisos
 
 
+def chave_produto(item):
+    # O que se pega na prateleira: o SKU; sem SKU, o anúncio e a variação.
+    sku = (item.get('sku') or '').strip().upper()
+    return ('sku', sku) if sku else ('anuncio', item.get('product_id') or normalizar(item.get('title') or ''),
+                                     normalizar(item.get('variation') or ''))
+
+
+def secoes_separacao(itens):
+    """Ordem de separação, sobre o lote inteiro (não importa de qual planilha veio cada pedido).
+
+    Lista de (plataforma, produto ou None, itens): plataforma com mais unidades primeiro; dentro dela,
+    mesmo SKU junto, do produto com mais unidades para o com menos; dentro do produto, o pacote com mais
+    unidades primeiro. Pacote com produtos diferentes não se divide: vai inteiro para o fim da
+    plataforma dele (produto None).
+    """
+    unidades = lambda lista: sum(i.get('quantity', 0) for i in lista)
+    # empate: pelo código, para a ordem não depender de qual planilha entrou primeiro
+    ordem = lambda pac: (-unidades(pac), str(pac[0].get('code') or pac[0].get('order')))
+    canais = {}
+    for i in itens:
+        canais.setdefault(i.get('channel'), {}).setdefault(i.get('group'), []).append(i)
+    saida = []
+    for canal, pacotes in sorted(canais.items(), key=lambda c: (-sum(map(unidades, c[1].values())), str(c[0]))):
+        produtos, mistos = {}, []
+        for pacote in pacotes.values():
+            chaves = {chave_produto(i) for i in pacote}
+            if len(chaves) > 1:
+                mistos.append(sorted(pacote, key=lambda i: -i.get('quantity', 0)))
+            else:
+                produtos.setdefault(chaves.pop(), []).append(pacote)
+        secoes = []
+        for chave, lista in produtos.items():
+            lista.sort(key=ordem)
+            secoes.append((canal, chave, [i for pac in lista for i in pac]))
+        secoes.sort(key=lambda s: (-unidades(s[2]), s[1]))
+        if mistos:
+            mistos.sort(key=ordem)
+            secoes.append((canal, None, [i for pac in mistos for i in pac]))
+        saida += secoes
+    return saida
+
+
+def ordenar_separacao(itens):
+    return [i for _, _, lista in secoes_separacao(itens) for i in lista]
+
+
 def mesclar(atuais, novos, canceladas=()):
     # Cancelada sai do lote mesmo que outra planilha (mais velha, em qualquer ordem) ainda a traga como pronta.
     if canceladas:
@@ -323,7 +369,7 @@ def mesclar(atuais, novos, canceladas=()):
             duplicados += 1
         else:
             resultado[item['id']] = item
-    return finais_unicos(list(resultado.values())), duplicados
+    return ordenar_separacao(finais_unicos(list(resultado.values()))), duplicados
 
 
 def selecionar_codigo(itens, texto):

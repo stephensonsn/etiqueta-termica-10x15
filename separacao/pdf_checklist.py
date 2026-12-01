@@ -6,7 +6,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo
 
-from pedidos import finais_unicos, normalizar
+from pedidos import chave_produto, finais_unicos, normalizar, secoes_separacao
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4
@@ -56,6 +56,8 @@ def gerar_pdf(itens, parciais=(), nomes=None):
         itens = finais_unicos([dict(i) for i in itens])
     if not itens:
         raise ValueError('Selecione pelo menos um produto.')
+    secoes = secoes_separacao(itens)
+    itens = [i for _, _, lista in secoes for i in lista]
     normal, negrito = fontes()
     estilo = ParagraphStyle('body', fontName=normal, fontSize=8.5, leading=10.5, textColor=INK)
     pequeno = ParagraphStyle('small', parent=estilo, fontSize=7.1, leading=8.8, textColor=MUTED)
@@ -94,8 +96,14 @@ def gerar_pdf(itens, parciais=(), nomes=None):
     historia = [topo]
     if parciais:
         historia += [p(f'<b>SELEÇÃO PARCIAL: {len(parciais)} pacote(s) com produtos não incluídos neste checklist.</b>', estilo), Spacer(1, 7)]
-    # Uma linha por produto; o pacote (final, nome e conferências) ocupa as linhas de todos os produtos dele.
-    ordem = sorted(range(len(itens)), key=lambda n: indices[itens[n]['group']])
+    # Por plataforma e, dentro dela, uma seção por produto (mesmo SKU), da maior quantidade para a menor. Uma linha por produto; o pacote (final, nome e conferências) ocupa as linhas de todos os produtos dele.
+    mistos = [i for _, chave, lista in secoes if chave is None for i in lista]
+    abre = {id(lista[0]): (chave, lista) for _, chave, lista in secoes}  # 1º item de cada seção
+    canal_atual = None
+    canal_est = ParagraphStyle('channel', parent=estilo, fontName=negrito, fontSize=11.5, leading=14, textColor=colors.white)
+    canal_tot = ParagraphStyle('chtot', parent=canal_est, alignment=TA_RIGHT)
+    titulo_sec = ParagraphStyle('section', parent=estilo, fontName=negrito, fontSize=10, leading=12)
+    total_sec = ParagraphStyle('sectot', parent=titulo_sec, alignment=TA_RIGHT)
     dados = [[p('Final na etiqueta', cabecalho_c), p('Destinatário / etiqueta', cabecalho), p('Produto', cabecalho),
               p('Qtd.', cabecalho_c), p('Separado e embalado', cabecalho_c), p('Despa-<br/>chado', cabecalho_c)]]
     comandos = [('BACKGROUND', (0, 0), (-1, 0), INK), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
@@ -103,8 +111,34 @@ def gerar_pdf(itens, parciais=(), nomes=None):
                 ('TOPPADDING', (0, 0), (-1, -1), 4), ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
                 ('ALIGN', (0, 0), (0, -1), 'CENTER'), ('ALIGN', (3, 0), (-1, -1), 'CENTER')]
     inicio = {}
-    for n in ordem:
-        item = itens[n]
+    for item in itens:
+        novo_canal = item['channel'] != canal_atual
+        if novo_canal:
+            canal_atual = item['channel']
+            do_canal = [i for i in itens if i['channel'] == canal_atual]
+            dados.append([p(seguro(canal_atual), canal_est), '',
+                          p(f'{plural(sum(i["quantity"] for i in do_canal), "unidade", "unidades")} '
+                            f'<font name="{normal}" size="8">em {plural(len({i["group"] for i in do_canal}), "pacote", "pacotes")}</font>', canal_tot), '', '', ''])
+            c = len(dados) - 1
+            comandos += [('SPAN', (0, c), (1, c)), ('SPAN', (2, c), (5, c)), ('BACKGROUND', (0, c), (-1, c), colors.HexColor('#3F5A66'))]
+        if id(item) in abre:
+            produto, lista = abre[id(item)]
+            un, pac = sum(i['quantity'] for i in lista), len({i['group'] for i in lista})
+            if produto is None:
+                nome, total = 'Pacotes com produtos diferentes', plural(pac, 'pacote', 'pacotes')
+            else:
+                # o título que mais aparece; o mesmo SKU pode ter anúncios com nomes diferentes
+                nome = Counter(i['title'] for i in lista).most_common(1)[0][0]
+                ref = lista[0]['sku'] or lista[0]['variation'] or lista[0]['product_id']
+                nome = f'{seguro(nome)} <font name="{normal}" size="7.5" color="#465D67">{seguro(("SKU " if lista[0]["sku"] else "") + (ref or ""))}</font>'
+                total = f'{plural(un, "unidade", "unidades")} <font name="{normal}" size="7.5">em {plural(pac, "pacote", "pacotes")}</font>'
+                extra = sum(i['quantity'] for i in mistos if i['channel'] == item['channel'] and chave_produto(i) == produto)
+                if extra:
+                    total += f'<br/><font name="{normal}" size="7">mais {extra} no fim, com outros produtos</font>'
+            dados.append([p(nome, titulo_sec), '', '', p(total, total_sec), '', ''])
+            c = len(dados) - 1
+            comandos += [('SPAN', (0, c), (2, c)), ('SPAN', (3, c), (5, c)), ('BACKGROUND', (0, c), (-1, c), colors.HexColor('#D5DEE2')),
+                         ('NOSPLIT', (0, c - 1 if novo_canal else c), (-1, c + 1))]
         chave = item['group']
         primeira = chave not in inicio
         if primeira:
