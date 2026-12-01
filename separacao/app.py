@@ -11,6 +11,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import threading
+import time
 from urllib.error import URLError
 from urllib.request import urlopen
 import webbrowser
@@ -44,6 +45,48 @@ def nomes_das_etiquetas():
     return {str(p.get('rastreio') or p.get('id')): p['nome'] for p in fila_da_ponte() if p.get('nome')}
 
 
+# ---------- lote em disco: sobrevive a reiniciar a ponte ----------
+LOTE_DIAS = 2  # mesmo prazo do histórico da Fila
+
+
+def arquivo_lote():
+    if os.environ.get('SEPARACAO_LOTE'):
+        return Path(os.environ['SEPARACAO_LOTE'])
+    # só o processo aberto pela ponte guarda o lote (a tela avulsa e os testes não mexem nele)
+    if not os.environ.get('SEPARACAO_TOKEN'):
+        return None
+    dados = Path(os.environ.get('ETIQUETA_DADOS') or Path(__file__).resolve().parents[1])
+    return dados / 'logs' / 'separacao-lote.json'
+
+
+def guardar_lote():
+    arq = arquivo_lote()
+    if not arq:
+        return
+    try:
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        tmp = arq.with_suffix('.tmp')
+        tmp.write_text(json.dumps({'state': STATE, 'pendentes': PENDENTES, 'canceladas': sorted(map(list, CANCELADAS))},
+                                  ensure_ascii=False), encoding='utf-8')
+        os.chmod(tmp, 0o600)  # tem nome de cliente: só o dono lê
+        tmp.replace(arq)      # troca atômica: nunca fica meio arquivo
+    except OSError:
+        pass
+
+
+def carregar_lote():
+    arq = arquivo_lote()
+    try:
+        if not arq or time.time() - arq.stat().st_mtime > LOTE_DIAS * 86400:
+            return
+        d = json.loads(arq.read_text(encoding='utf-8'))
+        STATE.update({k: d['state'][k] for k in ('items', 'files', 'warnings')})
+        PENDENTES[:] = d['pendentes']
+        CANCELADAS.update(tuple(c) for c in d['canceladas'])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+
+
 def atualizar_pendentes():
     if not PENDENTES:
         return
@@ -54,6 +97,7 @@ def atualizar_pendentes():
         ids = {i['id'] for i in liberados}
         PENDENTES[:] = [i for i in PENDENTES if i['id'] not in ids]
         STATE['warnings'] = [w for w in STATE['warnings'] if not any(w.startswith(aviso_pendente(i)) for i in liberados)]
+        guardar_lote()
 
 
 def aviso_pendente(item):
@@ -161,6 +205,7 @@ class Handler(BaseHTTPRequestHandler):
             STATE.update(items=juntos, files=list(dict.fromkeys(STATE['files'] + nomes)),
                          warnings=sorted(dict.fromkeys(STATE['warnings'] + avisos), key=lambda a: not a.startswith('CANCELADA')))
             atualizar_pendentes()
+            guardar_lote()
             return dict(STATE, added=adicionados, duplicates=repetidos)
         if self.path == '/api/match':
             return {'ids': selecionar_codigo(STATE['items'], str(data.get('code', '')))}
@@ -168,6 +213,7 @@ class Handler(BaseHTTPRequestHandler):
             CANCELADAS.clear()
             PENDENTES.clear()
             STATE.update(items=[], files=[], warnings=[])
+            guardar_lote()
             return {'ok': True}
         if self.path == '/api/pdf':
             ids = data.get('ids')
@@ -214,6 +260,7 @@ def main():
     except OSError:
         print(f'A porta {args.port} está ocupada por outro programa. Execute com --port 9176.')
         raise SystemExit(1)
+    carregar_lote()
     if os.environ.get('SEPARACAO_TOKEN'):
         threading.Thread(target=vigiar_pai, args=(os.getppid(),), daemon=True).start()
     print(f'\nSeparação de pedidos: {url}\n')

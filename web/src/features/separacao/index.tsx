@@ -51,14 +51,16 @@ export function Separacao() {
   const [confirmarNovo, setConfirmarNovo] = useState(false)
   const [arrastando, setArrastando] = useState(false)
   const entrada = useRef<HTMLInputElement>(null)
-  const iniciado = useRef(false)
+  const vistos = useRef<Set<string>>(new Set())
 
-  // Ao abrir: marca só os pacotes do dia (hoje e atrasados).
+  // Marca só os pacotes do dia (hoje e atrasados): ao abrir e também o que chegar com a tela aberta
+  // (planilha nova, etiqueta que acabou de sair). O que a pessoa desmarcou continua desmarcado.
   useEffect(() => {
-    if (!data || iniciado.current) return
-    iniciado.current = true
+    if (!data) return
     const dia = gruposDoDia(data.items)
-    setSelecao(new Set(data.items.filter((i) => dia.has(i.group)).map((i) => i.id)))
+    const novos = data.items.filter((i) => !vistos.current.has(i.id))
+    vistos.current = new Set(data.items.map((i) => i.id))
+    setSelecao((s) => new Set([...[...s].filter((id) => vistos.current.has(id)), ...novos.filter((i) => dia.has(i.group)).map((i) => i.id)]))
   }, [data])
 
   const doDia = useMemo(() => gruposDoDia(itens), [itens])

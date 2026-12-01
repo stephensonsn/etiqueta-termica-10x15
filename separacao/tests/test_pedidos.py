@@ -179,6 +179,32 @@ class TestPedidos(unittest.TestCase):
             importar_documento(d, 'x.xlsx', set(), p2)
             self.assertEqual(p2, [], st)
 
+    def test_lote_sobrevive_a_reiniciar(self):
+        import tempfile
+        import app
+        with tempfile.TemporaryDirectory() as d:
+            os.environ['SEPARACAO_LOTE'] = os.path.join(d, 'logs', 'lote.json')
+            antes = (dict(app.STATE), list(app.PENDENTES), set(app.CANCELADAS))
+            try:
+                itens, _ = importar_documento(pacote_ml(), 'ml.xlsx')
+                app.STATE.update(items=itens, files=['ml.xlsx'], warnings=['w'])
+                app.PENDENTES[:] = itens[:1]
+                app.CANCELADAS.update({chave_item(itens[2])})
+                app.guardar_lote()
+                self.assertEqual(os.stat(os.environ['SEPARACAO_LOTE']).st_mode & 0o777, 0o600)
+                app.STATE.update(items=[], files=[], warnings=[]); app.PENDENTES.clear(); app.CANCELADAS.clear()
+                app.carregar_lote()
+                self.assertEqual((app.STATE['items'], app.STATE['files'], len(app.PENDENTES)), (itens, ['ml.xlsx'], 1))
+                self.assertIn(chave_item(itens[2]), app.CANCELADAS)
+                # velho demais ou arquivo quebrado: começa vazio, sem cair
+                app.STATE.update(items=[]); os.utime(os.environ['SEPARACAO_LOTE'], (1, 1)); app.carregar_lote()
+                self.assertEqual(app.STATE['items'], [])
+                Path(os.environ['SEPARACAO_LOTE']).write_text('{quebrado'); app.carregar_lote()
+                self.assertEqual(app.STATE['items'], [])
+            finally:
+                del os.environ['SEPARACAO_LOTE']
+                app.STATE.update(antes[0]); app.PENDENTES[:] = antes[1]; app.CANCELADAS.clear(); app.CANCELADAS.update(antes[2])
+
     def test_reimportar_nao_duplica(self):
         itens, _ = importar_documento(pacote_ml(), 'um.xlsx')
         copia = copy.deepcopy(itens)

@@ -123,7 +123,7 @@ export type ItemSeparacao = {
 export type EstadoSeparacao = { items: ItemSeparacao[]; files: string[]; warnings: string[] }
 
 export const useSeparacao = () =>
-  useQuery({ queryKey: ['separacao'], queryFn: () => api<EstadoSeparacao>('/api/separacao/state'), refetchInterval: 30000 })
+  useQuery({ queryKey: ['separacao'], queryFn: () => api<EstadoSeparacao>('/api/separacao/state'), refetchInterval: 5000 })
 
 // ---------- configuração e Mercado Livre (impressão automática) ----------
 export const salvarConfig = (parcial: Record<string, unknown>) => api<Config>('/api/config', parcial)
