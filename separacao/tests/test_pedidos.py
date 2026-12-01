@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pedidos import (ErroImportacao, chave_item, finais_unicos, liberar_pelas_etiquetas, ordenar_separacao, secoes_separacao, extrair_xlsx, importar_documento, mesclar,
+from pedidos import (ErroImportacao, chave_item, finais_unicos, liberar_pelas_etiquetas, nome_proprio, ordenar_separacao, secoes_separacao, extrair_xlsx, importar_documento, mesclar,
                      pacotes_parciais, quantidade, selecionar_codigo)
 from pdf_checklist import gerar_pdf
 
@@ -204,6 +204,15 @@ class TestPedidos(unittest.TestCase):
             finally:
                 del os.environ['SEPARACAO_LOTE']
                 app.STATE.update(antes[0]); app.PENDENTES[:] = antes[1]; app.CANCELADAS.clear(); app.CANCELADAS.update(antes[2])
+
+    def test_nome_proprio(self):
+        import json
+        casos = Path(__file__).resolve().parents[2] / 'teste' / 'nomes-casos.json'
+        if not casos.exists():
+            self.skipTest('instalação sem a pasta teste')
+        for entra, sai in json.loads(casos.read_text(encoding='utf-8')):
+            self.assertEqual(nome_proprio(entra), sai)
+            self.assertEqual(nome_proprio(sai), sai)
 
     def test_reimportar_nao_duplica(self):
         itens, _ = importar_documento(pacote_ml(), 'um.xlsx')

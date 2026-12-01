@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FileDown, FileSpreadsheet, LoaderCircle, Printer, RotateCcw, ScanLine, Search, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
-import { numero, plural } from '@/lib/formato'
+import { nomeProprio, numero, plural } from '@/lib/formato'
 import { api, ErroPonte, type EstadoSeparacao, type ItemSeparacao, useSeparacao, nomeImpressora, useFolha } from '@/lib/ponte'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -278,7 +278,7 @@ export function Separacao() {
                   <Button variant='link' size='sm' className='h-auto p-0 text-xs' onClick={() => pacote(i.group)}>Marcar o pacote</Button>
                 </TableCell>
                 <TableCell className='max-w-48'>
-                  <div className='truncate font-medium'>{i.buyer || 'Não informado'}</div>
+                  <div className='truncate font-medium'>{nomeProprio(i.buyer) || 'Não informado'}</div>
                   <div className='text-xs text-muted-foreground tabular-nums'>Pedido {i.order}</div>
                 </TableCell>
                 <TableCell className='min-w-56 max-w-md'>

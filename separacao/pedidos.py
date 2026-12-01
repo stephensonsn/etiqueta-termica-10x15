@@ -328,6 +328,27 @@ def importar_documento(documento, origem, canceladas=None, pendentes=None):
     return itens, avisos
 
 
+PARTICULAS = {'de', 'da', 'do', 'das', 'dos', 'e', 'di', 'del', 'della'}
+
+
+def nome_proprio(texto):
+    # "CAROLINA DE SOUZA" ou "carolina de souza" -> "Carolina de Souza". Casos em teste/nomes-casos.json
+    # (mesma regra de src/endereco/padrao.js e web/src/lib/formato.ts). Grafia mista (McDonald) fica como veio.
+    tudo_maiusculo = str(texto or '') == str(texto or '').upper()
+
+    def palavra(p, primeira):
+        if p == 'E' and not tudo_maiusculo:
+            return p  # pode ser inicial do nome
+        if not primeira and p.lower() in PARTICULAS:
+            return p.lower()
+        if re.fullmatch(r'(?:II|III|IV|VI|VII|VIII)', p, re.I):
+            return p.upper()
+        if p != p.upper() and p != p.lower():
+            return p
+        return re.sub(r"(^|[-'’])(\w)", lambda m: m[1] + m[2].upper(), p.lower())
+    return ' '.join(palavra(p, n == 0) for n, p in enumerate(str(texto or '').split()))
+
+
 def chave_produto(item):
     # O que se pega na prateleira: o SKU; sem SKU, o anúncio e a variação.
     sku = (item.get('sku') or '').strip().upper()

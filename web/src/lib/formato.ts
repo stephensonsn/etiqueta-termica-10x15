@@ -14,3 +14,18 @@ export const ehHoje = (iso: string) => diaIso(new Date(iso)) === diaIso()
 export const numero = (n: number) => n.toLocaleString('pt-BR')
 
 export const plural = (n: number, um: string, varios: string) => `${numero(n)} ${n === 1 ? um : varios}`
+
+// Nome com a primeira letra maiúscula: nada de tudo maiúsculo ou tudo minúsculo.
+const PARTICULAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'di', 'del', 'della'])
+export function nomeProprio(texto?: string) {
+  const t = String(texto ?? '').trim()
+  const tudoMaiusculo = t === t.toLocaleUpperCase('pt-BR')
+  return t.split(/\s+/).map((p, n) => {
+    const min = p.toLocaleLowerCase('pt-BR'), mai = p.toLocaleUpperCase('pt-BR')
+    if (p === 'E' && !tudoMaiusculo) return p // pode ser inicial do nome
+    if (n && PARTICULAS.has(min)) return min
+    if (/^(?:II|III|IV|VI|VII|VIII)$/i.test(p)) return mai
+    if (p !== min && p !== mai) return p // grafia mista (McDonald) fica como veio
+    return min.replace(/(^|[-'’])(\p{L})/gu, (_, a: string, b: string) => a + b.toLocaleUpperCase('pt-BR'))
+  }).join(' ')
+}

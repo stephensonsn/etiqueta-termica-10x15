@@ -1,1 +1,0 @@
-import{t as e}from"./embutida-B2irb-Xm.js";import{B as t}from"./index-BPt9lqQ0.js";var n=t(),r=()=>(0,n.jsx)(e,{titulo:`Mercado Livre`,descricao:`Anúncios ligados ao estoque e conta do Mercado Livre`,endereco:`/estoque#ml`});export{r as component};

@@ -1,3 +1,5 @@
+import { nomeProprio } from '@/lib/formato'
+import casos from '../../../../teste/nomes-casos.json'
 import { describe, expect, it } from 'vitest'
 import { type Pedido } from '@/lib/ponte'
 import { aConferir, agruparPorDia, FILTRO, finalUnico, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
@@ -57,5 +59,12 @@ describe('conferência do papel', () => {
       p({ jid: 'f', estado: 'impresso', impressaEm: '2026-11-26T14:05:00Z' }),
     ]
     expect(aConferir(l, AGORA).map((x) => x.jid)).toEqual(['b', 'f', 'a'])
+  })
+})
+
+describe('nome do destinatário', () => {
+  it.each(casos as string[][])('%s -> %s', (entra, sai) => {
+    expect(nomeProprio(entra)).toBe(sai)
+    expect(nomeProprio(sai)).toBe(sai)
   })
 })

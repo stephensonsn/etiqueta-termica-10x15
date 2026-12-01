@@ -79,4 +79,19 @@ function separarTextoImile(texto) {
   return { rua, numero: num ? num[2] : '', bairro, cidade, uf, cep, complemento };
 }
 
-module.exports = { UFS, estado, limpo, linhasEndereco, linhaNome, juntarLinhas, separarTextoImile };
+// Nome com a primeira letra maiúscula: nada de tudo maiúsculo ou tudo minúsculo
+const PARTICULAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'di', 'del', 'della']);
+function nomeProprio(texto) {
+  const t = String(texto ?? '').trim();
+  const tudoMaiusculo = t === t.toLocaleUpperCase('pt-BR');
+  return t.split(/\s+/).map((p, n) => {
+    const min = p.toLocaleLowerCase('pt-BR'), mai = p.toLocaleUpperCase('pt-BR');
+    if (p === 'E' && !tudoMaiusculo) return p; // pode ser inicial do nome
+    if (n && PARTICULAS.has(min)) return min;
+    if (/^(?:II|III|IV|VI|VII|VIII)$/i.test(p)) return mai;
+    if (p !== min && p !== mai) return p // grafia mista (McDonald) fica como veio
+    return min.replace(/(^|[-'’])(\p{L})/gu, (_, a, b) => a + b.toLocaleUpperCase('pt-BR'));
+  }).join(' ');
+}
+
+module.exports = { nomeProprio, UFS, estado, limpo, linhasEndereco, linhaNome, juntarLinhas, separarTextoImile };

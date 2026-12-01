@@ -5,7 +5,7 @@
 // Travas: rastreio lido no código de barras; caixa no lugar em que a iMile põe; na leitura, 3 de 4
 // leituras iguais e CEP do endereço igual ao CEP grande da etiqueta. Falhou alguma: sai como veio.
 'use strict';
-const { limpo, linhasEndereco, linhaNome, juntarLinhas, separarTextoImile } = require('./padrao');
+const { nomeProprio, limpo, linhasEndereco, linhaNome, juntarLinhas, separarTextoImile } = require('./padrao');
 const { lerTexto } = require('./leitor');
 const { lerCodigos } = require('../code128');
 
@@ -106,7 +106,7 @@ async function desenharBloco(folha, cx, campos) {
   };
   // 1ª volta: só aceita com a cidade numa linha; 2ª: aceita quebrar (entre palavras)
   for (const cidadeInteira of [true, false]) for (const esc of ESCALA) for (const comUsuario of [true, false]) {
-    const partes = [campos.nome ? await linha(linhaNome(campos, comUsuario), esc.nome) : null];
+    const partes = [campos.nome ? await linha(linhaNome({ ...campos, nome: nomeProprio(campos.nome) }, comUsuario), esc.nome) : null];
     const textos = linhasEndereco(campos);
     for (const l of textos) partes.push(await linha(l, l.startsWith('CEP') ? esc.cep : esc.end));
     if (partes.some((p) => !p)) continue;

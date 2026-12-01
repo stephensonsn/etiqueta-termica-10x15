@@ -93,6 +93,7 @@ const recorte = (img, x0, x1, y0, y1) => { let n = 0; for (let y = y0; y < y1; y
   assert.equal(nomeAntesDoEndereco([{ t: '888002972088015' }, { t: 'Maria Teste (USR123)' }, { t: 'Endereço: Rua A 1' }]), 'Maria Teste');
   assert.equal(nomeAntesDoEndereco([{ t: 'Maria Teste' }, { t: '(USR123)' }, { t: 'Endereço: Rua A 1' }]), 'Maria Teste');
   assert.equal(nomeAntesDoEndereco([{ t: '8880029' }, { t: 'Endereço: Rua A 1' }]), '', 'número não é nome');
+  for (const [entra, sai] of require('./nomes-casos.json')) assert.equal(pd.nomeProprio(entra), sai);
   const { maioria } = require('../src/endereco/leitor');
   const lt = (t) => [{ t }];
   assert.deepEqual(maioria([lt('Rua A 1'), lt('Rua A 1'), lt('Rua A 7'), lt('Rua A 1')]), lt('Rua A 1'));
