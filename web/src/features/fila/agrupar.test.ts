@@ -47,14 +47,15 @@ describe('final da etiqueta', () => {
 })
 
 describe('conferência do papel', () => {
-  it('pergunta só pelas impressas sem resposta das últimas 24 h, suspeitas primeiro', () => {
+  it('pergunta só pelas impressas sem resposta das últimas 24 h, suspeitas e últimas primeiro', () => {
     const l = [
       p({ jid: 'a', estado: 'impresso', impressaEm: '2026-11-26T14:00:00Z' }),
       p({ jid: 'b', estado: 'impresso', impressaEm: '2026-11-26T14:10:00Z', suspeita: 'caiu' }),
       p({ jid: 'c', estado: 'impresso', impressaEm: '2026-11-26T14:00:00Z', conferido: true }),
       p({ jid: 'd', estado: 'impresso', hora: '2026-11-20T10:00:00Z' }),
       p({ jid: 'e', estado: 'erro' }),
+      p({ jid: 'f', estado: 'impresso', impressaEm: '2026-11-26T14:05:00Z' }),
     ]
-    expect(aConferir(l, AGORA).map((x) => x.jid)).toEqual(['b', 'a'])
+    expect(aConferir(l, AGORA).map((x) => x.jid)).toEqual(['b', 'f', 'a'])
   })
 })
