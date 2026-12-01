@@ -54,6 +54,30 @@ const EXT = 'chrome-extension://gnlbmakkaeblkpldbimblkgjoldhnjkl';
     assert.equal(item.impressoes, 2);
     assert.equal(item.estado, 'impresso');
 
+    // ---------- conferência do papel: suspeita quando a conexão cai e pergunta à pessoa ----------
+    const ble = (conectada, x = {}) => p.pedir('POST', '/api/ble/estado', { conectada, nome: 'X', jaRespondeu: false, respondeAgora: false, ...x });
+    const ver = async () => (await p.estado()).pedidos.find((x) => x.jid === um);
+    assert(!(await ver()).suspeita && !(await ver()).conferido);
+    await ble(true); await ble(false);
+    assert(/conexão/.test((await ver()).suspeita), 'queda logo depois do envio vira suspeita');
+    assert((await p.pedir('GET', '/api/pendencias')).txt.includes('confira o papel'), 'a suspeita aparece no ícone da extensão');
+    assert.deepEqual((await p.pedir('POST', '/api/conferir-papel', { ok: [um] })).json, { ok: 1, falhou: 0 });
+    assert((await ver()).conferido && !(await ver()).suspeita);
+    await ble(true); await ble(false);
+    assert(!(await ver()).suspeita, 'a já confirmada não volta a ser suspeita');
+    const saidas = p.impressos().length;
+    assert.deepEqual((await p.pedir('POST', '/api/conferir-papel', { falhou: [um, 'nao-existe'] })).json, { ok: 0, falhou: 1 });
+    assert.equal((await ver()).estado, 'erro');
+    await p.pedir('POST', '/api/config', { imprimir: 'direto' });
+    await new Promise((ok) => setTimeout(ok, 6000));
+    assert.equal(p.impressos().length, saidas, 'nunca reimprime sozinha o que saiu com erro: espera a pessoa mandar');
+    await p.pedir('POST', '/api/config', { imprimir: 'conferir' });
+    assert.equal((await p.pedir('POST', `/api/pedido/${um}/imprimir`)).status, 200);
+    assert.equal((await ver()).conferido, false, 'reimpressa: pergunta de novo');
+    await ble(true, { respondeAgora: true, jaRespondeu: true, estado: 4 });
+    assert(/sem papel/.test((await ver()).suspeita), 'aviso da própria impressora vira suspeita');
+    assert.equal((await p.pedir('POST', '/api/conferir-papel', {}, { origin: 'https://site-qualquer.com' })).status, 403);
+
     // ---------- reimprimir várias em sequência (painel: "Imprimir as N em sequência") ----------
     r = await p.pedir('POST', '/api/zpl', SHOPEE, { 'content-type': 'text/plain' });
     assert.equal(r.status, 200, r.txt);

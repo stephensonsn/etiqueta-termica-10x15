@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { type Pedido } from '@/lib/ponte'
-import { agruparPorDia, FILTRO, finalUnico, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
+import { aConferir, agruparPorDia, FILTRO, finalUnico, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
 
 const p = (x: Partial<Pedido>): Pedido => ({ jid: '1-1', id: '', tipo: '', origem: '', hora: '2026-11-26T13:00:00Z', estado: 'aguardando', ...x })
 const AGORA = new Date('2026-11-26T15:00:00Z') // 12h em São Paulo
@@ -43,5 +43,18 @@ describe('final da etiqueta', () => {
     expect(new Set(f.slice(0, 4)).size).toBe(4)
     expect(f[3]).toBe('50558')
     expect(f[4]).toBe('50558')
+  })
+})
+
+describe('conferência do papel', () => {
+  it('pergunta só pelas impressas sem resposta das últimas 24 h, suspeitas primeiro', () => {
+    const l = [
+      p({ jid: 'a', estado: 'impresso', impressaEm: '2026-11-26T14:00:00Z' }),
+      p({ jid: 'b', estado: 'impresso', impressaEm: '2026-11-26T14:10:00Z', suspeita: 'caiu' }),
+      p({ jid: 'c', estado: 'impresso', impressaEm: '2026-11-26T14:00:00Z', conferido: true }),
+      p({ jid: 'd', estado: 'impresso', hora: '2026-11-20T10:00:00Z' }),
+      p({ jid: 'e', estado: 'erro' }),
+    ]
+    expect(aConferir(l, AGORA).map((x) => x.jid)).toEqual(['b', 'a'])
   })
 })

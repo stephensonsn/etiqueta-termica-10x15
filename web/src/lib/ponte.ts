@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 
 export type EstadoPedido = 'aguardando' | 'enviando' | 'impresso' | 'erro' | 'descartado'
 
-export type EventoPedido = { quando: string; tipo: 'chegou' | 'impressa' | 'falhou' | 'descartada'; detalhe?: string }
+export type EventoPedido = { quando: string; tipo: 'chegou' | 'impressa' | 'falhou' | 'descartada' | 'suspeita' | 'papel'; detalhe?: string }
 
 export type Pedido = {
   jid: string
@@ -16,6 +16,9 @@ export type Pedido = {
   erro?: string
   impressoes?: number
   rastreio?: string
+  impressaEm?: string
+  conferido?: boolean // a pessoa disse que saiu certo no papel
+  suspeita?: string // sinal de problema logo depois do envio
   nome?: string // destinatário
   arquivo?: string
   repetir?: boolean

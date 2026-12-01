@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const net = require('net');
 let siteVisto = 0; // última vez que o site do Mercado Livre procurou a impressora
-const { enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ, DADOS } = require('./impressora');
+const { conferirPapel, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ, DADOS } = require('./impressora');
 const loja = require('./loja');
 loja.iniciar({ cfg, log, RAIZ: DADOS });
 const ml = require('./ml');
@@ -28,6 +28,7 @@ function pendencias() {
   const e = estado();
   if (!e.fila.ok) out.push({ tipo: 'impressora', texto: e.fila.texto });
   for (const p of e.pedidos) if (p.estado === 'erro') out.push({ tipo: 'etiqueta', texto: p.erro || `etiqueta ${p.id} com erro na fila` });
+  for (const p of e.pedidos) if (p.estado === 'impresso' && p.suspeita) out.push({ tipo: 'etiqueta', texto: `${p.nome || p.id}: confira o papel, ${p.suspeita}` });
   out.push(...mlEtiquetas.pendencias());
   for (const [fonte, v] of pendenciasExtensao) if (Date.now() - v.quando < 6 * 3600 * 1000) out.push({ tipo: 'automacao', texto: `${fonte}: ${v.texto}` });
   return out;
@@ -228,6 +229,11 @@ const servidor = http.createServer(async (req, res) => {
           if (rota === '/api/loja/gerar-ean') return json(await loja.gerarEan13(JSON.parse(txt || '{}')));
           if (rota === '/api/ble/estado') { const b = JSON.parse(txt || '{}'); bleInformar({ bt: Number.isInteger(b.bt) ? b.bt : undefined, conectada: b.conectada === true, nome: String(b.nome || '').slice(0, 60), jaRespondeu: b.jaRespondeu === true, respondeAgora: b.respondeAgora === true, estado: Number.isInteger(b.estado) ? b.estado : undefined }); return json({}); }
           if (rota === '/api/ble/feito') { const b = JSON.parse(txt || '{}'); bleFeito(Number(b.id), b.ok === true, String(b.erro || '').slice(0, 200)); return json({}); }
+          if (rota === '/api/conferir-papel') {
+            const b = JSON.parse(txt || '{}');
+            const lista = (v) => (Array.isArray(v) ? v.map(String).slice(0, 5000) : []);
+            return json(conferirPapel({ ok: lista(b.ok), falhou: lista(b.falhou) }));
+          }
           if (rota === '/api/teste') return json(await diagnostico(JSON.parse(txt || '{}').tipo));
           if (rota === '/api/abrir-ajustes') {
             // abre a tela certa dos Ajustes do Sistema para a pessoa liberar a permissão

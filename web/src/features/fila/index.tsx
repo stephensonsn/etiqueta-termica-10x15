@@ -16,7 +16,8 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Pagina } from '@/components/layout/pagina'
-import { type Aba, agruparPorDia, FILTRO, finalUnico, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
+import { aConferir, type Aba, agruparPorDia, FILTRO, finalUnico, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
+import { ConferenciaPapel } from './conferencia'
 import { DetalheEtiqueta, numeroDoEnvio, PreviaEtiqueta, tituloDoEnvio } from './detalhe'
 import { origemLegivel, SeloEstado } from './estado'
 
@@ -85,7 +86,21 @@ export function Fila() {
     mutationFn: (imprimir: 'direto' | 'conferir') => salvarConfig({ imprimir }),
     onSuccess: (_r, v) => { qc.invalidateQueries({ queryKey: ['estado'] }); toast.success(v === 'direto' ? 'Etiquetas novas imprimem sozinhas' : 'Etiquetas novas esperam você conferir') },
   })
-  const ocupado = lote.isPending || envio.isPending
+  const papel = useMutation({
+    mutationFn: async ({ ok = [], falhou = [], imprimir: deNovo = false }: { ok?: Pedido[]; falhou?: Pedido[]; imprimir?: boolean }) => {
+      await api('/api/conferir-papel', { ok: ok.map((p) => p.jid), falhou: falhou.map((p) => p.jid) })
+      return { ok, falhou, deNovo }
+    },
+    onSuccess: ({ ok, falhou, deNovo }) => {
+      qc.invalidateQueries({ queryKey: ['estado'] })
+      if (ok.length) toast.success(`${plural(ok.length, 'etiqueta confirmada', 'etiquetas confirmadas')} no papel`)
+      if (falhou.length && deNovo) lote.mutate({ tipo: 'imprimir', itens: falhou })
+      else if (falhou.length) { navegar({ search: { aba: 'falhas' } }); toast.success(`${plural(falhou.length, 'etiqueta foi', 'etiquetas foram')} para Com falha`) }
+    },
+    onError: (e) => toast.error((e as Error).message),
+  })
+  const conferir = useMemo(() => aConferir(pedidos), [pedidos])
+  const ocupado = lote.isPending || envio.isPending || papel.isPending
   const mutarLote = lote.mutate
   const mutarEnvio = envio.mutate
   const imprimir = useCallback((itens: Pedido[]) => mutarLote({ tipo: 'imprimir', itens }), [mutarLote])
@@ -151,6 +166,9 @@ export function Fila() {
         <Situacao ok={!!data?.vigia?.ativo} titulo={data?.vigia?.ativo ? 'Pegando as etiquetas baixadas' : 'Entrada automática parada'}
           texto={data?.vigia?.ativo ? 'O que cair em Downloads entra sozinho na fila' : data?.vigia?.texto} icone={FolderDown} alerta />
       </section>
+
+      <ConferenciaPapel itens={conferir} todos={pedidos} ocupado={ocupado}
+        onCertas={(ok) => papel.mutate({ ok })} onFalharam={(falhou, imprimir) => papel.mutate({ falhou, imprimir })} />
 
       <div className='flex flex-wrap items-center justify-between gap-3'>
         <Tabs value={aba} onValueChange={(v) => { setMarcadas(new Set()); setFoco(null); navegar({ search: { aba: v as Aba } }) }} className='max-w-full overflow-x-auto'>

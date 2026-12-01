@@ -242,7 +242,44 @@ function escreverRede(host, porta, bytes, tempoMs) {
 const filaBle = [];
 // O que o conector Bluetooth informou sobre a impressora (resposta dela ao comando de estado).
 let bleInfo = { quando: 0 };
-function bleInformar(info) { bleInfo = { ...info, quando: Date.now() }; }
+function bleInformar(info) {
+  const antes = bleInfo;
+  bleInfo = { ...info, quando: Date.now() };
+  if (antes.conectada && !info.conectada) suspeitar('a conexão com a impressora caiu logo depois do envio');
+  const e = info.estado;
+  if (info.respondeAgora && Number.isInteger(e) && (e & 0xC0) === 0 && (e & 0x0F)) suspeitar(`a impressora avisou: ${problemaDaImpressora(e)}`);
+}
+
+// ---------- conferência do papel ----------
+// A térmica não confirma o papel: "impresso" quer dizer que os bytes foram entregues (a OIA-8370-B não
+// responde ao pedido de estado pelo Bluetooth e o bipe dela não chega ao computador). Por isso a Fila
+// pergunta se saiu certo. Sinal de problema até 30 s depois do envio marca a etiqueta como suspeita.
+const SUSPEITA_MS = 30000;
+function suspeitar(motivo) {
+  for (const p of pedidos) {
+    if (p.estado !== 'impresso' || p.conferido || p.suspeita || !p.impressaEm) continue;
+    if (Date.now() - new Date(p.impressaEm).getTime() > SUSPEITA_MS) continue;
+    p.suspeita = motivo;
+    evento(p, 'suspeita', motivo);
+    log(`envio ${p.id}: confira o papel (${motivo})`);
+  }
+}
+// resposta da pessoa: "ok" saiu certo; "falhou" vai para Com falha e só reimprime se ela mandar
+function conferirPapel({ ok = [], falhou = [] } = {}) {
+  const r = { ok: 0, falhou: 0 };
+  for (const p of pedidos) {
+    if (p.estado !== 'impresso') continue;
+    if (falhou.includes(p.jid)) {
+      p.estado = 'erro'; p.erro = 'Saiu com erro no papel'; p.repetir = false; p.conferido = false;
+      evento(p, 'papel', 'saiu com erro'); r.falhou++;
+    } else if (ok.includes(p.jid)) {
+      p.conferido = true; delete p.suspeita;
+      evento(p, 'papel', 'saiu certo'); r.ok++;
+    }
+  }
+  gravarHistorico();
+  return r;
+}
 // Traduz o byte de estado do TSPL em uma frase; devolve '' quando está pronta.
 function problemaDaImpressora(e) {
   if (e === undefined || e === null) return '';
@@ -568,6 +605,7 @@ async function imprimirPedido(jid) {
     // por etiqueta); a compacta manda só as faixas com tinta e a etiqueta seguinte sai logo depois
     await enviar((tipo) => semOffsetSeContinua(tipo === 'ble' && cfg.compressao === true ? paraTsplZlib(img, cfg.calib) : cfg.usbCheia === true && tipo !== 'ble' ? paraTspl(img, cfg.calib) : paraTsplCompacto(img, cfg.calib)), `${p.jid}-${p.id || 'teste'}-${p.tipo}`.replace(/[^\w.+-]+/g, '_'));
     p.estado = 'impresso'; p.erro = ''; p.impressoes++;
+    p.conferido = false; delete p.suspeita; p.impressaEm = new Date().toISOString();
     evento(p, 'impressa', p.impressoes > 1 ? `${p.impressoes}ª vez` : '');
     if (p.rastreio) marcarImpressoTikTok(p.rastreio);
     apagarSeImprimiu(p.arquivo);
@@ -1008,4 +1046,4 @@ async function receberArquivosTikTok(arquivos) {
   return { arquivos: lista.length, etiquetas: n };
 }
 
-module.exports = { receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };
+module.exports = { conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };

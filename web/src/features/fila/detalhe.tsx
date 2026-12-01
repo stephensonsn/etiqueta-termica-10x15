@@ -9,6 +9,8 @@ const EVENTO: Record<EventoPedido['tipo'], { rotulo: string; icone: React.Elemen
   chegou: { rotulo: 'Chegou na ponte', icone: Inbox, cor: 'text-muted-foreground' },
   impressa: { rotulo: 'Enviada para a impressora', icone: CircleCheck, cor: 'text-emerald-600 dark:text-emerald-400' },
   falhou: { rotulo: 'Falhou', icone: CircleAlert, cor: 'text-destructive' },
+  suspeita: { rotulo: 'Pode ter falhado', icone: CircleAlert, cor: 'text-amber-600 dark:text-amber-400' },
+  papel: { rotulo: 'Conferida no papel', icone: CircleCheck, cor: 'text-muted-foreground' },
   descartada: { rotulo: 'Tirada da fila', icone: Trash2, cor: 'text-muted-foreground' },
 }
 

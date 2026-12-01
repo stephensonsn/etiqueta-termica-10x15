@@ -56,3 +56,11 @@ export function finalUnico(p: Pedido, todos: Pedido[]) {
   while (n < c.length && bate(n)) n++
   return c.slice(-n)
 }
+
+// Enviadas nas últimas 24 h que ninguém confirmou no papel; suspeitas primeiro, depois a ordem de saída.
+export const impressaEm = (p: Pedido) => p.impressaEm ?? [...(p.eventos ?? [])].reverse().find((e) => e.tipo === 'impressa')?.quando ?? p.hora
+export function aConferir(pedidos: Pedido[], agora = new Date()) {
+  return pedidos
+    .filter((p) => p.estado === 'impresso' && !p.conferido && agora.getTime() - new Date(impressaEm(p)).getTime() < 864e5)
+    .sort((a, b) => Number(!!b.suspeita) - Number(!!a.suspeita) || (impressaEm(a) < impressaEm(b) ? -1 : 1))
+}
