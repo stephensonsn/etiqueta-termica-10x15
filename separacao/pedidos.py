@@ -204,7 +204,7 @@ def liberar_pelas_etiquetas(pendentes, etiquetas, base=None):
     return saida
 
 
-def importar_documento(documento, origem, canceladas=None, pendentes=None):
+def importar_documento(documento, origem, canceladas=None, pendentes=None, vendas=None):
     # canceladas: conjunto que recebe a identidade (chave_item) de cada item cancelado da planilha
     itens, avisos = [], []
     reconhecidas = 0
@@ -290,6 +290,8 @@ def importar_documento(documento, origem, canceladas=None, pendentes=None):
                 # O relatório do TikTok não traz prazo: pedido "A ser enviado" sai no dia.
                 item.update(ship_text='TikTok: a planilha não traz prazo; pedido a ser enviado conta como do dia',
                             ship_date=hoje().isoformat(), ship_late=False)
+            if vendas is not None and item['code']:  # até a já despachada: serve para achar a etiqueta na Fila
+                vendas.append({k: item[k] for k in ('code', 'order', 'package', 'tracking')})
             estado_normal = normalizar(item['status'])
             # Exclui status não elegíveis com aviso, nunca como um envio pronto.
             prontos = ['etiqueta impressa', 'pronto para enviar', 'pronto para envio', 'pronto para imprimir',

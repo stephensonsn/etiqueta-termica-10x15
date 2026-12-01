@@ -20,6 +20,8 @@ export type Pedido = {
   conferido?: boolean // a pessoa disse que saiu certo no papel
   suspeita?: string // sinal de problema logo depois do envio
   nome?: string // destinatário
+  vendas?: string[] // números do pedido no marketplace
+  chaves?: string[] // pacote e rastreio da transportadora
   arquivo?: string
   repetir?: boolean
   eventos?: EventoPedido[]

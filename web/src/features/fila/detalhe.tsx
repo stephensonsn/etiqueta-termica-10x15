@@ -76,6 +76,7 @@ export function DetalheEtiqueta({ p, vezes, calib, ocupado, onImprimir, onDescar
       <dl className='grid grid-cols-2 gap-x-4 gap-y-2 text-sm'>
         <dt className='text-muted-foreground'>Chegou</dt><dd className='text-end tabular-nums'>{dataHora(p.hora)}</dd>
         <dt className='text-muted-foreground'>Vezes impressa</dt><dd className='text-end tabular-nums'>{vezes}</dd>
+        {!!p.vendas?.length && <><dt className='text-muted-foreground'>{p.vendas.length > 1 ? 'Pedidos' : 'Pedido'}</dt><dd className='text-end break-all tabular-nums select-text'>{p.vendas.join(', ')}</dd></>}
         {p.rastreio && <><dt className='text-muted-foreground'>Rastreio</dt><dd className='truncate text-end tabular-nums'>{p.rastreio}</dd></>}
       </dl>
 

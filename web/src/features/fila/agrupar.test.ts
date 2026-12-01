@@ -2,7 +2,7 @@ import { nomeProprio } from '@/lib/formato'
 import casos from '../../../../teste/nomes-casos.json'
 import { describe, expect, it } from 'vitest'
 import { type Pedido } from '@/lib/ponte'
-import { aConferir, agruparPorDia, FILTRO, finalUnico, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
+import { aConferir, agruparPorDia, combina, FILTRO, finalUnico, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
 
 const p = (x: Partial<Pedido>): Pedido => ({ jid: '1-1', id: '', tipo: '', origem: '', hora: '2026-11-26T13:00:00Z', estado: 'aguardando', ...x })
 const AGORA = new Date('2026-11-26T15:00:00Z') // 12h em São Paulo
@@ -67,4 +67,10 @@ describe('nome do destinatário', () => {
     expect(nomeProprio(entra)).toBe(sai)
     expect(nomeProprio(sai)).toBe(sai)
   })
+})
+
+describe('Busca da Fila', () => {
+  const x = p({ id: '48687243152', nome: 'Stella Régis', vendas: ['2000019900420286'], chaves: ['2000011112222333', 'MEL48687243152FMDOF01'] })
+  it.each(['2000019900420286', '#2000019900420286', ' 2000 0199 0042 0286 ', '48687243152', '#48687243152', '43152', 'mel48687243152', '2000011112222333', 'stella regis', 'Régis'])('acha por %s', (q) => expect(combina(x, q)).toBe(true))
+  it.each(['2000019900420287', '48687243153', 'larissa'])('não acha por %s', (q) => expect(combina(x, q)).toBe(false))
 })

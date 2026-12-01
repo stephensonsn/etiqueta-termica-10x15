@@ -497,6 +497,8 @@ function carimbo() {
 }
 
 // ---------- histórico em disco (logs/historico-fila.json + previa/<jid>.png) ----------
+const vendas = require('./vendas');
+vendas.iniciar(DADOS);
 const ARQ_HIST = path.join(DADOS, 'logs', 'historico-fila.json');
 const MAX_HIST = 5000; // trava de segurança além dos dias
 let gravado = '';
@@ -1009,7 +1011,7 @@ function driverProprio() {
 
 function estado() {
   const config = { ...cfg, loja: cfg.loja ? { url: cfg.loja.url, temChave: !!(cfg.loja.chave && cfg.loja.segredo) } : undefined, ml: cfg.ml ? { appId: cfg.ml.appId, conectado: !!(cfg.ml.tokens && cfg.ml.tokens.refresh) } : undefined, mlEtiquetas: cfg.mlEtiquetas ? { ligado: !!cfg.mlEtiquetas.ligado, contas: (cfg.mlEtiquetas.contas || []).map((c) => c.apelido) } : undefined };
-  return { config, limites: LIMITES, bleVivo: bleVivo(), bt: Date.now() - bleInfo.quando < 8000 ? bleInfo.bt : undefined, conector: { instalado: fs.existsSync(path.join(RAIZ, 'conector-bluetooth', 'conector-bluetooth')), rodando: Date.now() - bleInfo.quando < 20000 }, driver: driverDoFabricante(), driverProprio: driverProprio(), vigia, fila: situacaoFila(), conexoes: listarConexoes(), pedidos, log: ultimasLinhas.slice(-25).reverse() };
+  return { config, limites: LIMITES, bleVivo: bleVivo(), bt: Date.now() - bleInfo.quando < 8000 ? bleInfo.bt : undefined, conector: { instalado: fs.existsSync(path.join(RAIZ, 'conector-bluetooth', 'conector-bluetooth')), rodando: Date.now() - bleInfo.quando < 20000 }, driver: driverDoFabricante(), driverProprio: driverProprio(), vigia, fila: situacaoFila(), conexoes: listarConexoes(), pedidos: pedidos.map((p) => ({ ...p, ...vendas.doEnvio(p) })), log: ultimasLinhas.slice(-25).reverse() };
 }
 
 // TikTok sem baixar: a extensão lê os arquivos da janela "Imprimir resultado" direto da página e manda

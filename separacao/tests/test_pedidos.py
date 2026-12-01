@@ -39,6 +39,14 @@ def tiktok():
 
 
 class TestPedidos(unittest.TestCase):
+    def test_pedido_de_cada_envio_para_a_busca_da_fila(self):
+        vendas = []
+        importar_documento(pacote_ml(), 'a.xlsx', vendas=vendas)
+        importar_documento(tiktok(), 'b.xlsx', vendas=vendas)
+        self.assertEqual([(v['code'], v['order'], v['package']) for v in vendas], [
+            ('48000000001', '200000000000002', '200000000000001'), ('48000000001', '200000000000003', '200000000000001'),
+            ('48000000002', '200000000000004', ''), ('3320000000001', '587000000000000001', '1220000000000000001')])
+
     def test_ml_pack_e_coluna_unidades_correta(self):
         itens, avisos = importar_documento(pacote_ml(), 'ml.xlsx')
         self.assertEqual(len(itens), 3)

@@ -178,13 +178,13 @@ class Handler(BaseHTTPRequestHandler):
             arquivos = data.get('files')
             if not isinstance(arquivos, list) or not 1 <= len(arquivos) <= 10:
                 raise ErroImportacao('Selecione entre 1 e 10 planilhas XLSX.')
-            novos, avisos, nomes, canceladas, pendentes = [], [], [], set(CANCELADAS), []
+            novos, avisos, nomes, canceladas, pendentes, vendas = [], [], [], set(CANCELADAS), [], []
             for arquivo in arquivos:
                 nome = Path(str(arquivo['name'])).name
                 if not nome.lower().endswith('.xlsx'):
                     raise ErroImportacao('Somente arquivos XLSX são aceitos.')
                 documento = extrair_xlsx(base64.b64decode(arquivo['data'], validate=True))
-                itens, alertas = importar_documento(documento, nome, canceladas, pendentes)
+                itens, alertas = importar_documento(documento, nome, canceladas, pendentes, vendas)
                 novos.extend(itens)
                 avisos.extend(alertas)
                 nomes.append(nome)
@@ -206,7 +206,7 @@ class Handler(BaseHTTPRequestHandler):
                          warnings=sorted(dict.fromkeys(STATE['warnings'] + avisos), key=lambda a: not a.startswith('CANCELADA')))
             atualizar_pendentes()
             guardar_lote()
-            return dict(STATE, added=adicionados, duplicates=repetidos)
+            return dict(STATE, added=adicionados, duplicates=repetidos, sales=vendas)
         if self.path == '/api/match':
             return {'ids': selecionar_codigo(STATE['items'], str(data.get('code', '')))}
         if self.path == '/api/reset':

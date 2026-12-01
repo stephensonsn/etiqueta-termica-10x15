@@ -5,6 +5,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const vendas = require('./vendas');
 const http = require('http');
 const crypto = require('crypto');
 const { spawn, execFileSync } = require('child_process');
@@ -84,6 +85,11 @@ async function repassar(metodo, rota, corpo) {
   // o Python responde {error}; a ponte usa {erro} em todo lugar
   if (r.status >= 400 && /json/.test(r.headers['content-type'] || '')) {
     try { const j = JSON.parse(r.corpo); r.corpo = Buffer.from(JSON.stringify({ erro: j.error || j.erro })); } catch (_) { /* mantém */ }
+  }
+  // a planilha diz de que pedido é cada envio: guarda para a busca da Fila e não repassa à tela
+  if (rota === 'import' && r.status === 200) {
+    try { const { sales, ...resto } = JSON.parse(r.corpo); vendas.ligar(sales); r.corpo = Buffer.from(JSON.stringify(resto)); delete r.headers['content-length']; }
+    catch (e) { ctx.log(`separação: não guardei o número dos pedidos (${e.message})`); }
   }
   return r;
 }

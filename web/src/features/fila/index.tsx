@@ -16,7 +16,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Pagina } from '@/components/layout/pagina'
-import { aConferir, type Aba, agruparPorDia, FILTRO, finalUnico, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
+import { aConferir, type Aba, agruparPorDia, combina, FILTRO, finalUnico, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
 import { ConferenciaPapel } from './conferencia'
 import { DetalheEtiqueta, numeroDoEnvio, PreviaEtiqueta, tituloDoEnvio } from './detalhe'
 import { origemLegivel, SeloEstado } from './estado'
@@ -45,9 +45,11 @@ export function Fila() {
   const pedidos = useMemo(() => data?.pedidos ?? [], [data])
   const contagem = useMemo(() => Object.fromEntries(ABAS.map((a) => [a.valor, pedidos.filter(FILTRO[a.valor]).length])) as Record<Aba, number>, [pedidos])
   const linhas = useMemo(() => {
-    const q = busca.trim().toLowerCase()
-    return pedidos.filter(FILTRO[aba]).filter((p) => !q || `${p.nome ?? ''} ${p.id} ${p.rastreio ?? ''} ${p.origem} ${p.tipo} ${origemLegivel(p)}`.toLowerCase().includes(q))
+    return pedidos.filter(FILTRO[aba]).filter((p) => combina(p, busca, origemLegivel(p)))
   }, [pedidos, aba, busca])
+  // A busca procura nas quatro abas: se o que foi digitado está em outra, a tela leva até lá.
+  const noutrasAbas = useMemo(() => (!busca.trim() || linhas.length ? []
+    : ABAS.map((a) => ({ ...a, n: pedidos.filter(FILTRO[a.valor]).filter((p) => combina(p, busca, origemLegivel(p))).length })).filter((a) => a.n)), [pedidos, busca, linhas])
   const grupos = useMemo(() => agruparPorDia(linhas), [linhas])
   const focado = pedidos.find((p) => p.jid === foco) ?? (celular ? null : linhas[0] ?? null)
   const selecionadas = linhas.filter((p) => marcadas.has(p.jid))
@@ -186,7 +188,7 @@ export function Fila() {
         </Tabs>
         <div className='relative w-full sm:w-72'>
           <Search className='absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground' aria-hidden='true' />
-          <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder='Buscar nome, final, envio ou rastreio' className='ps-8' aria-label='Buscar na fila' />
+          <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder='Nome, final, pedido ou envio' className='ps-8' aria-label='Buscar na fila' />
         </div>
       </div>
 
@@ -237,7 +239,7 @@ export function Fila() {
               </ul>
             </div>
           )) : (
-            <Vazio aba={aba} buscando={!!busca} onArquivo={() => arquivo.current?.click()} modoConferir={data?.config.imprimir === 'conferir'} />
+            <Vazio aba={aba} buscando={!!busca.trim()} outras={noutrasAbas} irPara={(v) => { setMarcadas(new Set()); setFoco(null); navegar({ search: { aba: v } }) }} onArquivo={() => arquivo.current?.click()} modoConferir={data?.config.imprimir === 'conferir'} />
           )}
         </section>
 
@@ -298,8 +300,16 @@ function Situacao({ ok, titulo, texto, icone: Icone, alerta }: { ok: boolean; ti
   )
 }
 
-function Vazio({ aba, buscando, onArquivo, modoConferir }: { aba: Aba; buscando: boolean; onArquivo: () => void; modoConferir: boolean }) {
-  if (buscando) return <p className='p-10 text-center text-sm text-muted-foreground'>Nada encontrado com essa busca.</p>
+function Vazio({ aba, buscando, outras, irPara, onArquivo, modoConferir }: { aba: Aba; buscando: boolean; outras: { valor: Aba; rotulo: string; n: number }[]; irPara: (a: Aba) => void; onArquivo: () => void; modoConferir: boolean }) {
+  if (buscando && outras.length) return (
+    <div className='flex flex-col items-center gap-3 p-10 text-center text-sm'>
+      <p className='text-muted-foreground'>Não está nesta aba, mas encontrei em:</p>
+      <div className='flex flex-wrap justify-center gap-2'>
+        {outras.map((a) => <Button key={a.valor} variant='outline' size='sm' onClick={() => irPara(a.valor)}>{a.rotulo} ({a.n})</Button>)}
+      </div>
+    </div>
+  )
+  if (buscando) return <p className='p-10 text-center text-sm text-muted-foreground'>Nada encontrado. Para achar pelo número do pedido, a planilha de vendas dele precisa ter passado pela Separação.</p>
   const textos: Record<Aba, [string, string]> = {
     fila: ['Nenhuma etiqueta esperando', modoConferir ? 'Baixe a etiqueta no marketplace: ela entra aqui e espera você conferir.' : 'Baixe a etiqueta no marketplace: ela entra aqui e imprime sozinha.'],
     falhas: ['Nenhuma falha', 'Etiqueta que não imprimir aparece aqui com o motivo.'],

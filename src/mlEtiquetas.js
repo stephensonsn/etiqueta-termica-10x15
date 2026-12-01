@@ -149,6 +149,7 @@ async function rodada() {
           const id = o.shipping && o.shipping.id;
           if (id) vendasDoEnvio.set(id, (vendasDoEnvio.get(id) || []).concat(o.id));
         }
+        require('./vendas').ligar((r.results || []).filter((o) => o.shipping && o.shipping.id).map((o) => ({ code: o.shipping.id, order: o.id, package: o.pack_id })));
         const envios = [...vendasDoEnvio.keys()];
         const prontos = [];
         for (const id of envios) {
