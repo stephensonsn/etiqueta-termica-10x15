@@ -72,6 +72,6 @@ export function combina(p: Pedido, busca: string, origem = '') {
   const q = semAcento(busca.trim())
   if (!q) return true
   const alvo = semAcento([p.nome, p.id, p.rastreio, ...(p.vendas ?? []), ...(p.chaves ?? []), p.origem, p.tipo, origem].filter(Boolean).join(' '))
-  const numero = q.replace(/[#\s.\-]/g, '')
+  const numero = q.replace(/[#\s.-]/g, '')
   return alvo.includes(q) || (/^\d{4,}$/.test(numero) && alvo.includes(numero))
 }

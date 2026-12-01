@@ -1,1 +1,0 @@
-import{n as e}from"./index-D1NideSp.js";var t=e;export{t as component};
