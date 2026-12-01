@@ -5,9 +5,10 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const { subir } = require('./ponte-teste');
-const { ordenar } = require('../src/folha');
+const { ordenar, argsLp } = require('../src/folha');
 
 assert.deepEqual(ordenar(['HP_Laser', 'Etiqueta_Termica', '_LABEL_9X20', 'OIA_8370', 'Brother_DCP', ''], 'HP_Laser'), ['Brother_DCP', 'HP_Laser'], 'térmica fora, Brother na frente');
+assert(argsLp('B', 'a.pdf').includes('sides=two-sided-long-edge'), 'sempre frente e verso, pelo lado maior');
 assert.deepEqual(ordenar(['Etiqueta_Termica'], 'Etiqueta_Termica'), []);
 
 (async () => {
