@@ -91,7 +91,9 @@ async function lerEndereco(folha, cx, ler = lerTexto) {
 }
 
 // Tamanhos de letra (203 dpi = 8 pontos/mm), do maior para o menor; usa o primeiro em que tudo cabe.
-const ESCALA = [{ nome: 26, end: 24 }, { nome: 26, end: 22 }, { nome: 24, end: 20 }, { nome: 22, end: 18 }];
+// Hierarquia do Mercado Livre: nome e CEP maiores; endereço, cidade e complemento menores; respiro
+// antes do complemento. Primeiro tenta cada linha do endereço sem quebrar a cidade.
+const ESCALA = [{ nome: 30, end: 22, cep: 28, vao: 6 }, { nome: 28, end: 20, cep: 26, vao: 6 }, { nome: 26, end: 20, cep: 24, vao: 4 }, { nome: 24, end: 20, cep: 22, vao: 4 }, { nome: 22, end: 18, cep: 20, vao: 3 }];
 
 async function desenharBloco(folha, cx, campos) {
   const larg = cx.x1 - cx.x0 - 10, alt = cx.y1 - cx.yNome;
@@ -102,16 +104,21 @@ async function desenharBloco(folha, cx, campos) {
     if (fim < 0 || limites(img).x1 >= larg) return null;
     return recortar(img, fim + 1);
   };
-  for (const esc of ESCALA) for (const comUsuario of [true, false]) {
+  // 1ª volta: só aceita com a cidade numa linha; 2ª: aceita quebrar (entre palavras)
+  for (const cidadeInteira of [true, false]) for (const esc of ESCALA) for (const comUsuario of [true, false]) {
     const partes = [campos.nome ? await linha(linhaNome(campos, comUsuario), esc.nome) : null];
-    for (const l of linhasEndereco(campos)) partes.push(await linha(l, esc.end));
+    const textos = linhasEndereco(campos);
+    for (const l of textos) partes.push(await linha(l, l.startsWith('CEP') ? esc.cep : esc.end));
     if (partes.some((p) => !p)) continue;
-    const total = partes.reduce((t, p, i) => t + p.a + (i ? 5 : 0), 0);
+    const iCidade = 1 + textos.findIndex((l) => l.startsWith('Cidade'));
+    if (cidadeInteira && partes[iCidade].a > esc.end + 6) continue;
+    const vao = (i) => (i === 0 ? 0 : i > iCidade ? esc.vao * 2 : esc.vao);
+    const total = partes.reduce((t, p, i) => t + p.a + vao(i), 0);
     if (total > alt) continue;
     const out = { l: folha.l, a: folha.a, bits: folha.bits.slice() };
     for (let y = cx.yNome; y < cx.y1; y++) out.bits.fill(0, y * out.l + cx.x0, y * out.l + cx.x1 + 1);
     let y = cx.yNome;
-    for (const p of partes) { colar(out, p, cx.x0 + 4, y, larg, p.a); y += p.a + 5; }
+    partes.forEach((p, i) => { y += vao(i); colar(out, p, cx.x0 + 4, y, larg, p.a); y += p.a; });
     return { img: out, escala: esc };
   }
   return null;
