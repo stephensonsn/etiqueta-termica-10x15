@@ -16,8 +16,8 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Pagina } from '@/components/layout/pagina'
-import { type Aba, agruparPorDia, FILTRO, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
-import { DetalheEtiqueta, finalDoEnvio, numeroDoEnvio, PreviaEtiqueta, tituloDoEnvio } from './detalhe'
+import { type Aba, agruparPorDia, FILTRO, finalUnico, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
+import { DetalheEtiqueta, numeroDoEnvio, PreviaEtiqueta, tituloDoEnvio } from './detalhe'
 import { origemLegivel, SeloEstado } from './estado'
 
 const rota = getRouteApi('/_authenticated/fila')
@@ -202,7 +202,7 @@ export function Fila() {
                       <button type='button' className='flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-start focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
                         onClick={() => setFoco(p.jid)} aria-current={ativo || undefined}>
                         <PreviaEtiqueta jid={p.jid} alt='' className='hidden w-9 shrink-0 sm:block' />
-                        <span className='w-16 shrink-0 text-center text-lg font-bold tabular-nums' title='Final em letra grande na etiqueta'>{finalDoEnvio(p)}</span>
+                        <span className='min-w-16 shrink-0 text-center text-lg font-bold tabular-nums' title='Final em letra grande na etiqueta'>{finalUnico(p, pedidos)}</span>
                         <span className='min-w-0 flex-1'>
                           <span className='flex items-center gap-2'>
                             <span className='line-clamp-2 font-medium sm:line-clamp-1'>{tituloDoEnvio(p)}</span>

@@ -37,14 +37,17 @@ function emLinhas(pedacos, larg, alt) {
 const chave = (l) => l.map((x) => x.t.replace(/\s+/g, '')).join('|');
 const maioria = (leituras, min = 3) => leituras.find((a) => a.length && leituras.filter((b) => chave(a) === chave(b)).length >= min) || null;
 
-async function lerTexto(img, bin = BIN) {
-  if (!fs.existsSync(bin)) return null;
+// as 4 leituras, cada uma em linhas; [] se não houver leitor
+async function lerLeituras(img, bin = BIN) {
+  if (!fs.existsSync(bin)) return [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'etiqueta-ler-'));
   try {
     const arqs = [2, 3, 4, 5].map((f) => { const a = path.join(dir, `${f}.png`); fs.writeFileSync(a, pngAmpliado(img, f), { mode: 0o600 }); return a; });
     const txt = await new Promise((ok, erro) => execFile(bin, arqs, { timeout: LIMITE_MS, maxBuffer: 1 << 20 }, (e, s) => (e ? erro(e) : ok(s))));
-    return maioria(JSON.parse(txt).map((l) => emLinhas(l, img.l, img.a)));
-  } catch (_) { return null; } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    return JSON.parse(txt).map((l) => emLinhas(l, img.l, img.a));
+  } catch (_) { return []; } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-module.exports = { lerTexto, maioria, emLinhas, BIN };
+const lerTexto = async (img, bin) => maioria(await lerLeituras(img, bin));
+
+module.exports = { lerTexto, lerLeituras, maioria, emLinhas, BIN };

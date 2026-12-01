@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pedidos import (ErroImportacao, extrair_xlsx, importar_documento, mesclar,
+from pedidos import (ErroImportacao, finais_unicos, extrair_xlsx, importar_documento, mesclar,
                      pacotes_parciais, quantidade, selecionar_codigo)
 from pdf_checklist import gerar_pdf
 
@@ -61,6 +61,26 @@ class TestPedidos(unittest.TestCase):
         ml, _ = importar_documento(pacote_ml(), 'ml.xlsx')
         tt, _ = importar_documento(tiktok(), 'tt.xlsx')
         self.assertEqual([i['final'] for i in ml + tt], ['00001', '00001', '00002', '0001'])
+
+    def test_final_nunca_repete_no_lote(self):
+        def it(canal, code):
+            return dict(channel=canal, code=code, group=canal + code, id=code)
+        lote = [it('TikTok Shop', '3320196502525'), it('TikTok Shop', '3320196412525'),
+                it('Mercado Livre', '48680402525'), it('Mercado Livre', '48680450558'), it('TikTok Shop', '')]
+        finais = [i['final'] for i in finais_unicos(lote)]
+        usados = [f for f in finais if f]
+        self.assertEqual(len(usados), len(set(usados)))
+        for i in lote:
+            for j in lote:
+                if i is not j and i['final']:
+                    self.assertFalse(j['code'].endswith(i['final']))
+        self.assertEqual(finais[3:], ['50558', ''])  # quem não bate continua igual à letra grande da etiqueta
+        # reimportar depois que o final cresceu não vira "dados divergentes"
+        a, _ = importar_documento(tiktok(), 'tt.xlsx')
+        b = [dict(a[0], id='x', order='1', code='4440000000001', group='TikTok Shop:4440000000001')]
+        final, _ = mesclar(a, b)
+        self.assertTrue(mesclar(final, copy.deepcopy(a))[1])
+        self.assertTrue(gerar_pdf(a, (), {a[0]['code']: 'Outro Nome'}).startswith(b'%PDF'))
 
     def test_reimportar_nao_duplica(self):
         itens, _ = importar_documento(pacote_ml(), 'um.xlsx')

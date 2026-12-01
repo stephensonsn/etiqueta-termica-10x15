@@ -86,10 +86,13 @@ const recorte = (img, x0, x1, y0, y1) => { let n = 0; for (let y = y0; y < y1; y
   assert.equal(pd.separarTextoImile('Centro Rua A 1, Cidade, Lugar Nenhum, 01310100'), null, 'estado que não existe: não arrisca');
   assert.equal(pd.separarTextoImile('Praça Seca Rua B 7, Rio de Janeiro, RJ, 20000000').bairro, 'Praça Seca');
   assert.deepEqual(pd.linhasEndereco({ ...pd.separarTextoImile(t) })[0], 'Endereço: Rua exemplo 200, Vila');
-  assert.equal(pd.finalVisivel('48680450558', 'Mercado Livre') + pd.finalVisivel('3320196502525', 'TikTok'), '505582525');
   // Mercado Livre: a fila mostra o nome do destinatário da etiqueta
   const [ml] = await et.montar(et.separarEnvios(require('fs').readFileSync(require('path').join(__dirname, '../exemplos/mercado-livre-exemplo.txt'), 'utf8'))[0]);
   assert(ml.nome && !/[()_:]/.test(ml.nome), `nome do ML lido: ${ml.nome}`);
+  const { nomeAntesDoEndereco } = require('../src/endereco/nomes');
+  assert.equal(nomeAntesDoEndereco([{ t: '888002972088015' }, { t: 'Maria Teste (USR123)' }, { t: 'Endereço: Rua A 1' }]), 'Maria Teste');
+  assert.equal(nomeAntesDoEndereco([{ t: 'Maria Teste' }, { t: '(USR123)' }, { t: 'Endereço: Rua A 1' }]), 'Maria Teste');
+  assert.equal(nomeAntesDoEndereco([{ t: '8880029' }, { t: 'Endereço: Rua A 1' }]), '', 'número não é nome');
   const { maioria } = require('../src/endereco/leitor');
   const lt = (t) => [{ t }];
   assert.deepEqual(maioria([lt('Rua A 1'), lt('Rua A 1'), lt('Rua A 7'), lt('Rua A 1')]), lt('Rua A 1'));

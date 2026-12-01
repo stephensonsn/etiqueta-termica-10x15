@@ -79,11 +79,4 @@ function separarTextoImile(texto) {
   return { rua, numero: num ? num[2] : '', bairro, cidade, uf, cep, complemento };
 }
 
-// Parte do código que a etiqueta já imprime em letra grande: é por ela que se bate o olho.
-// Mercado Livre: 5 últimos do envio; TikTok (iMile): 4 últimos do rastreio.
-function finalVisivel(codigo, plataforma) {
-  const d = String(codigo || '').replace(/\D/g, '');
-  return d.length < 8 ? '' : d.slice(plataforma === 'TikTok' ? -4 : -5);
-}
-
-module.exports = { UFS, estado, limpo, linhasEndereco, linhaNome, juntarLinhas, separarTextoImile, finalVisivel };
+module.exports = { UFS, estado, limpo, linhasEndereco, linhaNome, juntarLinhas, separarTextoImile };

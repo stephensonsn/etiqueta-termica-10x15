@@ -15,7 +15,6 @@ const EVENTO: Record<EventoPedido['tipo'], { rotulo: string; icone: React.Elemen
 export const numeroDoEnvio = (p: Pedido) => p.id.replace(new RegExp(`^${origemLegivel(p)}\\s+`, 'i'), '') || 'Sem número'
 
 // Nome e final iguais aos do checklist. Etiqueta de antes desta versão não tem nome: mostra o número.
-export const finalDoEnvio = (p: Pedido) => p.final || (p.rastreio ? p.rastreio.slice(-4) : /^\d{8,}$/.test(p.id) ? p.id.slice(-5) : '')
 export const tituloDoEnvio = (p: Pedido) => p.nome || numeroDoEnvio(p)
 
 // Prévia 10x15 com o deslocamento da calibração (mesma conta do painel antigo: x em %, y em %/1,5).

@@ -43,3 +43,16 @@ export function resumoLote(ok: number, falhas: number) {
   if (!ok) return `${falhas === 1 ? 'A etiqueta falhou' : `As ${falhas} etiquetas falharam`}`
   return `${ok} enviada(s) e ${falhas} com falha`
 }
+
+// Final em letra grande na etiqueta (5 do Mercado Livre, 4 do TikTok). É a chave para achar o pacote,
+// então nunca pode servir para dois envios: se bater com outro, cresce até ficar único.
+const codigoDe = (p: Pedido) => p.rastreio || (/^\d{8,}$/.test(p.id) ? p.id : '')
+export function finalUnico(p: Pedido, todos: Pedido[]) {
+  const c = codigoDe(p)
+  if (!c) return ''
+  const outros = new Set(todos.map(codigoDe).filter((x) => x && x !== c))
+  const bate = (n: number) => [...outros].some((x) => x.endsWith(c.slice(-n)))
+  let n = p.rastreio ? 4 : 5
+  while (n < c.length && bate(n)) n++
+  return c.slice(-n)
+}

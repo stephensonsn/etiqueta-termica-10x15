@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { type Pedido } from '@/lib/ponte'
-import { agruparPorDia, FILTRO, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
+import { agruparPorDia, FILTRO, finalUnico, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
 
 const p = (x: Partial<Pedido>): Pedido => ({ jid: '1-1', id: '', tipo: '', origem: '', hora: '2026-11-26T13:00:00Z', estado: 'aguardando', ...x })
 const AGORA = new Date('2026-11-26T15:00:00Z') // 12h em São Paulo
@@ -33,5 +33,15 @@ describe('Fila: agrupar, ordenar e contar', () => {
     expect(resumoLote(3, 0)).toBe('3 etiquetas enviadas para a impressora')
     expect(resumoLote(0, 2)).toBe('As 2 etiquetas falharam')
     expect(resumoLote(2, 1)).toBe('2 enviada(s) e 1 com falha')
+  })
+})
+
+describe('final da etiqueta', () => {
+  it('nunca repete entre envios diferentes; a cópia do mesmo envio mantém o mesmo final', () => {
+    const l = [p({ id: 'TikTok NF 1', rastreio: '3320196502525' }), p({ id: 'TikTok NF 2', rastreio: '3320196412525' }), p({ id: '48680402525' }), p({ id: '48680450558' }), p({ id: '48680450558' })]
+    const f = l.map((x) => finalUnico(x, l))
+    expect(new Set(f.slice(0, 4)).size).toBe(4)
+    expect(f[3]).toBe('50558')
+    expect(f[4]).toBe('50558')
   })
 })

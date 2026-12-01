@@ -6,6 +6,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo
 
+from pedidos import finais_unicos, normalizar
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4
@@ -50,7 +51,9 @@ class Check(Flowable):
         self.canv.rect(0, 0, 11, 11, stroke=1, fill=0)
 
 
-def gerar_pdf(itens, parciais=()):
+def gerar_pdf(itens, parciais=(), nomes=None):
+    if len({(i['group'], i.get('final')) for i in itens if i.get('final')}) != len({i.get('final') for i in itens if i.get('final')}):
+        itens = finais_unicos([dict(i) for i in itens])
     if not itens:
         raise ValueError('Selecione pelo menos um produto.')
     normal, negrito = fontes()
@@ -113,8 +116,13 @@ def gerar_pdf(itens, parciais=()):
             extra = f' · <b>{grupos[chave]} produtos</b>' if grupos[chave] > 1 else ''
             if chave in parciais:
                 extra += '<br/><b>PACOTE INCOMPLETO</b>'
-            celula = [p(f'{indices[chave]:02d}', ordem_est), p(final or 'ver<br/>código', destaque if final else cod_est)]
-            rotulo = [p(seguro(item['buyer'] or 'Destinatário não informado'), nome_est),
+            celula = [p(f'{indices[chave]:02d}', ordem_est), p(f'<font size="{min(17, 92 / max(len(final), 1)):.1f}">{final}</font>' if final else 'ver<br/>código', destaque if final else cod_est)]
+            # em destaque, o nome como está impresso na etiqueta; o comprador só aparece se for outra pessoa
+            impresso = (nomes or {}).get(item['code'], '')
+            comprador = item['buyer'] or ''
+            if impresso and comprador and normalizar(impresso) != normalizar(comprador):
+                extra += f'<br/>Comprador: {seguro(comprador)}'
+            rotulo = [p(seguro(impresso or comprador or 'Destinatário não informado'), nome_est),
                       p(f'{seguro(item["channel"])} {"envio" if item["channel"] == "Mercado Livre" else "rastreio"} {marcado}<br/>'
                         f'{despacho(item)}{extra}', pequeno)]
         else:

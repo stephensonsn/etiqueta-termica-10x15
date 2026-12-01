@@ -27,6 +27,16 @@ LOCK = threading.Lock()
 STATE = {'items': [], 'files': [], 'warnings': []}
 
 
+def nomes_das_etiquetas():
+    # Código do envio/rastreio -> nome impresso na etiqueta, do histórico da ponte (só neste computador).
+    dados = Path(os.environ.get('ETIQUETA_DADOS') or Path.home() / 'Library/Application Support/EtiquetaTermica')
+    try:
+        fila = json.loads((dados / 'logs' / 'historico-fila.json').read_text(encoding='utf-8'))
+        return {str(p.get('rastreio') or p['id']): p['nome'] for p in reversed(fila) if p.get('nome')}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.0'
 
@@ -134,7 +144,7 @@ class Handler(BaseHTTPRequestHandler):
             parciais = pacotes_parciais(STATE['items'], escolhidos)
             if parciais and data.get('allow_partial') is not True:
                 raise ErroImportacao('Seleção parcial de pacote. Selecione todos os itens ou confirme a geração parcial.')
-            return gerar_pdf(escolhidos, parciais)
+            return gerar_pdf(escolhidos, parciais, nomes_das_etiquetas())
         raise ErroImportacao('Operação não reconhecida.')
 
 

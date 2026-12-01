@@ -17,7 +17,6 @@ export type Pedido = {
   impressoes?: number
   rastreio?: string
   nome?: string // destinatário
-  final?: string // parte do código em letra grande na etiqueta
   arquivo?: string
   repetir?: boolean
   eventos?: EventoPedido[]

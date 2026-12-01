@@ -1,6 +1,5 @@
 // Pedidos de impressão, envio para a térmica (fila CUPS em modo bruto) e log em arquivo.
 'use strict';
-const { finalVisivel } = require('./endereco/padrao');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -522,6 +521,19 @@ function imagemDo(jid) {
   return { l: png.width, a: png.height, bits };
 }
 
+// completa, em segundo plano e uma por vez, o nome das etiquetas guardadas antes de a ponte registrá-lo
+async function completarNomes() {
+  const { nomeDaImagem } = require('./endereco/nomes');
+  for (const p of [...pedidos]) {
+    if (p.nome !== undefined || !/^(\d{8,}|TikTok)/.test(p.id)) continue;
+    const img = imagemDo(p.jid);
+    if (!img) continue;
+    try { p.nome = await nomeDaImagem(img, /^TikTok/.test(p.id)); } catch (_) { p.nome = ''; } // '' = já tentou
+  }
+  gravarHistorico();
+}
+if (!process.env.ETIQUETA_DADOS) setTimeout(() => completarNomes().catch(() => {}), 5000).unref();
+
 // linha do tempo de cada etiqueta (o app mostra no detalhe da fila); até 30 eventos por etiqueta
 function evento(p, tipo, detalhe = '') {
   if (!Array.isArray(p.eventos)) p.eventos = [];
@@ -680,9 +692,7 @@ async function receberZpl(zpl, { origem = 'manual', imprimir = cfg.imprimir === 
     for (const e of etiquetas) {
       const p = registrar(id, e.tipo, origem, e.img);
       if (e.rastreio) p.rastreio = e.rastreio;
-      if (e.nome) p.nome = e.nome; // a fila mostra o mesmo nome e o mesmo final do checklist
-      const fv = e.rastreio ? finalVisivel(e.rastreio, 'TikTok') : finalVisivel(/^\d+$/.test(id) ? id : '', 'Mercado Livre');
-      if (fv) p.final = fv;
+      if (e.nome) p.nome = e.nome; // a fila mostra o mesmo nome do checklist
       feitos.push(p);
       // fluxo contínuo: a etiqueta entra na fila de impressão e a próxima já começa a ser montada
       if (imprimir) impressoes.push(naFilaDeImpressao(() => imprimirPedido(p.jid)).catch((err) => { p.repetir = true; log(`ERRO ao imprimir ${id}: ${err.message} (vai tentar de novo sozinho)`); }));

@@ -146,10 +146,28 @@ def chave_pacote(item):
 
 
 def final_visivel(item):
-    # A parte do código que a etiqueta imprime em letra grande (mesma regra de src/endereco/padrao.js):
+    # A parte do código que a etiqueta imprime em letra grande (mesma regra de web/src/features/fila/agrupar.ts):
     # Mercado Livre = 5 últimos do envio; TikTok = 4 últimos do rastreio.
-    digitos = re.sub(r'\D', '', item['code'])
+    digitos = re.sub(r'\D', '', item.get('code') or '')
     return '' if len(digitos) < 8 else digitos[-5:] if item['channel'] == 'Mercado Livre' else digitos[-4:]
+
+
+def finais_unicos(itens):
+    # O final é a chave para separar: nunca pode servir para dois pacotes do lote. Se bater (ou se um
+    # final curto do TikTok for o fim de um código do Mercado Livre), cresce dígito a dígito.
+    codigos = {i['group']: re.sub(r'\D', '', i.get('code') or '') for i in itens if final_visivel(i)}
+    finais = {}
+    for grupo, cod in codigos.items():
+        item = next(i for i in itens if i['group'] == grupo)
+        n = len(final_visivel(item))
+        outros = [c for g, c in codigos.items() if g != grupo]
+        while n < len(cod) and any(c.endswith(cod[-n:]) for c in outros):
+            n += 1
+        # código inteiro igual ao fim de outro: não dá para distinguir pelo número
+        finais[grupo] = '' if any(c.endswith(cod[-n:]) for c in outros) else cod[-n:]
+    for item in itens:
+        item['final'] = finais.get(item.get('group'), '')
+    return itens
 
 
 def completar(item):
@@ -267,17 +285,17 @@ def mesclar(atuais, novos):
         anterior = resultado.get(item['id'])
         if anterior:
             # O prazo muda de relatório para relatório ("amanhã" vira "hoje"): não conta como divergência.
-            variaveis = {'source', 'ship_text', 'ship_date', 'ship_late'}
+            variaveis = {'source', 'ship_text', 'ship_date', 'ship_late', 'final'}  # final: recalculado no lote
             comparar = lambda x: {k: v for k, v in x.items() if k not in variaveis}
             if comparar(anterior) != comparar(item):
                 raise ErroImportacao(f"Dados divergentes para o pedido {item['order']}. Inicie um novo lote e importe somente o relatório atualizado.")
-            for k in variaveis - {'source'}:
+            for k in variaveis - {'source', 'final'}:
                 if k in item:
                     anterior[k] = item[k]
             duplicados += 1
         else:
             resultado[item['id']] = item
-    return list(resultado.values()), duplicados
+    return finais_unicos(list(resultado.values())), duplicados
 
 
 def selecionar_codigo(itens, texto):
