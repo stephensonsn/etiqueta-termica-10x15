@@ -82,6 +82,19 @@ class TestPedidos(unittest.TestCase):
         self.assertTrue(mesclar(final, copy.deepcopy(a))[1])
         self.assertTrue(gerar_pdf(a, (), {a[0]['code']: 'Outro Nome'}).startswith(b'%PDF'))
 
+    def test_atrasado_entra_no_checklist(self):
+        antes, _ = importar_documento(pacote_ml(), 'ml.xlsx')
+        doc = pacote_ml()
+        for cell in doc['tables'][0]['data']['table_cells']:
+            if cell['text'] == 'Etiqueta impressa':
+                cell['text'] = 'Está atrasado 2 dias'
+        itens, _ = importar_documento(doc, 'ml.xlsx')
+        self.assertEqual(len(itens), 3)
+        self.assertTrue(all(i['ship_late'] and i['ship_date'] for i in itens))
+        juntos, n = mesclar(antes, itens)  # o mesmo pedido, depois que atrasou
+        self.assertEqual((len(juntos), n), (3, 3))
+        self.assertTrue(all(i['ship_late'] for i in juntos))
+
     def test_reimportar_nao_duplica(self):
         itens, _ = importar_documento(pacote_ml(), 'um.xlsx')
         copia = copy.deepcopy(itens)

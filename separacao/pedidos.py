@@ -262,7 +262,11 @@ def importar_documento(documento, origem):
             # Exclui status não elegíveis com aviso, nunca como um envio pronto.
             prontos = ['etiqueta impressa', 'pronto para enviar', 'pronto para envio', 'pronto para imprimir',
                        'etiqueta pronta', 'a ser enviado', 'para enviar', 'aguardando coleta', 'awaiting shipment']
-            if estado_normal not in prontos:
+            # "Está atrasado N dias": o Mercado Livre pede para despachar já; é o mais urgente da lista
+            atrasado = canal == 'Mercado Livre' and re.match(r'esta atrasad[oa]\b', estado_normal)
+            if atrasado:
+                item['ship_date'], item['ship_late'] = item['ship_date'] or (base_ml or hoje()).isoformat(), True
+            if estado_normal not in prontos and not atrasado:
                 avisos.append(f"{canal}: pedido {item['order']} não incluído (status: {item['status'] or 'ausente'}).")
                 continue
             item['source'] = origem
@@ -284,8 +288,8 @@ def mesclar(atuais, novos):
     for item in novos:
         anterior = resultado.get(item['id'])
         if anterior:
-            # O prazo muda de relatório para relatório ("amanhã" vira "hoje"): não conta como divergência.
-            variaveis = {'source', 'ship_text', 'ship_date', 'ship_late', 'final'}  # final: recalculado no lote
+            # Prazo e status mudam de um relatório para o outro ("Etiqueta impressa" vira "Está atrasado"): não conta como divergência.
+            variaveis = {'source', 'status', 'ship_text', 'ship_date', 'ship_late', 'final'}  # final: recalculado no lote
             comparar = lambda x: {k: v for k, v in x.items() if k not in variaveis}
             if comparar(anterior) != comparar(item):
                 raise ErroImportacao(f"Dados divergentes para o pedido {item['order']}. Inicie um novo lote e importe somente o relatório atualizado.")
