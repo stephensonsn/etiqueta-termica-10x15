@@ -23,6 +23,7 @@ from tela import PAGINA
 APP = 'separacao-etiqueta-ml'
 # A ponte (src/separacao.js) passa o token pelo ambiente para poder repassar as chamadas.
 TOKEN = os.environ.get('SEPARACAO_TOKEN') or secrets.token_urlsafe(32)
+CANCELADAS = set()  # vale para o lote todo: uma venda cancelada não volta
 LOCK = threading.Lock()
 STATE = {'items': [], 'files': [], 'warnings': []}
 
@@ -110,27 +111,30 @@ class Handler(BaseHTTPRequestHandler):
             arquivos = data.get('files')
             if not isinstance(arquivos, list) or not 1 <= len(arquivos) <= 10:
                 raise ErroImportacao('Selecione entre 1 e 10 planilhas XLSX.')
-            novos, avisos, nomes = [], [], []
+            novos, avisos, nomes, canceladas = [], [], [], set(CANCELADAS)
             for arquivo in arquivos:
                 nome = Path(str(arquivo['name'])).name
                 if not nome.lower().endswith('.xlsx'):
                     raise ErroImportacao('Somente arquivos XLSX são aceitos.')
                 documento = extrair_xlsx(base64.b64decode(arquivo['data'], validate=True))
-                itens, alertas = importar_documento(documento, nome)
+                itens, alertas = importar_documento(documento, nome, canceladas)
                 novos.extend(itens)
                 avisos.extend(alertas)
                 nomes.append(nome)
-            juntos, repetidos = mesclar(STATE['items'], novos)
+            juntos, repetidos = mesclar(STATE['items'], novos, canceladas)
             if len(juntos) > 5000:
                 raise ErroImportacao('Limite de 5.000 itens por lote. Exporte um relatório menor.')
-            adicionados = len(juntos) - len(STATE['items'])
+            antes = {i['id'] for i in STATE['items']}
+            adicionados = sum(i['id'] not in antes for i in juntos)
             # Atualização atômica: falha em qualquer arquivo não muda o lote existente.
+            CANCELADAS.update(canceladas)
             STATE.update(items=juntos, files=list(dict.fromkeys(STATE['files'] + nomes)),
-                         warnings=list(dict.fromkeys(STATE['warnings'] + avisos)))
+                         warnings=sorted(dict.fromkeys(STATE['warnings'] + avisos), key=lambda a: not a.startswith('CANCELADA')))
             return dict(STATE, added=adicionados, duplicates=repetidos)
         if self.path == '/api/match':
             return {'ids': selecionar_codigo(STATE['items'], str(data.get('code', '')))}
         if self.path == '/api/reset':
+            CANCELADAS.clear()
             STATE.update(items=[], files=[], warnings=[])
             return {'ok': True}
         if self.path == '/api/pdf':

@@ -177,7 +177,13 @@ def completar(item):
     return item
 
 
-def importar_documento(documento, origem):
+def cancelada(*textos):
+    # Venda que não pode mais sair: cancelada, reembolsada ou em devolução ("Venda cancelada. Não envie.").
+    return any(re.search(r'cancel|nao envie|reembols|devolu|devolv', normalizar(t)) for t in textos if t)
+
+
+def importar_documento(documento, origem, canceladas=None):
+    # canceladas: conjunto que recebe a identidade (chave_item) de cada item cancelado da planilha
     itens, avisos = [], []
     reconhecidas = 0
     base_ml = data_relatorio(documento)
@@ -228,6 +234,10 @@ def importar_documento(documento, origem):
                     pacote = {'order': pedido, 'buyer': obter('Comprador'), 'code': obter('Identificador do envio'),
                               'tracking': obter('Número de rastreamento'), 'expected': int(resumo[1]), 'count': 0}
                     continue
+                if not titulo and pedido.isdigit() and cancelada(estado):
+                    finalizar_pacote()  # linha-resumo de pacote cancelado inteiro: os produtos vêm abaixo, cancelados
+                    pacote = None
+                    continue
                 if not titulo or not pedido.isdigit():
                     raise ErroImportacao(f'{origem}: linha de venda não reconhecida ({numero_linha}).')
                 codigo, rastreio, comprador = obter('Identificador do envio'), obter('Número de rastreamento'), obter('Comprador')
@@ -261,11 +271,21 @@ def importar_documento(documento, origem):
             estado_normal = normalizar(item['status'])
             # Exclui status não elegíveis com aviso, nunca como um envio pronto.
             prontos = ['etiqueta impressa', 'pronto para enviar', 'pronto para envio', 'pronto para imprimir',
-                       'etiqueta pronta', 'a ser enviado', 'para enviar', 'aguardando coleta', 'awaiting shipment']
+                       'etiqueta pronta', 'etiqueta pronta para impressao', 'etiqueta pronta para imprimir', 'a ser enviado', 'para enviar', 'aguardando coleta', 'awaiting shipment']
             # "Está atrasado N dias": o Mercado Livre pede para despachar já; é o mais urgente da lista
             atrasado = canal == 'Mercado Livre' and re.match(r'esta atrasad[oa]\b', estado_normal)
             if atrasado:
                 item['ship_date'], item['ship_late'] = item['ship_date'] or (base_ml or hoje()).isoformat(), True
+            # TikTok: o pedido pode continuar "A ser enviado" com o cancelamento já pedido noutra coluna
+            motivo_tt = '' if canal == 'Mercado Livre' else ' '.join(
+                obter(c) for c in ('Order Substatus', 'Cancelation/Return Type', 'Cancel By', 'Cancelled Time'))
+            if cancelada(item['status']) or (canal != 'Mercado Livre' and (cancelada(motivo_tt) or obter('Cancelled Time') or obter('Cancel By'))):
+                if canceladas is not None:
+                    canceladas.add(chave_item(item))
+                final = final_visivel(item)
+                avisos.append(f"CANCELADA, não despache: {item['buyer'] or 'sem nome'}, {canal}"
+                              f"{', final ' + final if final else ''}, pedido {item['order']}. Se a etiqueta já foi impressa, separe o pacote.")
+                continue
             if estado_normal not in prontos and not atrasado:
                 avisos.append(f"{canal}: pedido {item['order']} não incluído (status: {item['status'] or 'ausente'}).")
                 continue
@@ -282,7 +302,11 @@ def importar_documento(documento, origem):
     return itens, avisos
 
 
-def mesclar(atuais, novos):
+def mesclar(atuais, novos, canceladas=()):
+    # Cancelada sai do lote mesmo que outra planilha (mais velha, em qualquer ordem) ainda a traga como pronta.
+    if canceladas:
+        atuais = [i for i in atuais if chave_item(i) not in canceladas]
+        novos = [i for i in novos if chave_item(i) not in canceladas]
     resultado = {i['id']: dict(i) for i in atuais}  # cópia: erro no meio não altera o lote atual
     duplicados = 0
     for item in novos:

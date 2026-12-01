@@ -95,6 +95,36 @@ class TestPedidos(unittest.TestCase):
         self.assertEqual((len(juntos), n), (3, 3))
         self.assertTrue(all(i['ship_late'] for i in juntos))
 
+    def test_cancelada_sai_do_lote_em_qualquer_ordem(self):
+        pronto, _ = importar_documento(pacote_ml(), 'velha.xlsx')
+        doc = pacote_ml()
+        celulas = doc['tables'][0]['data']['table_cells']
+        linha = next(c['start_row_offset_idx'] for c in celulas if c['text'] == 'Bola')
+        for c in celulas:
+            if c['start_row_offset_idx'] == linha and c['text'] == 'Etiqueta impressa':
+                c['text'] = 'Venda cancelada. Não envie.'
+        canc = set()
+        novo, avisos = importar_documento(doc, 'nova.xlsx', canc)
+        self.assertEqual(len(canc), 1)
+        self.assertTrue(any(a.startswith('CANCELADA') and 'final 00002' in a for a in avisos))
+        for a, b in [(pronto, novo), (novo, pronto), ([], pronto + novo)]:
+            self.assertEqual({i['title'] for i in mesclar(a, b, canc)[0]}, {'Kit 3 brinquedos', 'Carrinho'})
+
+    def test_tiktok_cancelamento_noutra_coluna(self):
+        for coluna, valor in [('Cancelation/Return Type', 'Cancel'), ('Cancelled Time', '01/12/2026 10:00'), ('Order Substatus', 'Cancelado')]:
+            doc = documento([TT + [coluna], ['Platform unique order ID.'] + [''] * 10,
+                             ['587000000000000001', '1', 'A ser enviado', 'P', 'Azul', '', '173', '1', 'C', '3320000000001', valor]])
+            canc = set()
+            itens, _ = importar_documento(doc, 'tt.xlsx', canc)
+            self.assertEqual((itens, len(canc)), ([], 1), coluna)
+
+    def test_etiqueta_pronta_para_impressao_entra(self):
+        doc = pacote_ml()
+        for c in doc['tables'][0]['data']['table_cells']:
+            if c['text'] == 'Etiqueta impressa':
+                c['text'] = 'Etiqueta pronta para impressão'
+        self.assertEqual(len(importar_documento(doc, 'ml.xlsx')[0]), 3)
+
     def test_reimportar_nao_duplica(self):
         itens, _ = importar_documento(pacote_ml(), 'um.xlsx')
         copia = copy.deepcopy(itens)
@@ -128,7 +158,7 @@ class TestPedidos(unittest.TestCase):
                 cell['text'] = 'Cancelado'
         itens, avisos = importar_documento(doc, 'cancelado.xlsx')
         self.assertEqual(itens, [])
-        self.assertIn('Cancelado', avisos[0])
+        self.assertIn('CANCELADA, não despache', avisos[0])
 
     def test_status_desconhecido_nao_aparece_pronto(self):
         doc = tiktok()
