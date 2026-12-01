@@ -146,13 +146,13 @@ export function Separacao() {
           </Button>
           {!!folha?.filas.length && (
             <Select value={fila} onValueChange={setFilaEscolhida}>
-              <SelectTrigger className='w-52' aria-label='Impressora do checklist'><SelectValue /></SelectTrigger>
+              <SelectTrigger className='w-56 sm:w-52' aria-label='Impressora do checklist'><SelectValue /></SelectTrigger>
               <SelectContent>{folha.filas.map((f) => <SelectItem key={f} value={f}>{nomeImpressora(f)}</SelectItem>)}</SelectContent>
             </Select>
           )}
           {!!folha?.filas.length && (
             <Select value={lados} onValueChange={(v) => setLados(v as typeof lados)}>
-              <SelectTrigger className='w-52' aria-label='Lados da folha'><SelectValue /></SelectTrigger>
+              <SelectTrigger className='w-64' aria-label='Lados da folha'><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value='longo'>Frente e verso, lado maior</SelectItem>
                 <SelectItem value='curto'>Frente e verso, lado menor</SelectItem>

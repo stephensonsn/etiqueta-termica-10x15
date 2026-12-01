@@ -100,7 +100,7 @@ def gerar_pdf(itens, parciais=(), nomes=None):
     canal_est = ParagraphStyle('channel', parent=estilo, fontName=negrito, fontSize=11.5, leading=14, textColor=colors.white)
     canal_tot = ParagraphStyle('chtot', parent=canal_est, alignment=TA_RIGHT)
     dados = [[p('Final na etiqueta', cabecalho_c), p('Destinatário / etiqueta', cabecalho), p('Produto', cabecalho),
-              p('Qtd.', cabecalho_c), p('Separado e embalado', cabecalho_c), p('Despa-<br/>chado', cabecalho_c)]]
+              p('Qtd.', cabecalho_c), p('Separado e embalado', cabecalho_c), p('Despachado', cabecalho_c)]]
     comandos = [('BACKGROUND', (0, 0), (-1, 0), INK), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
                 ('LEFTPADDING', (0, 0), (-1, -1), 5), ('RIGHTPADDING', (0, 0), (-1, -1), 5),
                 ('TOPPADDING', (0, 0), (-1, -1), 4), ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
@@ -151,7 +151,14 @@ def gerar_pdf(itens, parciais=(), nomes=None):
         # o reportlab não divide célula mesclada entre páginas: só mescla e segura junto pacote que cabe na folha
         if 1 < grupos[chave] <= 10:
             comandos += [('SPAN', (0, a), (0, b)), ('SPAN', (1, a), (1, b)), ('NOSPLIT', (0, a), (-1, b))]
-    tabela = Table(dados, colWidths=[66, 158, largura - 66 - 158 - 32 - 50 - 40, 32, 50, 40], repeatRows=1, hAlign='LEFT')
+    tabela = Table(dados, colWidths=[66, 158, largura - 66 - 158 - 32 - 56 - 56, 32, 56, 56], repeatRows=1, hAlign='LEFT')
+    # linhas verticais: separam a conferência de "Separado e embalado" da de "Despachado" (a faixa da
+    # plataforma não é cortada: as duas colunas dela são uma célula só)
+    faixas = {c[1][1] for c in comandos if c[0] == 'SPAN' and c[1][0] == 2}
+    for linha in range(1, len(dados)):
+        if linha not in faixas:
+            comandos += [('LINEBEFORE', (4, linha), (4, linha), .9, MUTED), ('LINEBEFORE', (5, linha), (5, linha), 1.4, INK)]
+    comandos += [('LINEBEFORE', (4, 0), (5, 0), .9, colors.white), ('BOX', (0, 0), (-1, -1), .6, MUTED)]
     tabela.setStyle(TableStyle(comandos))
     historia += [tabela, Spacer(1, 6), p('Separado e embalado por: ____________________ &nbsp; Despachado por: ____________________ &nbsp; Hora: ________', pequeno)]
 
