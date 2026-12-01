@@ -182,7 +182,29 @@ def cancelada(*textos):
     return any(re.search(r'cancel|nao envie|reembols|devolu|devolv', normalizar(t)) for t in textos if t)
 
 
-def importar_documento(documento, origem, canceladas=None):
+# A planilha ainda espera um documento; quando a etiqueta sai na ponte, o pedido está liberado.
+AGUARDA_DOCUMENTO = re.compile(r'emitindo|conhecimento de transporte|ct-e|nota fiscal|nf-e|logo podera imprimir')
+
+
+def liberar_pelas_etiquetas(pendentes, etiquetas, base=None):
+    """Pedidos que a planilha não liberou, mas cuja etiqueta já foi impressa na ponte.
+
+    etiquetas: código -> {'despachar': texto da etiqueta}. Sem o texto, conta como do dia: a etiqueta
+    acabou de sair.
+    """
+    base = base or hoje()
+    saida = []
+    for item in pendentes:
+        etq = etiquetas.get(item['code'])
+        if not etq:
+            continue
+        data, atraso = prazo_despacho(etq.get('despachar') or '', base)
+        saida.append(dict(item, ship_date=data or base.isoformat(), ship_late=atraso,
+                          ship_text='Liberado: a etiqueta já foi impressa. ' + (etq.get('despachar') or '')))
+    return saida
+
+
+def importar_documento(documento, origem, canceladas=None, pendentes=None):
     # canceladas: conjunto que recebe a identidade (chave_item) de cada item cancelado da planilha
     itens, avisos = [], []
     reconhecidas = 0
@@ -287,6 +309,10 @@ def importar_documento(documento, origem, canceladas=None):
                               f"{', final ' + final if final else ''}, pedido {item['order']}. Se a etiqueta já foi impressa, separe o pacote.")
                 continue
             if estado_normal not in prontos and not atrasado:
+                if pendentes is not None and item['code'] and AGUARDA_DOCUMENTO.search(
+                        estado_normal + ' ' + normalizar(item.get('ship_text'))):
+                    pendentes.append(completar(dict(item, source=origem)))
+                    continue
                 avisos.append(f"{canal}: pedido {item['order']} não incluído (status: {item['status'] or 'ausente'}).")
                 continue
             item['source'] = origem

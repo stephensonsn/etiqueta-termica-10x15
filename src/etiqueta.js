@@ -732,12 +732,13 @@ async function montar(zpl, modo = 'junto', opcoes = {}) {
   const id = (paginas[0].match(/"id":"(\d+)"/) || [])[1] || '';
   const fiscal = paginas[1] ? lerFiscal(paginas[1]) : null;
   const nome = nomeMercadoLivre(paginas[0]);
+  const despachar = ((paginas[0].match(/\^FD\s*(Despachar:[^^]*)\^FS/i) || [])[1] || '').trim().slice(0, 80);
   if (modo === 'junto' && fiscal) {
     // o envio traz "NF:" vazio quando a nota é do vendedor: preenche com o número do documento fiscal
     const envioComNf = paginas[0].replace(/(\^FD\s*NF:)\s*(\^FS)/, `$1 ${fiscal.numero}$2`);
     const folha = await montarConjunta(envioComNf, fiscal);
     if (folha) {
-      const saida = [{ id, tipo: `envio + ${fiscal.titulo.split(' ')[0]}`, img: folha, nome }];
+      const saida = [{ id, tipo: `envio + ${fiscal.titulo.split(' ')[0]}`, img: folha, nome, despachar }];
       for (const extra of paginas.slice(2)) saida.push({ id, tipo: 'extra', img: await renderizar(extra, L, A) });
       return saida;
     }
@@ -751,7 +752,7 @@ async function montar(zpl, modo = 'junto', opcoes = {}) {
     for (let g = 40; img.a > LINHAS_MAX - MY && g >= 4; g -= 2) img = apertar(recortar(img0, ultimaLinha(img0) + 1), g);
     const folha = { l: L, a: A, bits: new Uint8Array(L * A) };
     colar(folha, img, 0, 0, L, A);
-    saida.push({ id, tipo: i === 0 ? 'envio' : 'fiscal', img: folha, nome });
+    saida.push({ id, tipo: i === 0 ? 'envio' : 'fiscal', img: folha, nome, despachar });
   }
   return saida;
 }

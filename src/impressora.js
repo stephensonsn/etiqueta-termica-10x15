@@ -730,6 +730,7 @@ async function receberZpl(zpl, { origem = 'manual', imprimir = cfg.imprimir === 
     for (const e of etiquetas) {
       const p = registrar(id, e.tipo, origem, e.img);
       if (e.rastreio) p.rastreio = e.rastreio;
+      if (e.despachar) p.despachar = e.despachar; // prazo escrito na etiqueta: a Separação usa quando a planilha ainda não traz
       if (e.nome) p.nome = e.nome; // a fila mostra o mesmo nome do checklist
       feitos.push(p);
       // fluxo contínuo: a etiqueta entra na fila de impressão e a próxima já começa a ser montada

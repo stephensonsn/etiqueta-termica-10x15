@@ -1,11 +1,12 @@
 import copy
+from datetime import date
 import os
 from pathlib import Path
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pedidos import (ErroImportacao, finais_unicos, ordenar_separacao, secoes_separacao, extrair_xlsx, importar_documento, mesclar,
+from pedidos import (ErroImportacao, chave_item, finais_unicos, liberar_pelas_etiquetas, ordenar_separacao, secoes_separacao, extrair_xlsx, importar_documento, mesclar,
                      pacotes_parciais, quantidade, selecionar_codigo)
 from pdf_checklist import gerar_pdf
 
@@ -151,6 +152,32 @@ class TestPedidos(unittest.TestCase):
         self.assertTrue(gerar_pdf(junto).startswith(b'%PDF'))
         self.assertTrue(gerar_pdf(lote * 1).startswith(b'%PDF'))
         self.assertTrue(gerar_pdf([it(str(5000 + n), 'S%d' % (n % 7), 1 + n % 3) for n in range(120)]).startswith(b'%PDF'))
+
+    def test_aguardando_cte_entra_quando_a_etiqueta_sai(self):
+        doc = pacote_ml()
+        for c in doc['tables'][0]['data']['table_cells']:
+            if c['text'] == 'Etiqueta impressa':
+                c['text'] = 'Emitindo o Conhecimento de Transporte (CT-e)'
+        pend = []
+        itens, _ = importar_documento(doc, 'ml.xlsx', set(), pend)
+        self.assertEqual((itens, len(pend)), ([], 3))
+        self.assertEqual(liberar_pelas_etiquetas(pend, {}), [])  # sem etiqueta impressa, não entra
+        lib = liberar_pelas_etiquetas(pend, {'48000000002': {'despachar': 'Despachar: ter 1/dez, antes das 16:00 h'}}, date(2026, 11, 30))
+        self.assertEqual([(i['title'], i['ship_date']) for i in lib], [('Bola', '2026-12-01')])
+        lote, _ = mesclar([], lib)
+        self.assertEqual(lote[0]['final'], '00002')
+        # a planilha nova, já liberada, não duplica; cancelada depois da etiqueta não entra
+        novo, _ = importar_documento(pacote_ml(), 'ml2.xlsx')
+        self.assertEqual(len(mesclar(lote, novo)[0]), 3)
+        self.assertEqual(mesclar([], lib, {chave_item(lib[0])})[0], [])
+        # já despachado ou devolvido não é "esperando documento", mesmo com etiqueta antiga
+        for st in ('A caminho', 'Entregue', 'Devolução a caminho', 'Para enviar no dia 7 de dezembro'):
+            d, p2 = copy.deepcopy(doc), []
+            for c in d['tables'][0]['data']['table_cells']:
+                if c['text'].startswith('Emitindo'):
+                    c['text'] = st
+            importar_documento(d, 'x.xlsx', set(), p2)
+            self.assertEqual(p2, [], st)
 
     def test_reimportar_nao_duplica(self):
         itens, _ = importar_documento(pacote_ml(), 'um.xlsx')

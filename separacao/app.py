@@ -16,7 +16,7 @@ from urllib.request import urlopen
 import webbrowser
 from zoneinfo import ZoneInfo
 
-from pedidos import ErroImportacao, extrair_xlsx, importar_documento, mesclar, pacotes_parciais, selecionar_codigo
+from pedidos import ErroImportacao, chave_item, extrair_xlsx, importar_documento, liberar_pelas_etiquetas, mesclar, pacotes_parciais, selecionar_codigo
 from pdf_checklist import gerar_pdf
 from tela import PAGINA
 
@@ -24,18 +24,40 @@ APP = 'separacao-etiqueta-ml'
 # A ponte (src/separacao.js) passa o token pelo ambiente para poder repassar as chamadas.
 TOKEN = os.environ.get('SEPARACAO_TOKEN') or secrets.token_urlsafe(32)
 CANCELADAS = set()  # vale para o lote todo: uma venda cancelada não volta
+PENDENTES = []  # esperando CT-e ou NF na planilha: entram quando a etiqueta sai na ponte
 LOCK = threading.Lock()
 STATE = {'items': [], 'files': [], 'warnings': []}
 
 
-def nomes_das_etiquetas():
-    # Código do envio/rastreio -> nome impresso na etiqueta, do histórico da ponte (só neste computador).
+def fila_da_ponte():
+    # Histórico de impressão da ponte (só neste computador), da mais velha para a mais nova.
     dados = Path(os.environ.get('ETIQUETA_DADOS') or Path.home() / 'Library/Application Support/EtiquetaTermica')
     try:
         fila = json.loads((dados / 'logs' / 'historico-fila.json').read_text(encoding='utf-8'))
-        return {str(p.get('rastreio') or p['id']): p['nome'] for p in reversed(fila) if p.get('nome')}
-    except (OSError, ValueError, KeyError, TypeError):
-        return {}
+        return [p for p in reversed(fila) if isinstance(p, dict)]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def nomes_das_etiquetas():
+    # Código do envio/rastreio -> nome impresso na etiqueta.
+    return {str(p.get('rastreio') or p.get('id')): p['nome'] for p in fila_da_ponte() if p.get('nome')}
+
+
+def atualizar_pendentes():
+    if not PENDENTES:
+        return
+    impressas = {str(p.get('rastreio') or p.get('id')): p for p in fila_da_ponte() if p.get('impressoes')}
+    liberados = liberar_pelas_etiquetas(PENDENTES, impressas)
+    if liberados:
+        STATE['items'], _ = mesclar(STATE['items'], liberados, CANCELADAS)
+        ids = {i['id'] for i in liberados}
+        PENDENTES[:] = [i for i in PENDENTES if i['id'] not in ids]
+        STATE['warnings'] = [w for w in STATE['warnings'] if not any(w.startswith(aviso_pendente(i)) for i in liberados)]
+
+
+def aviso_pendente(item):
+    return f"{item['channel']}: pedido {item['order']} ainda não liberado"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -73,6 +95,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({'app': APP, 'version': 1})
         if self.path == '/api/state':
             with LOCK:
+                atualizar_pendentes()
                 return self.send(STATE)
         self.send({'error': 'Página não encontrada.'}, 404)
 
@@ -111,13 +134,13 @@ class Handler(BaseHTTPRequestHandler):
             arquivos = data.get('files')
             if not isinstance(arquivos, list) or not 1 <= len(arquivos) <= 10:
                 raise ErroImportacao('Selecione entre 1 e 10 planilhas XLSX.')
-            novos, avisos, nomes, canceladas = [], [], [], set(CANCELADAS)
+            novos, avisos, nomes, canceladas, pendentes = [], [], [], set(CANCELADAS), []
             for arquivo in arquivos:
                 nome = Path(str(arquivo['name'])).name
                 if not nome.lower().endswith('.xlsx'):
                     raise ErroImportacao('Somente arquivos XLSX são aceitos.')
                 documento = extrair_xlsx(base64.b64decode(arquivo['data'], validate=True))
-                itens, alertas = importar_documento(documento, nome, canceladas)
+                itens, alertas = importar_documento(documento, nome, canceladas, pendentes)
                 novos.extend(itens)
                 avisos.extend(alertas)
                 nomes.append(nome)
@@ -128,13 +151,22 @@ class Handler(BaseHTTPRequestHandler):
             adicionados = sum(i['id'] not in antes for i in juntos)
             # Atualização atômica: falha em qualquer arquivo não muda o lote existente.
             CANCELADAS.update(canceladas)
+            no_lote = {i['id'] for i in juntos}
+            pend = {i['id']: i for i in PENDENTES + pendentes if i['id'] not in no_lote and chave_item(i) not in canceladas}
+            PENDENTES[:] = pend.values()
+            prefixos = [f"{i['channel']}: pedido {i['order']} ainda não liberado" for i in juntos]
+            STATE['warnings'] = [w for w in STATE['warnings'] if not any(w.startswith(p) for p in prefixos)]
+            avisos += [f"{aviso_pendente(i)} ({i['status']}): {i['title']}, {i['buyer']}. Entra sozinho quando a etiqueta for impressa."
+                       for i in PENDENTES]
             STATE.update(items=juntos, files=list(dict.fromkeys(STATE['files'] + nomes)),
                          warnings=sorted(dict.fromkeys(STATE['warnings'] + avisos), key=lambda a: not a.startswith('CANCELADA')))
+            atualizar_pendentes()
             return dict(STATE, added=adicionados, duplicates=repetidos)
         if self.path == '/api/match':
             return {'ids': selecionar_codigo(STATE['items'], str(data.get('code', '')))}
         if self.path == '/api/reset':
             CANCELADAS.clear()
+            PENDENTES.clear()
             STATE.update(items=[], files=[], warnings=[])
             return {'ok': True}
         if self.path == '/api/pdf':
