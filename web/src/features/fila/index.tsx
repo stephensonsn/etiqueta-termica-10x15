@@ -201,17 +201,17 @@ export function Fila() {
                         onCheckedChange={(v) => setMarcadas((s) => { const n = new Set(s); if (v) n.add(p.jid); else n.delete(p.jid); return n })} />
                       <button type='button' className='flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-start focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
                         onClick={() => setFoco(p.jid)} aria-current={ativo || undefined}>
-                        <PreviaEtiqueta jid={p.jid} alt='' className='w-9 shrink-0' />
+                        <PreviaEtiqueta jid={p.jid} alt='' className='hidden w-9 shrink-0 sm:block' />
                         <span className='w-16 shrink-0 text-center text-lg font-bold tabular-nums' title='Final em letra grande na etiqueta'>{finalDoEnvio(p)}</span>
                         <span className='min-w-0 flex-1'>
                           <span className='flex items-center gap-2'>
-                            <span className='truncate font-medium'>{tituloDoEnvio(p)}</span>
+                            <span className='line-clamp-2 font-medium sm:line-clamp-1'>{tituloDoEnvio(p)}</span>
                             {vezes > 1 && <Badge variant='secondary' className='px-1.5 tabular-nums' title={`Impressa ${vezes} vezes`}>{vezes}x</Badge>}
                           </span>
                           <span className='block truncate text-xs text-muted-foreground'>{hora(p.hora)} · {origemLegivel(p)} · {p.nome ? numeroDoEnvio(p) : p.tipo}</span>
                           {p.erro && <span className='block truncate text-xs text-destructive'>{p.erro}</span>}
                         </span>
-                        <SeloEstado estado={p.estado} />
+                        <span className={cn(p.estado === 'impresso' && 'hidden sm:inline')}><SeloEstado estado={p.estado} /></span>
                       </button>
                     </li>
                   )

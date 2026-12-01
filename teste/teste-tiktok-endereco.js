@@ -87,6 +87,9 @@ const recorte = (img, x0, x1, y0, y1) => { let n = 0; for (let y = y0; y < y1; y
   assert.equal(pd.separarTextoImile('Praça Seca Rua B 7, Rio de Janeiro, RJ, 20000000').bairro, 'Praça Seca');
   assert.deepEqual(pd.linhasEndereco({ ...pd.separarTextoImile(t) })[0], 'Endereço: Rua exemplo 200, Vila');
   assert.equal(pd.finalVisivel('48680450558', 'Mercado Livre') + pd.finalVisivel('3320196502525', 'TikTok'), '505582525');
+  // Mercado Livre: a fila mostra o nome do destinatário da etiqueta
+  const [ml] = await et.montar(et.separarEnvios(require('fs').readFileSync(require('path').join(__dirname, '../exemplos/mercado-livre-exemplo.txt'), 'utf8'))[0]);
+  assert(ml.nome && !/[()_:]/.test(ml.nome), `nome do ML lido: ${ml.nome}`);
   const { maioria } = require('../src/endereco/leitor');
   const lt = (t) => [{ t }];
   assert.deepEqual(maioria([lt('Rua A 1'), lt('Rua A 1'), lt('Rua A 7'), lt('Rua A 1')]), lt('Rua A 1'));
