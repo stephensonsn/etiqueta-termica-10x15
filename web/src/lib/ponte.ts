@@ -125,6 +125,11 @@ export type EstadoSeparacao = { items: ItemSeparacao[]; files: string[]; warning
 export const useSeparacao = () =>
   useQuery({ queryKey: ['separacao'], queryFn: () => api<EstadoSeparacao>('/api/separacao/state'), refetchInterval: 5000 })
 
+// ---------- impressora de folha (checklist A4) ----------
+export type Folha = { filas: string[]; escolhida: string }
+export const useFolha = () => useQuery({ queryKey: ['folha'], queryFn: () => api<Folha>('/api/folha/impressoras'), refetchInterval: 60000 })
+export const nomeImpressora = (f: string) => f.replace(/__.*$/, '').replace(/_\d+$/, '').replace(/_/g, ' ').trim()
+
 // ---------- configuração e Mercado Livre (impressão automática) ----------
 export const salvarConfig = (parcial: Record<string, unknown>) => api<Config>('/api/config', parcial)
 

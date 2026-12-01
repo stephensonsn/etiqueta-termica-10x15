@@ -51,6 +51,7 @@ function salvarConfig(novo) {
     cfg.historicoDias = d;
     setTimeout(() => { podarHistorico(); gravarHistorico(true); }, 0);
   }
+  if (typeof novo.impressoraFolha === 'string') cfg.impressoraFolha = novo.impressoraFolha.slice(0, 120);
   if (typeof novo.configurado === 'boolean') cfg.configurado = novo.configurado;
   if (typeof novo.limparDownloads === 'boolean') cfg.limparDownloads = novo.limparDownloads;
   if (novo.calib && typeof novo.calib === 'object') {

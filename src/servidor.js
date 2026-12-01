@@ -16,6 +16,7 @@ const ml = require('./ml');
 ml.iniciar({ cfg, log, RAIZ: DADOS, loja });
 ml.aoSalvarConfig(() => salvarConfig({}));
 const separacao = require('./separacao');
+const folha = require('./folha');
 separacao.iniciar({ log, RAIZ });
 const mlEtiquetas = require('./mlEtiquetas');
 mlEtiquetas.iniciar({ cfg, log, RAIZ: DADOS, receberZpl, salvarConfig: () => salvarConfig({}) });
@@ -139,6 +140,20 @@ const servidor = http.createServer(async (req, res) => {
         return res.end(fs.readFileSync(arq));
       }
       // separação do dia: repassa para o app Python (planilhas -> checklist A4)
+      // checklist direto na impressora de folha (Brother, HP...), sem baixar
+      if (req.method === 'GET' && rota === '/api/folha/impressoras') return json(await folha.impressoras(cfg.impressoraFolha));
+      if (req.method === 'POST' && rota === '/api/folha/separacao') {
+        try {
+          const b = JSON.parse((await corpo(req, 2 * 1024 * 1024)) || '{}');
+          const fila = String(b.fila || '') || (await folha.impressoras(cfg.impressoraFolha)).escolhida;
+          const r = await separacao.repassar('POST', 'pdf', JSON.stringify({ ids: b.ids, allow_partial: b.allow_partial === true }));
+          if (r.status !== 200) return json(JSON.parse(r.corpo), r.status);
+          const feito = await folha.imprimirPdf(r.corpo, fila);
+          salvarConfig({ impressoraFolha: fila }); // da próxima vez já vem escolhida
+          log(`separação enviada para ${fila} (${feito.trabalho || 'sem número'}): ${feito.situacao}`);
+          return json(feito);
+        } catch (e) { log(`ERRO ao imprimir a separação: ${e.message}`); return json({ erro: e.message }, 400); }
+      }
       const mSep = rota.match(/^\/api\/separacao\/([a-z]+)$/);
       if (mSep && (req.method === 'GET' || req.method === 'POST')) {
         try {

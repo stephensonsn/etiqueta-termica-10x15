@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { FileDown, FileSpreadsheet, LoaderCircle, RotateCcw, ScanLine, Search, TriangleAlert } from 'lucide-react'
+import { FileDown, FileSpreadsheet, LoaderCircle, Printer, RotateCcw, ScanLine, Search, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { numero, plural } from '@/lib/formato'
-import { api, ErroPonte, type EstadoSeparacao, type ItemSeparacao, useSeparacao } from '@/lib/ponte'
+import { api, ErroPonte, type EstadoSeparacao, type ItemSeparacao, useSeparacao, nomeImpressora, useFolha } from '@/lib/ponte'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -113,6 +113,22 @@ export function Separacao() {
     onSuccess: () => toast.success('PDF baixado. Imprima em A4, escala 100%.'),
   })
 
+  const { data: folha } = useFolha()
+  const [filaEscolhida, setFilaEscolhida] = useState('')
+  const fila = filaEscolhida || folha?.escolhida || ''
+  const impressao = useMutation({
+    mutationFn: () => api<{ fila: string; situacao: 'impresso' | 'fila' }>('/api/folha/separacao', { fila, ids: [...selecao], allow_partial: parciais > 0 }),
+    onSuccess: (r) => (r.situacao === 'impresso'
+      ? toast.success(`Checklist enviado para ${nomeImpressora(r.fila)}.`)
+      : toast.warning(`Na fila da ${nomeImpressora(r.fila)}. Confira se ela está ligada e com papel.`)),
+    onError: (e) => toast.error((e as Error).message),
+  })
+  const [acaoParcial, setAcaoParcial] = useState<'pdf' | 'imprimir'>('imprimir')
+  const gerar = (acao: 'pdf' | 'imprimir') => {
+    if (parciais) { setAcaoParcial(acao); setConfirmarParcial(true) } else if (acao === 'pdf') pdf.mutate()
+    else impressao.mutate()
+  }
+
   const alternar = (id: string, v: boolean) => setSelecao((s) => { const n = new Set(s); if (v) n.add(id); else n.delete(id); return n })
   const pacote = (g: string) => setSelecao((s) => new Set([...s, ...itens.filter((i) => i.group === g).map((i) => i.id)]))
   const todosVisiveis = visiveis.length > 0 && visiveis.every((i) => selecao.has(i.id))
@@ -124,8 +140,17 @@ export function Separacao() {
       acoes={
         <>
           <Button variant='outline' onClick={() => setConfirmarNovo(true)} disabled={!itens.length || novoLote.isPending}><RotateCcw aria-hidden='true' /> Novo lote</Button>
-          <Button onClick={() => (parciais ? setConfirmarParcial(true) : pdf.mutate())} disabled={!escolhidos.length || pdf.isPending}>
-            {pdf.isPending ? <LoaderCircle className='animate-spin' aria-hidden='true' /> : <FileDown aria-hidden='true' />} Baixar checklist A4
+          <Button variant='outline' onClick={() => gerar('pdf')} disabled={!escolhidos.length || pdf.isPending}>
+            {pdf.isPending ? <LoaderCircle className='animate-spin' aria-hidden='true' /> : <FileDown aria-hidden='true' />} Baixar PDF
+          </Button>
+          {!!folha?.filas.length && (
+            <Select value={fila} onValueChange={setFilaEscolhida}>
+              <SelectTrigger className='w-52' aria-label='Impressora do checklist'><SelectValue /></SelectTrigger>
+              <SelectContent>{folha.filas.map((f) => <SelectItem key={f} value={f}>{nomeImpressora(f)}</SelectItem>)}</SelectContent>
+            </Select>
+          )}
+          <Button onClick={() => gerar('imprimir')} disabled={!escolhidos.length || !fila || impressao.isPending}>
+            {impressao.isPending ? <LoaderCircle className='animate-spin' aria-hidden='true' /> : <Printer aria-hidden='true' />} {impressao.isPending ? 'Imprimindo…' : 'Imprimir checklist'}
           </Button>
         </>
       }
@@ -263,8 +288,8 @@ export function Separacao() {
       </div>
 
       <ConfirmDialog open={confirmarParcial} onOpenChange={setConfirmarParcial} title='Pacote incompleto'
-        desc={`${plural(parciais, 'pacote está marcado', 'pacotes estão marcados')} só em parte. O PDF sai com o aviso "PACOTE INCOMPLETO". Gerar mesmo assim?`}
-        confirmText='Gerar PDF' handleConfirm={() => { setConfirmarParcial(false); pdf.mutate() }} />
+        desc={`${plural(parciais, 'pacote está marcado', 'pacotes estão marcados')} só em parte. O checklist sai com o aviso "PACOTE INCOMPLETO". Continuar mesmo assim?`}
+        confirmText={acaoParcial === 'pdf' ? 'Gerar PDF' : 'Imprimir'} handleConfirm={() => { setConfirmarParcial(false); if (acaoParcial === 'pdf') pdf.mutate(); else impressao.mutate() }} />
       <ConfirmDialog open={confirmarNovo} onOpenChange={setConfirmarNovo} title='Começar um lote novo?' destructive
         desc='Os pedidos importados e a seleção saem desta tela. As planilhas originais não são alteradas.'
         confirmText='Começar novo lote' handleConfirm={() => { setConfirmarNovo(false); novoLote.mutate() }} />
