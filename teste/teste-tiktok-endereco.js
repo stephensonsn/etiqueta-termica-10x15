@@ -34,21 +34,22 @@ const recorte = (img, x0, x1, y0, y1) => { let n = 0; for (let y = y0; y < y1; y
   assert(et.caixaEnderecoTikTok(folha), 'a caixa do destinatário precisa ser achada');
 
   // sem endereço recebido: sai como veio
-  let r = await et.reescreverEnderecoTikTok(folha);
+  let r = await et.reescreverEnderecoTikTok(folha, { ler: async () => null });
   assert(!r.img && /não chegou/.test(r.motivo));
 
   // dado inválido (CEP curto) não entra
   assert.equal(et.registrarEnderecosTikTok([{ rastreio: RASTREIO, rua: 'Rua X', cidade: 'Y', cep: '123' }]), 0);
   // endereço de outro rastreio não é usado
   et.registrarEnderecosTikTok([{ rastreio: '3320199999999', rua: 'Rua Errada', numero: '1', cidade: 'Outra', uf: 'RJ', cep: '20000000' }]);
-  r = await et.reescreverEnderecoTikTok(folha);
+  r = await et.reescreverEnderecoTikTok(folha, { ler: async () => null });
   assert(!r.img, 'não pode usar o endereço de outro pacote');
 
   assert.equal(et.registrarEnderecosTikTok([{ rastreio: RASTREIO, nome: 'FULANO DE TAL DA SILVA', nick: 'fulano', usuario: 'fulano123', rua: 'Rua Exemplo', numero: '100', complemento: 'Apto 12', bairro: 'Centro', cidade: 'Cidade Teste', uf: 'SP', cep: '01310100' }]), 1);
   r = await et.reescreverEnderecoTikTok(folha);
   assert(r.img, r.motivo);
   assert.equal(r.rastreio, RASTREIO);
-  assert(r.nome && r.nick, 'nome do destinatário e nick devem caber');
+  assert.equal(r.nome, 'FULANO DE TAL DA SILVA');
+  assert.equal(r.fonte, 'extensão');
   // fora da caixa do endereço nada muda (nome, bolinha, logo, QR e código de barras)
   const iguais = (x0, x1, y0, y1) => recorte(folha, x0, x1, y0, y1) === recorte(r.img, x0, x1, y0, y1);
   assert(iguais(0, 800, 0, 476), 'topo intacto (o nome é trocado pelo da NF-e)');
@@ -71,9 +72,31 @@ const recorte = (img, x0, x1, y0, y1) => { let n = 0; for (let y = y0; y < y1; y
   // texto montado: rua e número primeiro, complemento por último e só quando existe
   const linhas = et.textoEnderecoTikTok ? et.textoEnderecoTikTok({ rua: 'Rua A', numero: '10', complemento: '', bairro: 'B', cidade: 'C', uf: 'SP', cep: '01310100' }) : null;
   assert(linhas, 'textoEnderecoTikTok exportado');
-  assert(!linhas.some((l) => /Compl/.test(l)), 'sem complemento, sem linha "Compl."');
+  assert(!linhas.some((l) => /Complemento/.test(l)), 'sem complemento, sem a linha');
   const comp = et.textoEnderecoTikTok({ rua: 'Rua Nelson', numero: '39', complemento: 'casa', bairro: 'Sao Marcos', cidade: 'Sao Jose', uf: 'PR', cep: '83090310' });
-  assert.deepEqual(comp, ['Rua Nelson, 39', 'Sao Marcos - Sao Jose/PR', 'CEP 83090-310', 'Compl.: casa'], 'rua e número primeiro; bairro - cidade/UF; CEP; complemento por último');
-  console.log('ok: endereço do TikTok com rua e número antes do complemento, trava pelo rastreio');
+  assert.deepEqual(comp, ['Endereço: Rua Nelson 39, Sao Marcos', 'CEP: 83090310', 'Cidade de destino: Sao Jose, Paraná', 'Complemento: casa'], 'igual ao Mercado Livre');
+  // sem a extensão: lê da etiqueta e junta a palavra que a iMile quebrou
+  const pd = require('../src/endereco/padrao');
+  const t = pd.juntarLinhas([{ t: 'bloco 01 apartamento 14, vila ru', x1: 365 }, { t: 'a exemplo 200, São Paulo, São Pa', x1: 365 }, { t: 'ulo, 01310100', x1: 150 }], 372);
+  assert.equal(t, 'bloco 01 apartamento 14, vila rua exemplo 200, São Paulo, São Paulo, 01310100');
+  assert.deepEqual(pd.separarTextoImile(t), { rua: 'rua exemplo', numero: '200', bairro: 'vila', cidade: 'São Paulo', uf: 'São Paulo', cep: '01310100', complemento: 'bloco 01 apartamento 14' });
+  assert.equal(pd.juntarLinhas([{ t: 'ap 1, Centro Rua', x1: 340 }, { t: 'das Flores 9', x1: 100 }], 372), 'ap 1, Centro Rua das Flores 9', 'cortou num espaço');
+  assert.equal(pd.juntarLinhas([{ t: 'ap 04, Cidade São Jorge Rua Sant', x1: 364 }, { t: 'a Catarina 413, Santo André, São P', x1: 371 }, { t: 'aulo, 01310100', x1: 170 }], 376), 'ap 04, Cidade São Jorge Rua Santa Catarina 413, Santo André, São Paulo, 01310100');
+  assert.equal(pd.juntarLinhas([{ t: 'ap 1, Centro rua', x1: 366 }, { t: 'das flores 9', x1: 100 }], 376), 'ap 1, Centro rua das flores 9');
+  assert.equal(pd.separarTextoImile('Centro Rua A 1, Cidade, Lugar Nenhum, 01310100'), null, 'estado que não existe: não arrisca');
+  assert.equal(pd.separarTextoImile('Praça Seca Rua B 7, Rio de Janeiro, RJ, 20000000').bairro, 'Praça Seca');
+  assert.deepEqual(pd.linhasEndereco({ ...pd.separarTextoImile(t) })[0], 'Endereço: Rua exemplo 200, Vila');
+  assert.equal(pd.finalVisivel('48680450558', 'Mercado Livre') + pd.finalVisivel('3320196502525', 'TikTok'), '505582525');
+  const { maioria } = require('../src/endereco/leitor');
+  const lt = (t) => [{ t }];
+  assert.deepEqual(maioria([lt('Rua A 1'), lt('Rua A 1'), lt('Rua A 7'), lt('Rua A 1')]), lt('Rua A 1'));
+  assert.equal(maioria([lt('Rua A 1'), lt('Rua A 1'), lt('Rua A 7'), lt('Rua A 7')]), null, 'empate: não arrisca');
+  const R3 = '3320100000003';
+  const folha3 = await imagem(ZPL.replace(RASTREIO, R3));
+  const lidas = (cep) => async () => [{ t: 'Fulano de Tal', x1: 100 }, { t: 'Apto 12, Centro Rua Exemplo 100,', x1: 360 }, { t: 'Cidade Teste, São Paulo, 01310100', x1: 360 }, { t: `TikTok Shop ${cep}`, x1: 360 }];
+  const r3 = await et.reescreverEnderecoTikTok(folha3, { ler: lidas('01310100') });
+  assert(r3.img, r3.motivo); assert.equal(r3.fonte, 'leitura da etiqueta'); assert.equal(r3.nome, 'Fulano de Tal');
+  assert(!(await et.reescreverEnderecoTikTok(folha3, { ler: lidas('01310199') })).img, 'CEP lido diferente do CEP grande: sai como veio');
+  console.log('ok: endereço do TikTok no padrão do Mercado Livre, pela extensão ou lido da etiqueta, com travas');
   process.exit(0);
 })().catch((e) => { console.error('FALHOU', e); process.exit(1); });

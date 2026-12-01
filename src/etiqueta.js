@@ -617,149 +617,9 @@ async function casarTikTok(folha) {
   return null;
 }
 
-// ---------- endereço do destinatário (TikTok / iMile) ----------
-// A etiqueta da iMile escreve o endereço começando pelo complemento ("Casa esquina, Prado Rua ... 149").
-// A extensão lê o endereço em campos no próprio TikTok (rua, número, complemento, bairro, cidade, UF,
-// CEP) e manda para cá pelo rastreio. Aqui o bloco do endereço é redesenhado na ordem certa:
-//   Rua, número / bairro - cidade/UF / CEP / Compl.: complemento
-// Trava: só troca se o rastreio lido no código de barras da etiqueta for o mesmo do endereço e se a
-// caixa do destinatário estiver onde a iMile põe; senão a etiqueta sai como veio.
-const enderecosTikTok = new Map(); // rastreio -> { campos, quando }
-const limpo = (v, max = 120) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f^~\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
-function registrarEnderecosTikTok(lista) {
-  const agora = Date.now();
-  for (const [k, v] of enderecosTikTok) if (agora - v.quando > 3600e3) enderecosTikTok.delete(k); // guarda só 1 h, só na memória
-  let n = 0;
-  for (const e of [].concat(lista || [])) {
-    const rastreio = limpo(e && e.rastreio, 40).replace(/\D/g, '');
-    if (rastreio.length < 8) continue;
-    const c = { nome: limpo(e.nome, 60), nick: limpo(e.nick, 40), usuario: limpo(e.usuario, 40).replace(/^@/, ''), rua: limpo(e.rua), numero: limpo(e.numero, 20), complemento: limpo(e.complemento), bairro: limpo(e.bairro, 60), cidade: limpo(e.cidade, 60), uf: limpo(e.uf, 30), cep: limpo(e.cep, 12).replace(/\D/g, '') };
-    if (!c.rua || !c.cidade || c.cep.length !== 8) continue;
-    enderecosTikTok.set(rastreio, { campos: c, quando: agora });
-    n++;
-  }
-  return n;
-}
-function textoEndereco(c) {
-  // endereço de entrega primeiro; complemento (observação do comprador) por último
-  const linhas = [c.numero ? `${c.rua}, ${c.numero}` : c.rua];
-  linhas.push([c.bairro, `${c.cidade}/${c.uf}`].filter(Boolean).join(' - '));
-  linhas.push(`CEP ${c.cep.slice(0, 5)}-${c.cep.slice(5)}`);
-  if (c.complemento) linhas.push(`Compl.: ${c.complemento}`);
-  return linhas;
-}
-// Caixa do endereço: coluna do texto entre a bolinha "TO" e a linha vertical do QR, do fim do nome
-// até o começo da linha "TikTok Shop <CEP>". Devolve null se a etiqueta não tiver esse desenho.
-function caixaEnderecoTikTok(folha) {
-  const temPreto = (x0, x1, y) => { for (let x = x0; x <= x1; x++) if (folha.bits[y * folha.l + x]) return true; return false; };
-  const horiz = linhasLongas(folha, 400);
-  // a caixa do destinatário: entre duas linhas longas com 200 a 300 pontos de distância, na metade de cima
-  let topo = -1, base = -1;
-  for (let i = 0; i < horiz.length && topo < 0; i++) {
-    for (let j = i + 1; j < horiz.length; j++) {
-      const d = horiz[j] - horiz[i];
-      if (d >= 200 && d <= 300 && horiz[i] > 300 && horiz[j] < folha.a * 0.7) { topo = horiz[i]; base = horiz[j]; break; }
-    }
-  }
-  if (topo < 0) return null;
-  // linha vertical que separa o endereço do QR: preto em quase toda a altura da caixa
-  let sep = -1;
-  for (let x = Math.round(folha.l * 0.55); x < Math.round(folha.l * 0.75) && sep < 0; x++) {
-    let n = 0; for (let y = topo + 2; y < base - 2; y++) if (folha.bits[y * folha.l + x]) n++;
-    if (n > (base - topo) * 0.9) sep = x;
-  }
-  if (sep < 0) return null;
-  const x0 = 150, x1 = sep - 6;
-  const fx = [];
-  let ini = -1;
-  for (let y = topo + 3; y < base - 2; y++) {
-    const t = temPreto(x0, x1, y);
-    if (t && ini < 0) ini = y;
-    if (!t && ini >= 0) { fx.push([ini, y - 1]); ini = -1; }
-  }
-  if (ini >= 0) fx.push([ini, base - 3]);
-  // nome (1ª faixa), endereço (do meio) e "TikTok Shop <CEP>" (última, mais alta)
-  if (fx.length < 3) return null;
-  const ultima = fx[fx.length - 1];
-  if (ultima[1] - ultima[0] < 28) return null;
-  const y0 = fx[0][1] + 8, y1 = ultima[0] - 6;
-  if (y1 - y0 < 90) return null;
-  // yNome: começo da linha do nome (para trocar o apelido do usuário pelo nome do destinatário)
-  return { x0, x1, y0, y1, yNome: Math.max(topo + 4, fx[0][0] - 3) };
-}
-async function reescreverEnderecoTikTok(folha, { esperarMs = 0 } = {}) {
-  const { lerCodigos } = require('./code128');
-  const rastreio = (lerCodigos(folha).find((c) => /^\d{10,20}$/.test(c.texto) && !chaveValida(c.texto)) || {}).texto;
-  if (!rastreio) return { img: null, motivo: 'rastreio não lido na etiqueta' };
-  let e = enderecosTikTok.get(rastreio);
-  for (const fim = Date.now() + esperarMs; !e && Date.now() < fim;) { await new Promise((ok) => setTimeout(ok, 500)); e = enderecosTikTok.get(rastreio); }
-  if (!e) return { img: null, rastreio, motivo: `endereço do rastreio ${rastreio} não chegou da extensão` };
-  const cx = caixaEnderecoTikTok(folha);
-  if (!cx) return { img: null, rastreio, motivo: 'caixa do destinatário fora do padrão da iMile' };
-  const larg = cx.x1 - cx.x0;
-  const end = textoEndereco(e.campos).map(codificarFH).join('\\&');
-  // 1º tenta com o nome do destinatário (nome da NF-e) no lugar do apelido; se não couber, mantém o nome original
-  // Escala fixa (203 dpi = 8 pontos/mm), do maior para o menor; usa o primeiro degrau em que tudo cabe:
-  //   nome do destinatário (NF-e) > nick do comprador > endereço. Mínimos: endereço 20 (2,5 mm), nick 16 (2 mm).
-  //   Espaços: 4 entre nome e nick, 8 antes do endereço, 3 entre linhas.
-  const ESCALA = [{ nome: 28, nick: 18, end: 22 }, { nome: 26, nick: 18, end: 22 }, { nome: 26, nick: 16, end: 20 }, { nome: 24, nick: 16, end: 20 }];
-  const nickTxt = (comUsuario) => {
-    const n = e.campos.nick, u = e.campos.usuario;
-    if (!n && !u) return '';
-    if (!u || !comUsuario || (n && n.toLowerCase() === u.toLowerCase())) return `Nick: ${n || '@' + u}`;
-    return n ? `Nick: ${n} (@${u})` : `Nick: @${u}`;
-  };
-  const desenhar = async (txt, t, linhas) => {
-    const img = await bloco(`^FO0,0^A0N,${t},${Math.round(t * 0.92)}^FB${larg},${linhas},3,L^FH^FD${codificarFH(txt)}^FS`, 260);
-    const fim = ultimaLinha(img);
-    return fim < 0 ? null : recortar(img, fim + 1);
-  };
-  const cabe = (img) => { const lim = limites(img); return lim.x1 < larg; };
-  // tentativas: com nome e nick; com nome sem nick; só o endereço (mantém o nome original da etiqueta)
-  const tentativas = [];
-  if (e.campos.nome) { tentativas.push({ nome: true, nick: true }); tentativas.push({ nome: true, nick: false }); }
-  tentativas.push({ nome: false, nick: false });
-  for (const tv of tentativas) {
-    const y0 = tv.nome ? cx.yNome : cx.y0;
-    const alt = cx.y1 - y0;
-    for (const esc of ESCALA) {
-      const partes = [];
-      if (tv.nome) {
-        const n = await desenhar(e.campos.nome, esc.nome, 2);
-        if (!n || !cabe(n)) continue;
-        partes.push([n, 0]);
-        if (tv.nick) {
-          // nick numa linha só: se não couber com o @usuário, vai só o nick; se nem assim, sem nick
-          let k = null;
-          for (const comU of [true, false]) {
-            const t = nickTxt(comU);
-            if (!t) break;
-            const img = await desenhar(t, esc.nick, 1);
-            if (img && cabe(img) && img.a <= esc.nick + 4) { k = img; break; }
-          }
-          if (!k) continue;
-          partes.push([k, 4]);
-        }
-      }
-      const linhasEnd = textoEndereco(e.campos).map(codificarFH).join('\\&');
-      const imgEnd = await bloco(`^FO0,0^A0N,${esc.end},${Math.round(esc.end * 0.92)}^FB${larg},9,3,L^FH^FD${linhasEnd}^FS`, 260);
-      const fimEnd = ultimaLinha(imgEnd);
-      if (fimEnd < 0) continue;
-      const end = recortar(imgEnd, fimEnd + 1);
-      if (!cabe(end)) continue;
-      partes.push([end, partes.length ? 8 : 0]);
-      const total = partes.reduce((t, [img, esp]) => t + esp + img.a, 0);
-      if (total > alt) continue;
-      const out = { l: folha.l, a: folha.a, bits: folha.bits.slice() };
-      for (let y = y0; y < cx.y1; y++) out.bits.fill(0, y * out.l + cx.x0, y * out.l + cx.x1 + 1);
-      // com o nome: começa onde o nome original começava; só endereço: centralizado na caixa
-      let y = y0 + (tv.nome ? 0 : Math.floor((alt - total) / 2));
-      for (const [img, esp] of partes) { y += esp; colar(out, img, cx.x0 + 4, y, larg, img.a); y += img.a; }
-      return { img: out, rastreio, nome: tv.nome, nick: tv.nick, escala: esc };
-    }
-  }
-  return { img: null, rastreio, motivo: 'endereço não coube na caixa' };
-}
+// Endereço do TikTok no padrão do Mercado Livre: src/endereco/ (padrao.js, leitor.js e tiktok.js)
+const { linhasEndereco: textoEndereco } = require('./endereco/padrao');
+const { registrarEnderecosTikTok, caixaEnderecoTikTok, reescreverEnderecoTikTok } = require('./endereco/tiktok')({ bloco, ultimaLinha, recortar, limites, colar, codificarFH, linhasLongas, chaveValida });
 
 // Faixas de linhas com tinta, separadas por linhas em branco: [[y0, y1], ...]
 function faixasDeTinta(img) {
@@ -837,6 +697,13 @@ async function casarComDanfe(folha, danfe) {
   return null;
 }
 
+// "Nome do destinatário (USUARIO)": o campo logo antes de "Endereço:" na etiqueta do Mercado Livre
+function nomeMercadoLivre(pagina) {
+  const campos = [...pagina.matchAll(/\^FD([^^]*)\^FS/g)].map((m) => Buffer.from(m[1].replace(/(?:_[0-9A-Fa-f]{2})+/g, (h) => `\u0000${Buffer.from(h.replace(/_/g, ''), 'hex').toString('utf8')}`).replace(/\u0000/g, '')).toString('utf8').trim());
+  const i = campos.findIndex((c) => /^Endere.o:/i.test(c));
+  return i > 0 ? campos[i - 1].replace(/\s*\([^)]*\)\s*$/, '').slice(0, 80) : '';
+}
+
 // Recebe o ZPL completo de UM envio (1 ou 2 páginas) e devolve as etiquetas 10x15 prontas.
 // modo 'junto'  : envio + faixa fiscal na mesma etiqueta, no modelo do Mercado Livre (padrão)
 // modo 'cheio'  : cada página numa etiqueta inteira
@@ -853,23 +720,24 @@ async function montar(zpl, modo = 'junto', opcoes = {}) {
         // endereço na ordem certa (rua e número antes do complemento), com os dados que a extensão mandou
         const end = await reescreverEnderecoTikTok(img, { esperarMs: opcoes.esperarEnderecoMs || 0 });
         if (end.img) img = end.img;
-        const aviso = end.img ? `endereço${end.nome ? ', nome' : ''}${end.nick ? ', nick' : ''} reescritos (rastreio ${end.rastreio}; letra ${end.escala.end})` : `endereço como veio do TikTok: ${end.motivo}`;
+        const aviso = end.img ? `endereço no padrão do Mercado Livre (rastreio ${end.rastreio}; fonte: ${end.fonte}; letra ${end.escala.end})` : `endereço como veio do TikTok: ${end.motivo}`;
         const casada = modo !== 'junto' ? null : ((opcoes.danfes && await casarTikTokCompleto(img, opcoes.danfes)) || await casarTikTok(img));
         saidaImg.push(casada
-          ? { id: 'TikTok NF ' + casada.numero, tipo: 'envio + Danfe (TikTok)', img: casada.img, chave: casada.chave, aviso, rastreio: end.rastreio }
-          : { id: 'TikTok ' + h, tipo: 'TikTok Shop', img, aviso, rastreio: end.rastreio });
+          ? { id: 'TikTok NF ' + casada.numero, tipo: 'envio + Danfe (TikTok)', img: casada.img, chave: casada.chave, aviso, rastreio: end.rastreio, nome: end.nome, semExtensao: end.fonte !== 'extensão' }
+          : { id: 'TikTok ' + h, tipo: 'TikTok Shop', img, aviso, rastreio: end.rastreio, nome: end.nome, semExtensao: end.fonte !== 'extensão' });
       } else saidaImg.push({ id: 'Shopee ' + h, tipo: 'envio + DACE (Shopee)', img: await encaixarImagem(p) });
     }
     return saidaImg;
   }
   const id = (paginas[0].match(/"id":"(\d+)"/) || [])[1] || '';
   const fiscal = paginas[1] ? lerFiscal(paginas[1]) : null;
+  const nome = nomeMercadoLivre(paginas[0]);
   if (modo === 'junto' && fiscal) {
     // o envio traz "NF:" vazio quando a nota é do vendedor: preenche com o número do documento fiscal
     const envioComNf = paginas[0].replace(/(\^FD\s*NF:)\s*(\^FS)/, `$1 ${fiscal.numero}$2`);
     const folha = await montarConjunta(envioComNf, fiscal);
     if (folha) {
-      const saida = [{ id, tipo: `envio + ${fiscal.titulo.split(' ')[0]}`, img: folha }];
+      const saida = [{ id, tipo: `envio + ${fiscal.titulo.split(' ')[0]}`, img: folha, nome }];
       for (const extra of paginas.slice(2)) saida.push({ id, tipo: 'extra', img: await renderizar(extra, L, A) });
       return saida;
     }
@@ -883,7 +751,7 @@ async function montar(zpl, modo = 'junto', opcoes = {}) {
     for (let g = 40; img.a > LINHAS_MAX - MY && g >= 4; g -= 2) img = apertar(recortar(img0, ultimaLinha(img0) + 1), g);
     const folha = { l: L, a: A, bits: new Uint8Array(L * A) };
     colar(folha, img, 0, 0, L, A);
-    saida.push({ id, tipo: i === 0 ? 'envio' : 'fiscal', img: folha });
+    saida.push({ id, tipo: i === 0 ? 'envio' : 'fiscal', img: folha, nome });
   }
   return saida;
 }

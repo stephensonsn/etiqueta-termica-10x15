@@ -39,6 +39,11 @@ CU="$RAIZ/conector-usb"
 if [ ! -x "$CU/conector-usb" ] || { [ "$CU/main.swift" -nt "$CU/conector-usb" ] && command -v swiftc >/dev/null 2>&1; }; then
   command -v swiftc >/dev/null 2>&1 && swiftc -O "$CU/main.swift" -o "$CU/conector-usb" || echo "aviso: sem compilador Swift; o cabo USB vai pela fila do macOS (mais lenta)"
 fi
+# leitor de texto local (opcional): endereço do TikTok no padrão do Mercado Livre sem depender da extensão
+LT="$RAIZ/leitor-texto"
+if [ -f "$LT/main.swift" ] && [ ! -x "$LT/leitor-texto" ]; then
+  command -v swiftc >/dev/null 2>&1 && swiftc -O "$LT/main.swift" -o "$LT/leitor-texto" || echo "aviso: sem compilador Swift; sem a extensão, o endereço do TikTok sai como veio"
+fi
 # conector Bluetooth nativo (opcional: precisa do compilador Swift das Ferramentas de Linha de Comando)
 BT="$RAIZ/conector-bluetooth"
 if [ ! -x "$BT/conector-bluetooth" ] || { [ "$BT/main.swift" -nt "$BT/conector-bluetooth" ] && command -v swiftc >/dev/null 2>&1; }; then

@@ -145,7 +145,15 @@ def chave_pacote(item):
     return item['channel'] + ':' + (item['code'] or item['package'] or item['order'])
 
 
+def final_visivel(item):
+    # A parte do código que a etiqueta imprime em letra grande (mesma regra de src/endereco/padrao.js):
+    # Mercado Livre = 5 últimos do envio; TikTok = 4 últimos do rastreio.
+    digitos = re.sub(r'\D', '', item['code'])
+    return '' if len(digitos) < 8 else digitos[-5:] if item['channel'] == 'Mercado Livre' else digitos[-4:]
+
+
 def completar(item):
+    item['final'] = final_visivel(item)
     item['id'] = hashlib.sha256(json.dumps(chave_item(item), ensure_ascii=False).encode()).hexdigest()[:24]
     item['group'] = chave_pacote(item)
     return item

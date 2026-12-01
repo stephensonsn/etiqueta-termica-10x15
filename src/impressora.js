@@ -1,5 +1,6 @@
 // Pedidos de impressão, envio para a térmica (fila CUPS em modo bruto) e log em arquivo.
 'use strict';
+const { finalVisivel } = require('./endereco/padrao');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -616,9 +617,9 @@ async function receberZpl(zpl, { origem = 'manual', imprimir = cfg.imprimir === 
   if (!envios.length) throw new Error('ZPL sem etiqueta (^XA...^XZ)');
   const feitos = [];
   const impressoes = [];
-  // TikTok: espera até 20 s o endereço que a extensão manda pelo rastreio; se não vier para uma
-  // etiqueta, as próximas do mesmo arquivo não esperam de novo (saem com o endereço como veio)
-  let esperaEndereco = 20000;
+  // TikTok: espera até 8 s o endereço que a extensão manda pelo rastreio; se não vier para uma
+  // etiqueta, lê da própria etiqueta, e as próximas do mesmo arquivo não esperam de novo
+  let esperaEndereco = 8000;
   for (const [n, envio] of envios.entries()) {
     // SHA1 normalizado: remove espaços e quebras de linha para que API e Downloads
     // com o mesmo conteúdo (mas formatação diferente) tenham o mesmo hash.
@@ -645,7 +646,7 @@ async function receberZpl(zpl, { origem = 'manual', imprimir = cfg.imprimir === 
     try {
       // padrão: faixa simples igual às outras plataformas; DANFE completo só com cfg.tiktokDanfeCompleto
       etiquetas = await montar(envio, modo, { ...(danfesTikTok && cfg.tiktokDanfeCompleto ? { danfes: danfesTikTok } : {}), esperarEnderecoMs: esperaEndereco });
-      for (const e of etiquetas) if (e.aviso) { log(`TikTok: ${e.aviso}`); if (/não chegou/.test(e.aviso)) esperaEndereco = 0; }
+      for (const e of etiquetas) if (e.aviso) { log(`TikTok: ${e.aviso}`); if (e.semExtensao) esperaEndereco = 0; }
     } catch (e) {
       // nunca some em silêncio: libera para uma nova tentativa (não conta como repetido), guarda o
       // ZPL para ajuste e põe um item com o erro na fila do painel
@@ -679,6 +680,9 @@ async function receberZpl(zpl, { origem = 'manual', imprimir = cfg.imprimir === 
     for (const e of etiquetas) {
       const p = registrar(id, e.tipo, origem, e.img);
       if (e.rastreio) p.rastreio = e.rastreio;
+      if (e.nome) p.nome = e.nome; // a fila mostra o mesmo nome e o mesmo final do checklist
+      const fv = e.rastreio ? finalVisivel(e.rastreio, 'TikTok') : finalVisivel(/^\d+$/.test(id) ? id : '', 'Mercado Livre');
+      if (fv) p.final = fv;
       feitos.push(p);
       // fluxo contínuo: a etiqueta entra na fila de impressão e a próxima já começa a ser montada
       if (imprimir) impressoes.push(naFilaDeImpressao(() => imprimirPedido(p.jid)).catch((err) => { p.repetir = true; log(`ERRO ao imprimir ${id}: ${err.message} (vai tentar de novo sozinho)`); }));

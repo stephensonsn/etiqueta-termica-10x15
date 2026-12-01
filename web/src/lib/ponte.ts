@@ -16,6 +16,8 @@ export type Pedido = {
   erro?: string
   impressoes?: number
   rastreio?: string
+  nome?: string // destinatário
+  final?: string // parte do código em letra grande na etiqueta
   arquivo?: string
   repetir?: boolean
   eventos?: EventoPedido[]
@@ -97,6 +99,7 @@ export const usePendencias = () =>
 
 // ---------- Separação (app Python da pasta separacao/, repassado pela ponte) ----------
 export type ItemSeparacao = {
+  final?: string
   id: string
   group: string
   channel: string

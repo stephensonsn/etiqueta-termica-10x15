@@ -17,7 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Pagina } from '@/components/layout/pagina'
 import { type Aba, agruparPorDia, FILTRO, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
-import { DetalheEtiqueta, numeroDoEnvio, PreviaEtiqueta } from './detalhe'
+import { DetalheEtiqueta, finalDoEnvio, numeroDoEnvio, PreviaEtiqueta, tituloDoEnvio } from './detalhe'
 import { origemLegivel, SeloEstado } from './estado'
 
 const rota = getRouteApi('/_authenticated/fila')
@@ -45,7 +45,7 @@ export function Fila() {
   const contagem = useMemo(() => Object.fromEntries(ABAS.map((a) => [a.valor, pedidos.filter(FILTRO[a.valor]).length])) as Record<Aba, number>, [pedidos])
   const linhas = useMemo(() => {
     const q = busca.trim().toLowerCase()
-    return pedidos.filter(FILTRO[aba]).filter((p) => !q || `${p.id} ${p.rastreio ?? ''} ${p.origem} ${p.tipo} ${origemLegivel(p)}`.toLowerCase().includes(q))
+    return pedidos.filter(FILTRO[aba]).filter((p) => !q || `${p.nome ?? ''} ${p.id} ${p.rastreio ?? ''} ${p.origem} ${p.tipo} ${origemLegivel(p)}`.toLowerCase().includes(q))
   }, [pedidos, aba, busca])
   const grupos = useMemo(() => agruparPorDia(linhas), [linhas])
   const focado = pedidos.find((p) => p.jid === foco) ?? (celular ? null : linhas[0] ?? null)
@@ -168,7 +168,7 @@ export function Fila() {
         </Tabs>
         <div className='relative w-full sm:w-72'>
           <Search className='absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground' aria-hidden='true' />
-          <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder='Buscar envio, rastreio ou origem' className='ps-8' aria-label='Buscar na fila' />
+          <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder='Buscar nome, final, envio ou rastreio' className='ps-8' aria-label='Buscar na fila' />
         </div>
       </div>
 
@@ -202,12 +202,13 @@ export function Fila() {
                       <button type='button' className='flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-start focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
                         onClick={() => setFoco(p.jid)} aria-current={ativo || undefined}>
                         <PreviaEtiqueta jid={p.jid} alt='' className='w-9 shrink-0' />
+                        <span className='w-16 shrink-0 text-center text-lg font-bold tabular-nums' title='Final em letra grande na etiqueta'>{finalDoEnvio(p)}</span>
                         <span className='min-w-0 flex-1'>
                           <span className='flex items-center gap-2'>
-                            <span className='truncate font-medium tabular-nums'>{numeroDoEnvio(p)}</span>
+                            <span className='truncate font-medium'>{tituloDoEnvio(p)}</span>
                             {vezes > 1 && <Badge variant='secondary' className='px-1.5 tabular-nums' title={`Impressa ${vezes} vezes`}>{vezes}x</Badge>}
                           </span>
-                          <span className='block truncate text-xs text-muted-foreground'>{hora(p.hora)} · {origemLegivel(p)} · {p.tipo}</span>
+                          <span className='block truncate text-xs text-muted-foreground'>{hora(p.hora)} · {origemLegivel(p)} · {p.nome ? numeroDoEnvio(p) : p.tipo}</span>
                           {p.erro && <span className='block truncate text-xs text-destructive'>{p.erro}</span>}
                         </span>
                         <SeloEstado estado={p.estado} />

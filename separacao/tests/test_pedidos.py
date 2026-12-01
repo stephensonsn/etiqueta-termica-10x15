@@ -57,6 +57,11 @@ class TestPedidos(unittest.TestCase):
         self.assertEqual(itens[0]['channel'], 'TikTok Shop')
         self.assertEqual(avisos, [])
 
+    def test_final_igual_ao_da_etiqueta(self):
+        ml, _ = importar_documento(pacote_ml(), 'ml.xlsx')
+        tt, _ = importar_documento(tiktok(), 'tt.xlsx')
+        self.assertEqual([i['final'] for i in ml + tt], ['00001', '00001', '00002', '0001'])
+
     def test_reimportar_nao_duplica(self):
         itens, _ = importar_documento(pacote_ml(), 'um.xlsx')
         copia = copy.deepcopy(itens)

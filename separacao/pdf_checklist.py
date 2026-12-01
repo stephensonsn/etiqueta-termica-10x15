@@ -7,7 +7,7 @@ from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
@@ -15,12 +15,12 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Flowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-# Margens de impressão (26/11/2026: com 10 mm o conteúdo e o rodapé ficavam colados na borda e
-# a impressora cortava). Toda impressora comum imprime com folga a partir de ~6 mm da borda.
-LADO = 15 * mm     # esquerda e direita
-TOPO = 15 * mm
-RODAPE = 12 * mm   # linha de texto do rodapé (a régua fica 4 mm acima)
-BASE = 24 * mm     # fim do conteúdo: acima da régua do rodapé, com folga
+# Margens: folga dos lados para a impressora não cortar; em cima e embaixo só o que ela precisa,
+# com cabeçalho e rodapé de uma linha, para caber mais pacotes por folha.
+LADO = 12 * mm
+TOPO = 9 * mm
+RODAPE = 7 * mm
+BASE = 12 * mm
 
 
 INK = colors.HexColor('#172B35')
@@ -56,10 +56,13 @@ def gerar_pdf(itens, parciais=()):
     normal, negrito = fontes()
     estilo = ParagraphStyle('body', fontName=normal, fontSize=8.5, leading=10.5, textColor=INK)
     pequeno = ParagraphStyle('small', parent=estilo, fontSize=7.1, leading=8.8, textColor=MUTED)
-    etiqueta = ParagraphStyle('label', parent=estilo, fontSize=8, leading=10.1)
     numero = ParagraphStyle('quantity', parent=estilo, fontName=negrito, fontSize=13, leading=15, alignment=TA_CENTER)
     cabecalho = ParagraphStyle('head', parent=pequeno, fontName=negrito, fontSize=7.5, leading=9, textColor=colors.white)
     cabecalho_c = ParagraphStyle('headc', parent=cabecalho, fontSize=6.6, leading=7.8, alignment=TA_CENTER)
+    destaque = ParagraphStyle('final', parent=numero, fontSize=17, leading=19)
+    ordem_est = ParagraphStyle('order', parent=pequeno, fontSize=6.5, leading=7.5, alignment=TA_CENTER)
+    cod_est = ParagraphStyle('nocode', parent=pequeno, alignment=TA_CENTER)
+    nome_est = ParagraphStyle('name', parent=estilo, fontName=negrito, fontSize=10, leading=11.5)
     p = lambda text, style=estilo: Paragraph(text, style)
     seguro = lambda text: escape(' '.join(str(text).split()))
     grupos = Counter(i['group'] for i in itens)
@@ -76,55 +79,74 @@ def gerar_pdf(itens, parciais=()):
             return '<b>DESPACHO ATRASADO</b>'
         return 'Despachar: <b>hoje</b>' if data == hoje_iso else f'Despachar: {data[8:]}/{data[5:7]}'
     so_hoje = all(i.get('ship_date') and (i.get('ship_late') or i['ship_date'] <= hoje_iso) for i in itens)
-    historia = [p('Separação e conferência', ParagraphStyle('title', parent=estilo, fontName=negrito, fontSize=20, leading=23)),
-                Spacer(1, 4), p(f'{"Despacho de hoje, " if so_hoje else ""}{agora:%d/%m/%Y} · {seguro(plataformas)}'), Spacer(1, 11),
-                p(f'<b>{len(grupos)} pacotes</b> &nbsp; / &nbsp; <b>{len(itens)} itens de pedido</b> &nbsp; / &nbsp; '
-                  f'<b>{sum(i["quantity"] for i in itens)} unidades de venda</b>'), Spacer(1, 5),
-                p('Compare o envio/rastreio com a etiqueta. Marque <b>Separado e embalado</b> ao fechar o pacote e <b>Despachado</b> ao entregar na agência ou na coleta.', pequeno), Spacer(1, 9)]
+    direita = ParagraphStyle('right', parent=estilo, alignment=TA_RIGHT)
+    plural = lambda n, um, varios: f'{n} {um if n == 1 else varios}'
+    largura = A4[0] - 2 * LADO
+    topo = Table([[p(f'<font name="{negrito}" size="11">Separação e conferência</font>  {"Despacho de hoje, " if so_hoje else ""}{agora:%d/%m/%Y}'),
+                   p(f'<b>{plural(len(grupos), "pacote", "pacotes")} · {plural(len(itens), "item", "itens")} · '
+                     f'{plural(sum(i["quantity"] for i in itens), "unidade", "unidades")}</b>', direita)]],
+                 colWidths=[largura * .62, largura * .38], hAlign='LEFT')
+    topo.setStyle(TableStyle([('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+                              ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('TOPPADDING', (0, 0), (-1, -1), 0), ('BOTTOMPADDING', (0, 0), (-1, -1), 4)]))
+    historia = [topo]
     if parciais:
         historia += [p(f'<b>SELEÇÃO PARCIAL: {len(parciais)} pacote(s) com produtos não incluídos neste checklist.</b>', estilo), Spacer(1, 7)]
-    dados = [[p('Plataforma / etiqueta / destinatário', cabecalho), p('Produto / variação / referência', cabecalho),
-              p('Qtd.', cabecalho), p('Separado e embalado', cabecalho_c), p('Despa-<br/>chado', cabecalho_c)]]
-    for item in itens:
+    # Uma linha por produto; o pacote (final, nome e conferências) ocupa as linhas de todos os produtos dele.
+    ordem = sorted(range(len(itens)), key=lambda n: indices[itens[n]['group']])
+    dados = [[p('Final na etiqueta', cabecalho_c), p('Destinatário / etiqueta', cabecalho), p('Produto', cabecalho),
+              p('Qtd.', cabecalho_c), p('Separado e embalado', cabecalho_c), p('Despa-<br/>chado', cabecalho_c)]]
+    comandos = [('BACKGROUND', (0, 0), (-1, 0), INK), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('LEFTPADDING', (0, 0), (-1, -1), 5), ('RIGHTPADDING', (0, 0), (-1, -1), 5),
+                ('TOPPADDING', (0, 0), (-1, -1), 4), ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+                ('ALIGN', (0, 0), (0, -1), 'CENTER'), ('ALIGN', (3, 0), (-1, -1), 'CENTER')]
+    inicio = {}
+    for n in ordem:
+        item = itens[n]
         chave = item['group']
-        tipo = 'envio' if item['channel'] == 'Mercado Livre' else 'rastreio'
-        tag = f'<b>{indices[chave]:02d} &nbsp; {seguro(item["channel"])} · {tipo}</b>'
-        if grupos[chave] > 1:
-            tag += f' <font size="7">({grupos[chave]} itens)</font>'
-        if chave in parciais:
-            tag += '<br/><b>PACOTE INCOMPLETO</b>'
-        rotulo = p(f'{tag}<br/><b>{seguro(item["code"] or "SEM CÓDIGO")}</b><br/>{seguro(item["buyer"] or "Destinatário não informado")}<br/>'
-                   f'<font size="7" color="#465D67">Venda: {seguro(item["order"])}</font><br/><font size="7">{despacho(item)}</font>', etiqueta)
+        primeira = chave not in inicio
+        if primeira:
+            inicio[chave] = len(dados)
+            # o código inteiro, com o mesmo destaque da etiqueta impressa
+            codigo = item['code'] or 'SEM CÓDIGO'
+            final = item.get('final') or ''
+            marcado = (f'{seguro(codigo[:-len(final)])}<b>{final}</b>' if final and codigo.endswith(final) else f'<b>{seguro(codigo)}</b>')
+            extra = f' · <b>{grupos[chave]} produtos</b>' if grupos[chave] > 1 else ''
+            if chave in parciais:
+                extra += '<br/><b>PACOTE INCOMPLETO</b>'
+            celula = [p(f'{indices[chave]:02d}', ordem_est), p(final or 'ver<br/>código', destaque if final else cod_est)]
+            rotulo = [p(seguro(item['buyer'] or 'Destinatário não informado'), nome_est),
+                      p(f'{seguro(item["channel"])} {"envio" if item["channel"] == "Mercado Livre" else "rastreio"} {marcado}<br/>'
+                        f'{despacho(item)}{extra}', pequeno)]
+        else:
+            celula, rotulo = '', ''
         referencia = ('SKU: ' + item['sku'] if item['sku'] else
                       ('Anúncio: ' if item['channel'] == 'Mercado Livre' else 'ID SKU: ') + (item['product_id'] or 'não informado'))
-        detalhe = (seguro(item['variation']) + '<br/>' if item['variation'] else '') + seguro(referencia)
-        produto = [p(seguro(item['title'])), Spacer(1, 3), p(detalhe, pequeno)]
-        dados.append([rotulo, produto, p(str(item['quantity']), numero), Check(), Check()])
-    largura = A4[0] - 2 * LADO
-    tabela = Table(dados, colWidths=[148, largura - 268, 30, 50, 40], repeatRows=1, hAlign='LEFT')
-    comandos = [('BACKGROUND', (0, 0), (-1, 0), INK), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                ('LEFTPADDING', (0, 0), (-1, -1), 6), ('RIGHTPADDING', (0, 0), (-1, -1), 6),
-                ('TOPPADDING', (0, 0), (-1, -1), 6), ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-                ('ALIGN', (2, 0), (-1, -1), 'CENTER')]
-    for n, item in enumerate(itens, 1):
-        if indices[item['group']] % 2:
-            comandos.append(('BACKGROUND', (0, n), (-1, n), colors.HexColor('#F1F5F6')))
-        comandos.append(('LINEBELOW', (0, n), (-1, n), .35, LINE))
+        detalhe = ' · '.join(x for x in (seguro(item['variation']) if item['variation'] else '', seguro(referencia)) if x)
+        dados.append([celula, rotulo, [p(seguro(item['title'])), p(detalhe, pequeno)], p(str(item['quantity']), numero), Check(), Check()])
+        linha = len(dados) - 1
+        if indices[chave] % 2:
+            comandos.append(('BACKGROUND', (0, linha), (-1, linha), colors.HexColor('#F1F5F6')))
+        comandos.append(('LINEABOVE', (0 if primeira else 2, linha), (-1, linha), .6 if primeira else .25, LINE))
+    for chave, a in inicio.items():
+        b = a + grupos[chave] - 1
+        # o reportlab não divide célula mesclada entre páginas: só mescla e segura junto pacote que cabe na folha
+        if 1 < grupos[chave] <= 10:
+            comandos += [('SPAN', (0, a), (0, b)), ('SPAN', (1, a), (1, b)), ('NOSPLIT', (0, a), (-1, b))]
+    tabela = Table(dados, colWidths=[66, 158, largura - 66 - 158 - 32 - 50 - 40, 32, 50, 40], repeatRows=1, hAlign='LEFT')
     tabela.setStyle(TableStyle(comandos))
-    historia += [tabela, Spacer(1, 9), p('<b>Atenção:</b> linhas com o mesmo número pertencem ao mesmo pacote. '
-                 'Quantidade é a unidade vendida: um kit conta como 1 unidade, não como suas peças internas.', pequeno),
-                 Spacer(1, 9), p('Separado e embalado por: ______________________ &nbsp; Despachado por: ______________________ &nbsp; Hora: ________')]
+    historia += [tabela, Spacer(1, 6), p('Separado e embalado por: ____________________ &nbsp; Despachado por: ____________________ &nbsp; Hora: ________', pequeno)]
 
     def rodape(canvas, doc):
         canvas.setStrokeColor(LINE)
-        canvas.line(LADO, RODAPE + 4 * mm, A4[0] - LADO, RODAPE + 4 * mm)
+        canvas.line(LADO, RODAPE + 3 * mm, A4[0] - LADO, RODAPE + 3 * mm)
         canvas.setFillColor(MUTED)
-        canvas.setFont(normal, 7)
-        canvas.drawString(LADO, RODAPE, f'Gerado em {agora:%d/%m/%Y %H:%M}. Dados das planilhas; confira a etiqueta física.')
+        canvas.setFont(normal, 6)
+        canvas.drawString(LADO, RODAPE, f'Gerado em {agora:%d/%m/%Y %H:%M}. O número grande é o mesmo da etiqueta impressa. Kit conta como 1 unidade.')
         canvas.drawRightString(A4[0] - LADO, RODAPE, f'Página {doc.page}')
 
     buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=LADO, leftMargin=LADO,
+    doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=LADO - 6, leftMargin=LADO - 6,  # o quadro do reportlab já tem 6 pontos por dentro
+                           
                             topMargin=TOPO, bottomMargin=BASE, title='Checklist de separação', author='')
     doc.build(historia, onFirstPage=rodape, onLaterPages=rodape)
     return buffer.getvalue()

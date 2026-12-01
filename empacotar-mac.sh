@@ -72,6 +72,14 @@ else cp "$RAIZ/build/usb-arm64" "$CU/conector-usb"; fi
 codesign --force --sign - "$CU/conector-usb" >>"$REG" 2>&1
 touch "$CU/conector-usb"
 
+passo "leitor de texto local universal"
+LT="$PALCO/app/leitor-texto"
+swiftc -O -target arm64-apple-macos14 "$LT/main.swift" -o "$RAIZ/build/ler-arm64" >>"$REG" 2>&1
+if swiftc -O -target x86_64-apple-macos14 "$LT/main.swift" -o "$RAIZ/build/ler-x86_64" >>"$REG" 2>&1; then
+  lipo -create "$RAIZ/build/ler-arm64" "$RAIZ/build/ler-x86_64" -output "$LT/leitor-texto"
+else cp "$RAIZ/build/ler-arm64" "$LT/leitor-texto"; fi
+codesign --force --sign - "$LT/leitor-texto" >>"$REG" 2>&1
+
 passo "driver de sistema (filtro TSPL) universal"
 clang -O2 -Wno-deprecated-declarations -arch arm64 -arch x86_64 "$PALCO/app/driver-mac/rastertotspl.c" -o "$PALCO/app/driver-mac/rastertotspl" -lcups >>"$REG" 2>&1 \
   || clang -O2 -Wno-deprecated-declarations "$PALCO/app/driver-mac/rastertotspl.c" -o "$PALCO/app/driver-mac/rastertotspl" -lcups >>"$REG" 2>&1

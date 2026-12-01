@@ -14,6 +14,10 @@ const EVENTO: Record<EventoPedido['tipo'], { rotulo: string; icone: React.Elemen
 
 export const numeroDoEnvio = (p: Pedido) => p.id.replace(new RegExp(`^${origemLegivel(p)}\\s+`, 'i'), '') || 'Sem número'
 
+// Nome e final iguais aos do checklist. Etiqueta de antes desta versão não tem nome: mostra o número.
+export const finalDoEnvio = (p: Pedido) => p.final || (p.rastreio ? p.rastreio.slice(-4) : /^\d{8,}$/.test(p.id) ? p.id.slice(-5) : '')
+export const tituloDoEnvio = (p: Pedido) => p.nome || numeroDoEnvio(p)
+
 // Prévia 10x15 com o deslocamento da calibração (mesma conta do painel antigo: x em %, y em %/1,5).
 export function PreviaEtiqueta({ jid, calib, className, alt }: { jid: string; calib?: Calib; className?: string; alt: string }) {
   return (
@@ -48,7 +52,8 @@ export function DetalheEtiqueta({ p, vezes, calib, ocupado, onImprimir, onDescar
       <div className='flex items-start justify-between gap-3'>
         <div className='min-w-0'>
           <p className='text-xs text-muted-foreground'>{origemLegivel(p)} · {p.tipo}</p>
-          <h2 className='truncate text-lg font-semibold tabular-nums'>{numeroDoEnvio(p)}</h2>
+          <h2 className='text-lg leading-tight font-semibold'>{tituloDoEnvio(p)}</h2>
+          {p.nome && <p className='text-xs text-muted-foreground tabular-nums'>{numeroDoEnvio(p)}</p>}
         </div>
         <SeloEstado estado={p.estado} />
       </div>

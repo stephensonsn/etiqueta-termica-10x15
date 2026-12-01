@@ -235,11 +235,12 @@ export function Separacao() {
                 <TableCell><SeloPrazo item={i} /></TableCell>
                 <TableCell>
                   <Badge variant='outline' className='font-normal'>{i.channel}</Badge>
-                  <div className='mt-1 font-medium tabular-nums whitespace-nowrap'>{i.code || 'Sem envio/rastreio'}</div>
+                  <div className='mt-1 text-lg leading-tight font-bold tabular-nums'>{i.final}</div>
+                  <div className='text-xs text-muted-foreground tabular-nums whitespace-nowrap'>{i.code || 'Sem envio/rastreio'}</div>
                   <Button variant='link' size='sm' className='h-auto p-0 text-xs' onClick={() => pacote(i.group)}>Marcar o pacote</Button>
                 </TableCell>
                 <TableCell className='max-w-48'>
-                  <div className='truncate'>{i.buyer || 'Não informado'}</div>
+                  <div className='truncate font-medium'>{i.buyer || 'Não informado'}</div>
                   <div className='text-xs text-muted-foreground tabular-nums'>Pedido {i.order}</div>
                 </TableCell>
                 <TableCell className='min-w-56 max-w-md'>
