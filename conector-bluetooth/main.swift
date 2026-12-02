@@ -40,6 +40,11 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     var tentativas = 0
     var avisouDesligado = false
     var conectandoDesde: Date?          // pedido de conexão em andamento
+    // o macOS devolve o aparelho conhecido pelo UUID mesmo quando a impressora mudou de endereço
+    // (02/12: desligar e ligar deixou o UUID velho, e a ponte ficou horas tentando só ele). Falhou
+    // pelo UUID: a próxima tentativa é a varredura pelo nome; volta a valer depois de conectar.
+    var viaUUID = false
+    var uuidFalhou = false
     var canalInfo: CBCharacteristic?   // canal de leitura usado como sinal de vida
     var pulsoPedido: Date?
     var retomar = false                // reenviar o trabalho atual depois de reconectar
@@ -94,10 +99,11 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func reconectarOuProcurar() {
         guard central.state == .poweredOn, impressora == nil else { return }
         if nomeAlvo.isEmpty { registrar("sem impressora escolhida (conexao.bleNome vazio); aguardando"); return }
-        if let uuid = uuidSalvo {
+        if !uuidFalhou, let uuid = uuidSalvo {
             let conhecidos = central.retrievePeripherals(withIdentifiers: [uuid])
             if let p = conhecidos.first {
                 registrar("reconectando por UUID salvo (\(uuid.uuidString.prefix(8))…)")
+                viaUUID = true
                 impressora = p
                 p.delegate = self
                 conectandoDesde = Date()
@@ -122,12 +128,13 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         impressora = p
         p.delegate = self
         registrar("achei \(nome); conectando")
+        viaUUID = false
         conectandoDesde = Date()
         c.connect(p, options: nil)
     }
 
     func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
-        conectandoDesde = nil; avisouDesligado = false
+        conectandoDesde = nil; avisouDesligado = false; uuidFalhou = false; viaUUID = false
         // Salva o UUID para reconexão instantânea futura (sem precisar escanear)
         uuidSalvo = p.identifier
         registrar("UUID salvo para reconexão: \(p.identifier.uuidString.prefix(8))…")
@@ -249,6 +256,7 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         // desligada, fora de alcance ou presa em outro aparelho). Desiste em 12 s e procura de novo.
         if let desde = conectandoDesde, Date().timeIntervalSince(desde) > 12 {
             registrar("a impressora não completou a conexão em 12 s; procurando de novo")
+            if viaUUID { uuidFalhou = true; viaUUID = false; registrar("o endereço salvo não respondeu; a próxima busca é pelo nome \(nomeAlvo)") }
             retomar = idTrabalho != nil
             esquecerLigacao()
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.reconectarOuProcurar() }
