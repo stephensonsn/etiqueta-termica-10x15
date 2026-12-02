@@ -116,7 +116,14 @@ const servidor = http.createServer(async (req, res) => {
       if (!proprio.includes(host) || (origem && !daExtensao && !proprio.map((x) => `http://${x}`).includes(origem))) {
         res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('acesso negado');
       }
-      const json = (obj, cod = 200) => { res.writeHead(cod, { 'Content-Type': 'application/json;charset=UTF-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+      // Chrome com o acesso da extensão a 127.0.0.1 retido (só o TikTok liberado): o background passa
+      // a valer como site comum e precisa de CORS. Libera só a extensão e só as rotas acima.
+      const cors = daExtensao ? { 'Access-Control-Allow-Origin': origem, Vary: 'Origin' } : {};
+      if (req.method === 'OPTIONS' && daExtensao) {
+        res.writeHead(204, { ...cors, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '600' });
+        return res.end();
+      }
+      const json = (obj, cod = 200) => { res.writeHead(cod, { 'Content-Type': 'application/json;charset=UTF-8', 'Cache-Control': 'no-store', ...cors }); res.end(JSON.stringify(obj)); };
       // páginas originais: /painel sempre; /estoque quando aberta dentro do app (iframe) ou sem o app compilado
       const semApp = !fs.existsSync(path.join(WEB, 'index.html'));
       const embutida = req.headers['sec-fetch-dest'] === 'iframe';

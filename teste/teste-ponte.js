@@ -21,6 +21,17 @@ const EXT = 'chrome-extension://gnlbmakkaeblkpldbimblkgjoldhnjkl';
     assert.equal((await p.pedir('GET', '/api/estado', undefined, { origin: 'https://site-qualquer.com' })).status, 403, 'site de fora não lê o painel');
     assert.equal((await p.pedir('GET', '/api/estado', undefined, { origin: EXT })).status, 403, 'extensão não lê o painel inteiro');
     assert.equal((await p.pedir('GET', '/api/tiktok/impressos', undefined, { origin: EXT })).status, 200, 'extensão confere os impressos');
+    // acesso da extensão a 127.0.0.1 retido no Chrome (02/12): o background precisa de CORS
+    let cr = await p.pedir('OPTIONS', '/api/tiktok/arquivos', undefined, { origin: EXT, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' });
+    assert.equal(cr.status, 204, 'preflight da extensão aceito');
+    assert.equal(cr.cab['access-control-allow-origin'], EXT);
+    assert.match(cr.cab['access-control-allow-headers'] || '', /Content-Type/i);
+    cr = await p.pedir('GET', '/api/tiktok/impressos', undefined, { origin: EXT });
+    assert.equal(cr.cab['access-control-allow-origin'], EXT, 'impressos com CORS para a extensão');
+    cr = await p.pedir('OPTIONS', '/api/estado', undefined, { origin: EXT, 'access-control-request-method': 'GET' });
+    assert.notEqual(cr.cab['access-control-allow-origin'], EXT, 'CORS só nas rotas da extensão');
+    cr = await p.pedir('OPTIONS', '/api/tiktok/arquivos', undefined, { origin: 'https://site-qualquer.com', 'access-control-request-method': 'POST' });
+    assert.notEqual(cr.cab['access-control-allow-origin'], 'https://site-qualquer.com', 'site de fora sem CORS');
     // endereço: CEP inválido não entra; válido entra
     let r = await p.pedir('POST', '/api/tiktok/enderecos', { lista: [{ rastreio: '3320100000009', rua: 'Rua X', cidade: 'Y', cep: '123' }] }, { origin: EXT });
     assert.equal(r.json.recebidos, 0);
