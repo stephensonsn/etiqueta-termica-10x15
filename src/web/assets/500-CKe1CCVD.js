@@ -1,1 +1,0 @@
-import{n as e}from"./index-Bt-SY_XB.js";var t=e;export{t as component};
