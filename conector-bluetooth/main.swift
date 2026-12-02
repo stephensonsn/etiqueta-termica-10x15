@@ -127,7 +127,8 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         c.stopScan()
         impressora = p
         p.delegate = self
-        registrar("achei \(nome); conectando")
+        let conectavel = (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber).map { $0.boolValue ? "sim" : "não" } ?? "?"
+        registrar("achei \(nome) (\(p.identifier.uuidString.prefix(8))…, sinal \(rssi) dBm, aceita conexão: \(conectavel)); conectando")
         viaUUID = false
         conectandoDesde = Date()
         c.connect(p, options: nil)
