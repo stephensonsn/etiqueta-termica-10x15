@@ -241,7 +241,8 @@ function colar(dest, orig, x0, y0, maxL, maxA) {
   }
 }
 
-function paraPng(img) {
+function paraPng(img0) {
+  const img = protegerMargem(img0); // a prévia mostra o que sai no papel
   const png = new PNG({ width: img.l, height: img.a });
   for (let i = 0; i < img.bits.length; i++) {
     const v = img.bits[i] ? 0 : 255;
@@ -266,6 +267,67 @@ function deslocar(img, dx, dy) {
   return { l: img.l, a: img.a, bits };
 }
 
+// ---------- margem de segurança lateral ----------
+// 02/12/2026: 6 etiquetas do Mercado Livre seguidas saíram com a esquerda cortada. A imagem estava
+// certa (margem de ~4 mm dos dois lados); o papel correu de lado na impressora. Para um desvio
+// desses não comer dado, o conteúdo é reduzido por igual e centralizado até ficar com `mm` livres de
+// cada lado. Códigos de barras lineares NÃO são reduzidos (barras perderiam pontos e o leitor
+// falharia): cada faixa de barras é recolocada inteira, no centro do lugar reduzido.
+// Idempotente: imagem já dentro da margem volta igual. Arte de borda a borda (régua) fica como está.
+const MARGEM_SEGURA_MM = 7;
+function faixasDeBarras(img) {
+  const { l: L, a: A, bits: b } = img;
+  const faixas = [];
+  let ini = -1;
+  const igualAnterior = (y) => { for (let x = 0; x < L; x++) if (b[y * L + x] !== b[(y - 1) * L + x]) return false; return true; };
+  const transicoes = (y) => { let n = 0; for (let x = 1; x < L; x++) if (b[y * L + x] !== b[y * L + x - 1]) n++; return n; };
+  for (let y = 1; y <= A; y++) {
+    const ok = y < A && transicoes(y) >= 40 && igualAnterior(y);
+    if (ok && ini < 0) ini = y - 1;
+    if (!ok && ini >= 0) {
+      if (y - ini >= 25) {
+        let x0 = L, x1 = -1;
+        for (let x = 0; x < L; x++) if (b[ini * L + x]) { if (x < x0) x0 = x; x1 = x; }
+        faixas.push({ y0: ini, y1: y - 1, x0, x1 });
+      }
+      ini = -1;
+    }
+  }
+  return faixas;
+}
+function protegerMargem(img, mm = MARGEM_SEGURA_MM) {
+  if (!img || !img.bits || !(mm > 0)) return img;
+  const { l: L, a: A, bits: b } = img;
+  const m = Math.round(mm * 8);
+  let x0 = L, x1 = -1, y0 = A, y1 = -1;
+  for (let y = 0; y < A; y++) for (let x = 0; x < L; x++) if (b[y * L + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
+  if (x1 < 0) return img; // em branco
+  if (x0 >= m && x1 <= L - 1 - m) return img; // já dentro da margem
+  if (x0 <= 2 && x1 >= L - 3) return img; // de borda a borda de propósito (régua de calibração)
+  const f = Math.min(1, (L - 2 * m) / (x1 - x0 + 1));
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, ncx = (L - 1) / 2;
+  const out = new Uint8Array(L * A);
+  for (let ny = 0; ny < A; ny++) {
+    const sy = Math.round((ny - cy) / f + cy);
+    if (sy < 0 || sy >= A) continue;
+    for (let nx = 0; nx < L; nx++) {
+      const sx = Math.round((nx - ncx) / f + cx);
+      if (sx >= 0 && sx < L && b[sy * L + sx]) out[ny * L + nx] = 1;
+    }
+  }
+  for (const z of faixasDeBarras(img)) {
+    const w = z.x1 - z.x0 + 1, h = z.y1 - z.y0 + 1;
+    const dx = Math.round(((z.x0 + z.x1) / 2 - cx) * f + ncx - (w - 1) / 2);
+    const dy = Math.round(((z.y0 + z.y1) / 2 - cy) * f + cy - (h - 1) / 2);
+    if (dx < 0 || dx + w > L || dy < 0 || dy + h > A) continue;
+    for (let y = 0; y < h; y++) {
+      out.fill(0, (dy + y) * L + dx, (dy + y) * L + dx + w);
+      for (let x = 0; x < w; x++) if (b[(z.y0 + y) * L + z.x0 + x]) out[(dy + y) * L + dx + x] = 1;
+    }
+  }
+  return { l: L, a: A, bits: out };
+}
+
 // Comando TSPL (bit 0 = ponto preto). Cabeçalho igual ao do driver oficial (rastertodlabel).
 // calib: deslocXmm, deslocYmm, densidade, velocidade, gapMm, offsetMm,
 //        faixaLinhas (0 = imagem inteira num comando; N = fatias de N linhas), crlfInicial
@@ -274,7 +336,7 @@ function deslocar(img, dx, dy) {
 const PREAMBULO = '\r\n'.repeat(1024);
 function paraTspl(img0, calib = {}, copias = 1) {
   const c = { deslocXmm: 0, deslocYmm: 0, densidade: 6, velocidade: 8, gapMm: 2, offsetMm: 2, faixaLinhas: 0, crlfInicial: true, ...calib };
-  const img = deslocar(img0, Math.round(c.deslocXmm * 8), Math.round(c.deslocYmm * 8));
+  const img = deslocar(protegerMargem(img0, c.margemSeguraMm), Math.round(c.deslocXmm * 8), Math.round(c.deslocYmm * 8));
   const lb = Math.ceil(img.l / 8);
   const alt = Math.min(img.a, LINHAS_MAX);
   const dados = Buffer.alloc(lb * alt, 0xff);
@@ -298,7 +360,7 @@ function paraTspl(img0, calib = {}, copias = 1) {
 // A imagem impressa é idêntica; o volume cai bastante, o que importa no Bluetooth de baixo consumo.
 function paraTsplCompacto(img0, calib = {}, copias = 1) {
   const c = { deslocXmm: 0, deslocYmm: 0, densidade: 6, velocidade: 8, gapMm: 2, offsetMm: 2, ...calib };
-  const img = deslocar(img0, Math.round(c.deslocXmm * 8), Math.round(c.deslocYmm * 8));
+  const img = deslocar(protegerMargem(img0, c.margemSeguraMm), Math.round(c.deslocXmm * 8), Math.round(c.deslocYmm * 8));
   const lb = Math.ceil(img.l / 8);
   const alt = Math.min(img.a, LINHAS_MAX);
   const partes = [Buffer.from(`\r\n\r\nSIZE 100 mm,150 mm\r\nREFERENCE 0 ,0 \r\nDIRECTION 0\r\nGAP ${c.gapMm} mm,0 mm\r\nOFFSET ${c.offsetMm} mm\r\nDENSITY ${c.densidade}\r\nSPEED ${c.velocidade}\r\nCLS\r\n`, 'latin1')];
@@ -326,7 +388,7 @@ function paraTsplCompacto(img0, calib = {}, copias = 1) {
 // derruba o tempo por etiqueta de 6-8 s para cerca de 1 s. Mesma imagem, mesmo cabeçalho.
 function paraTsplZlib(img0, calib = {}, copias = 1) {
   const c = { deslocXmm: 0, deslocYmm: 0, densidade: 6, velocidade: 8, gapMm: 2, offsetMm: 2, faixaZlib: 96, ...calib };
-  const img = deslocar(img0, Math.round(c.deslocXmm * 8), Math.round(c.deslocYmm * 8));
+  const img = deslocar(protegerMargem(img0, c.margemSeguraMm), Math.round(c.deslocXmm * 8), Math.round(c.deslocYmm * 8));
   const lb = Math.ceil(img.l / 8);
   const alt = Math.min(img.a, LINHAS_MAX);
   const partes = [Buffer.from(`\r\n\r\nSIZE 100 mm,150 mm\r\nREFERENCE 0 ,0 \r\nDIRECTION 0\r\nGAP ${c.gapMm} mm,0 mm\r\nOFFSET ${c.offsetMm} mm\r\nDENSITY ${c.densidade}\r\nSPEED ${c.velocidade}\r\nCLS\r\n`, 'latin1')];
@@ -862,4 +924,4 @@ function paraTsplSku(etiquetas, opts = {}) {
   return Buffer.from(cmds.join('\r\n') + '\r\n', 'latin1');
 }
 
-module.exports = { textoEnderecoTikTok: textoEndereco, registrarEnderecosTikTok, reescreverEnderecoTikTok, caixaEnderecoTikTok, casarTikTok, casarTikTokCompleto, ehTikTok, ehImagemPronta, paraTsplZlib, LAYOUT_SKU, chaveValida, acharChave, montar, separarEnvios, separarPaginas, paraPng, paraTspl, paraTsplCompacto, paraTsplSku, lerFiscal, etiquetaRegua, PREAMBULO };
+module.exports = { protegerMargem, faixasDeBarras, MARGEM_SEGURA_MM, textoEnderecoTikTok: textoEndereco, registrarEnderecosTikTok, reescreverEnderecoTikTok, caixaEnderecoTikTok, casarTikTok, casarTikTokCompleto, ehTikTok, ehImagemPronta, paraTsplZlib, LAYOUT_SKU, chaveValida, acharChave, montar, separarEnvios, separarPaginas, paraPng, paraTspl, paraTsplCompacto, paraTsplSku, lerFiscal, etiquetaRegua, PREAMBULO };
