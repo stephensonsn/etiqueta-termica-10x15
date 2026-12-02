@@ -58,12 +58,28 @@ async function abaAuto() {
   if (!ttAba) return null;
   try { const t = await chrome.tabs.get(ttAba); return t && t.id; } catch (_) { return null; }
 }
+// sinal da dona velho há mais de 3 min (a página grava a cada 30 s); recarrega no máximo a cada 3 min
+const SEM_SINAL = 3 * 60 * 1000;
+async function abaTravada(reg, agora = Date.now()) {
+  if (!reg || agora - (Number(reg.quando) || 0) <= SEM_SINAL) return false;
+  const { ttRecarga } = await chrome.storage.session.get('ttRecarga');
+  if (agora - (Number(ttRecarga) || 0) <= SEM_SINAL) return false;
+  await chrome.storage.session.set({ ttRecarga: agora });
+  return true;
+}
 let abrindo = null;
 function garantirAbaAuto() {
   if (abrindo) return abrindo;
   abrindo = (async () => {
     const { ttAuto } = await chrome.storage.local.get('ttAuto');
-    if (!ttAuto || !ttAuto.dono || await abaAuto()) return;
+    if (!ttAuto || !ttAuto.dono) return;
+    const id = await abaAuto();
+    if (id) {
+      // a aba existe mas parou de dar sinal (página de erro do Chrome, TikTok fora do ar, aba
+      // congelada): sem a página do TikTok o script não roda e não se recupera sozinho. Recarrega.
+      if (await abaTravada(ttAuto)) await chrome.tabs.update(id, { url: URL_PEDIDOS });
+      return;
+    }
     const t = await chrome.tabs.create({ url: URL_PEDIDOS, active: false, pinned: true });
     await chrome.storage.session.set({ ttAba: t.id });
     await chrome.storage.local.set({ ttAuto: { dono: 'icone', quando: Date.now() } }); // a aba nova assume já
