@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Pagina } from '@/components/layout/pagina'
 import { origemLegivel, SeloEstado } from '@/features/fila/estado'
 import { gruposDoDia } from '@/features/separacao/prazo'
+import { FaixaSaude, PendenciasFiscais } from '@/features/saude'
 
 const saudacao = () => {
   const h = new Date().getHours()
@@ -33,10 +34,12 @@ export function Inicio() {
     onSuccess: () => toast.success('Autoteste enviado. Confira a etiqueta que saiu da impressora.'),
   })
   // a situação da impressora já está no cartão ao lado: não repete nas pendências
-  const lista = (pendencias.data?.pendencias ?? []).filter((p) => p.tipo !== 'impressora')
+  // falhas do watchdog já estão na faixa vermelha do topo
+  const lista = (pendencias.data?.pendencias ?? []).filter((p) => p.tipo !== 'impressora' && p.tipo !== 'saude')
 
   return (
     <Pagina titulo={saudacao()} descricao='O que precisa de atenção hoje na impressão e na separação.'>
+      <FaixaSaude />
       {/* 4 números, grade única: 4×1 na tela larga, 2×2 na média, 1 por linha no celular */}
       <section className='grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4' aria-label='Resumo do dia'>
         <Indicador titulo='Na fila agora' valor={fila.length} carregando={estado.isLoading}
@@ -86,6 +89,8 @@ export function Inicio() {
           </CardContent>
         </Card>
       </section>
+
+      <PendenciasFiscais />
 
       <Card>
         <CardHeader className='flex flex-row items-center justify-between gap-2'>

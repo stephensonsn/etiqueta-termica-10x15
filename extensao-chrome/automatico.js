@@ -86,6 +86,48 @@
     gravarConferir(m);
     return falta;
   }
+  // produtos de cada pedido (para a lista "Resolver" abrir a página certa): mesma API dos rastreios
+  const URL_PRODUTO = (id) => `https://seller-br.tiktok.com/product/edit/${id}?shop_region=BR#etiqueta-fiscal`;
+  async function produtosDe(ids) {
+    const m = {};
+    try {
+      const r = await fetch('/api/fulfillment/order/get?aid=4068&locale=pt-BR', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ main_order_id: ids }) });
+      const j = await r.json();
+      for (const o of (j && j.data && j.data.main_order) || []) {
+        const lista = [];
+        for (const s of o.sku_module || o.fulfill_line_module || []) {
+          if (!s.product_id || lista.some((x) => x.id === String(s.product_id))) continue;
+          const img = ((s.product_image || {}).thumb_url_list || [])[0] || '';
+          lista.push({ id: String(s.product_id), nome: s.product_name || '', variacao: s.sku_name || '', imagem: img, url: URL_PRODUTO(s.product_id) });
+        }
+        m[String(o.main_order_id)] = lista;
+      }
+    } catch (_) { /* sem produtos: a linha mostra só o pedido */ }
+    return m;
+  }
+  // o background manda isto à ponte a cada minuto (pulso): pendências fiscais e se a conferência funciona
+  function publicar(extra) {
+    const m = travados();
+    const fiscais = Object.entries(m).map(([pedido, t]) => ({ pedido, motivo: t.motivo || '', quando: t.quando || 0, produtos: t.produtos || [] }));
+    try { chrome.storage.local.set({ ttFiscais: fiscais, ...(extra || {}) }); } catch (_) { /* extensão recarregada */ }
+  }
+  // resultado da emissão pela API sobre os travados: o que emitiu sai da lista (a etiqueta imprime na
+  // rodada seguinte); o que segue sem cadastro fica, com nova hora de tentativa. Devolve as linhas do log.
+  function atualizarTravados(trav, api, prods, agora) {
+    const linhas = [];
+    for (const id of api.ok) if (trav[id]) { delete trav[id]; linhas.push(`Pedido …${id.slice(-6)}: cadastro corrigido; nota fiscal pedida, a etiqueta sai em seguida`); }
+    for (const [id, m] of Object.entries(api.cadastro)) {
+      if (trav[id]) { trav[id].tentativa = agora; trav[id].motivo = m; continue; }
+      trav[id] = { quando: agora, tentativa: agora, motivo: m, produtos: (prods && prods[id]) || [] };
+      linhas.push(`Pedido …${id.slice(-6)}: falta dado fiscal no cadastro do produto. Clique em Resolver.`);
+    }
+    return linhas;
+  }
+  // frase do quadrinho no fim da rodada: nunca diz "Tudo em dia" sem ter conferido com a ponte
+  const fraseRodada = (emitiu, conf, hora) => (emitiu ? 'Esperando a nota fiscal sair para imprimir.'
+    : conf !== 'ok' ? `Não consegui conferir com a ponte às ${hora}: as etiquetas podem não ter saído. Confira a ponte e a extensão.`
+      : `Tudo em dia. Conferido às ${hora}.`);
+  const REPETIR_TRAVADO = 5 * 60 * 1000; // pedido travado por cadastro: tenta de novo sozinho a cada 5 min
   const marcarFeito = (ids) => { const m = feitos(); for (const id of ids) m[id] = Date.now(); try { localStorage.setItem(FEITOS, JSON.stringify(m)); } catch (_) { /* sem armazenamento */ } };
 
   // ---------- quadrinho ----------
@@ -167,32 +209,56 @@
     const ids = Object.keys(m);
     areaTravados.innerHTML = '';
     try { mostrar(); } catch (_) { /* ainda montando */ }
+    publicar();
     if (!ids.length) return;
+    // uma linha por produto (o mesmo produto pode travar vários pedidos)
+    const porProduto = new Map();
+    for (const id of ids) {
+      const prods = (m[id].produtos && m[id].produtos.length) ? m[id].produtos : [{ id: 'p' + id, nome: 'Pedido …' + id.slice(-6), url: '' }];
+      for (const p of prods) { const g = porProduto.get(p.id) || { p, pedidos: [] }; g.pedidos.push(id); porProduto.set(p.id, g); }
+    }
     const box = document.createElement('div');
     box.style.cssText = 'border:1px solid #FECACA;background:#FEF2F2;border-radius:8px;padding:8px;color:#991B1B';
     const tit = document.createElement('div');
-    tit.style.cssText = 'font-weight:600;margin-bottom:4px';
-    tit.textContent = `Corrija o cadastro fiscal (${ids.length} pedido${ids.length > 1 ? 's' : ''})`;
-    box.appendChild(tit);
-    for (const id of ids) {
+    tit.style.cssText = 'font-weight:600;margin-bottom:2px';
+    tit.textContent = `Falta dado fiscal (${porProduto.size} produto${porProduto.size > 1 ? 's' : ''})`;
+    const sub = document.createElement('div');
+    sub.style.cssText = 'font-size:12px;color:#7F1D1D;margin-bottom:4px';
+    sub.textContent = 'Resolver abre o produto. Depois de salvar, a nota sai e a etiqueta imprime sozinha.';
+    box.append(tit, sub);
+    for (const { p, pedidos } of porProduto.values()) {
       const linha = document.createElement('div');
-      linha.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;font-size:12px';
-      const t = document.createElement('span');
-      t.textContent = 'Pedido …' + id.slice(-6);
-      t.title = m[id].motivo || '';
+      linha.style.cssText = 'display:grid;grid-template-columns:32px 1fr auto;align-items:center;gap:8px;margin-top:6px;font-size:12px';
+      const img = document.createElement(p.imagem ? 'img' : 'div');
+      if (p.imagem) { img.src = p.imagem; img.alt = ''; }
+      img.style.cssText = 'width:32px;height:32px;border-radius:6px;object-fit:cover;background:#fff;border:1px solid #FECACA';
+      const t = document.createElement('div');
+      t.style.cssText = 'min-width:0';
+      const nome = document.createElement('div');
+      nome.style.cssText = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#0F172A';
+      nome.textContent = p.nome + (p.variacao ? ` (${p.variacao})` : '');
+      nome.title = p.nome;
+      const det = document.createElement('div');
+      det.style.cssText = 'color:#7F1D1D';
+      det.textContent = pedidos.length > 1 ? `${pedidos.length} pedidos parados` : `Pedido …${pedidos[0].slice(-6)}`;
+      det.title = (m[pedidos[0]] || {}).motivo || '';
+      t.append(nome, det);
       const b = document.createElement('button');
       b.type = 'button';
-      b.textContent = 'Corrigi, tentar de novo';
-      b.style.cssText = 'border:0;border-radius:6px;padding:4px 8px;background:#fff;color:#B91C1C;font-weight:600;cursor:pointer;border:1px solid #FCA5A5';
-      b.onclick = () => { const mm = travados(); delete mm[id]; gravarTravados(mm); desenharTravados(); log(`Pedido …${id.slice(-6)}: tentando de novo`); avisarTravados(); if (ligado()) rodada(); };
-      linha.append(t, b);
+      b.textContent = 'Resolver';
+      b.style.cssText = 'border:0;border-radius:6px;padding:5px 10px;background:#B91C1C;color:#fff;font-weight:600;cursor:pointer';
+      b.onclick = () => {
+        if (p.url) { window.open(p.url, '_blank', 'noopener'); log(`Abrindo o produto para corrigir: ${p.nome.slice(0, 40)}`); return; }
+        const mm = travados(); for (const id of pedidos) delete mm[id]; gravarTravados(mm); desenharTravados(); avisarTravados(); if (ligado()) rodada();
+      };
+      linha.append(img, t, b);
       box.appendChild(linha);
     }
     areaTravados.appendChild(box);
   }
   function avisarTravados(extra) {
     const m = travados();
-    const msgs = Object.keys(m).map((id) => `pedido ${id}: corrija o cadastro fiscal do produto e clique "Corrigi, tentar de novo" no quadrinho do TikTok`);
+    const msgs = Object.keys(m).map((id) => `pedido ${id}: falta dado fiscal do produto; clique em Resolver no quadrinho do TikTok ou em Pendências no painel`);
     if (extra) msgs.push(...extra);
     try { chrome.runtime.sendMessage({ tipo: 'pendencia', fonte: 'TikTok', texto: msgs.length ? msgs.join(' | ') : null }); } catch (_) { /* extensão recarregada */ }
   }
@@ -467,6 +533,7 @@
   // ---------- rodada ----------
   let rodando = false;
   let emitiuAgora = false;
+  let conferencia = 'ok';
   async function rodada() {
     if (!ligado() || rodando) return;
     // reimpressão pendente: esta página é a lista "Aguardando coleta"
@@ -488,6 +555,8 @@
       desenhar('Conferindo pedidos…');
       // 0) etiqueta criada há 3 min ou mais e que não saiu na térmica: vai reimprimir
       const falta = await faltandoImprimir(3 * 60 * 1000);
+      conferencia = falta === null ? 'sem-ponte' : 'ok';
+      publicar({ ttConferencia: { res: conferencia, quando: Date.now() } });
       if (falta && falta.length) {
         log(`A etiqueta não saiu na térmica; imprimindo de novo: ${falta.map((i) => 'pedido …' + i.slice(-6)).join(', ')}`);
         try { sessionStorage.setItem(REIMPRIMIR, JSON.stringify(falta.slice(0, MAX_POR_RODADA))); } catch (_) { /* nada */ }
@@ -501,14 +570,19 @@
       if (!ligado()) throw new Error('desligada no meio da rodada; nada foi feito');
       if (prontos.length) await criarEtiquetas(prontos);
       // 2) depois tenta emitir a NF-e dos pedidos "Sem NF-e", um por um; o que falhar vira pendência
-      //    pedido travado por cadastro não é tentado de novo até a pessoa avisar que corrigiu
+      //    pedido travado por cadastro vai para a lista "Resolver" e é tentado de novo sozinho a cada 5 min
       const trav = travados();
       const linhas = linhasDePedido();
       for (const id of Object.keys(trav)) {
         const l = linhas.find((i) => i.pedido === id);
         if (!l || statusNfe(l.linha) !== 'sem') delete trav[id]; // NF-e emitida à mão ou pedido saiu da lista
       }
-      const semNota = linhas.filter((i) => statusNfe(i.linha) === 'sem' && !trav[i.pedido]).slice(0, MAX_POR_RODADA);
+      // travado de versão anterior, sem os produtos: busca para a lista "Resolver" abrir a página certa
+      const semProduto = Object.keys(trav).filter((id) => !(trav[id].produtos && trav[id].produtos.length));
+      if (semProduto.length) { const pr = await produtosDe(semProduto); for (const id of semProduto) if (pr[id]) trav[id].produtos = pr[id]; }
+      // travado há 5 min ou mais (ou o produto acabou de ser salvo): tenta de novo pela API
+      const repetir = linhas.filter((i) => statusNfe(i.linha) === 'sem' && trav[i.pedido] && Date.now() - (trav[i.pedido].tentativa || trav[i.pedido].quando || 0) >= REPETIR_TRAVADO).map((i) => i.pedido);
+      const semNota = linhas.filter((i) => statusNfe(i.linha) === 'sem' && (!trav[i.pedido] || repetir.includes(i.pedido))).slice(0, MAX_POR_RODADA);
       let emitidas = 0;
       const avisos = [];
       // primeiro pela API (rápido, todos de uma vez); o que ela não resolver vai pelos cliques
@@ -518,18 +592,22 @@
         if (api) {
           emitidas += api.ok.length;
           if (api.ok.length) log(`Nota fiscal pedida: ${api.ok.map((i) => 'pedido …' + i.slice(-6)).join(', ')}`);
-          for (const [id, m] of Object.entries(api.cadastro)) { trav[id] = { quando: Date.now(), motivo: m }; log(`Pedido …${id.slice(-6)}: falta dado fiscal no cadastro do produto. Corrija no TikTok e clique "Corrigi, tentar de novo".`); }
+          const novos = Object.keys(api.cadastro).filter((id) => !trav[id]);
+          const prods = novos.length ? await produtosDe(novos) : {};
+          for (const linha of atualizarTravados(trav, api, prods, Date.now())) log(linha);
           for (const [id, m] of Object.entries(api.outro)) { avisos.push(m); log(`Pedido …${id.slice(-6)}: o TikTok recusou a nota agora; tento de novo em 1 minuto`); }
           const resolvidos = new Set([...api.ok, ...Object.keys(api.cadastro), ...Object.keys(api.outro)]);
           viaCliques = semNota.filter((i) => !resolvidos.has(i.pedido));
         }
       }
+      // a repetição de travado é só pela API (os cliques abririam a gaveta à toa)
+      viaCliques = viaCliques.filter((i) => !trav[i.pedido]);
       for (const it of viaCliques) {
         if (!ligado()) { log('Desligada antes de terminar; o resto fica para quando ligar'); break; }
         try { await emitirNfe(it); emitidas++; } catch (e) {
           if (e.cadastro) {
-            trav[it.pedido] = { quando: Date.now(), motivo: e.message };
-            log(e.message + '. Corrija o cadastro no TikTok.');
+            trav[it.pedido] = { quando: Date.now(), tentativa: Date.now(), motivo: e.message, produtos: (await produtosDe([it.pedido]))[it.pedido] || [] };
+            log(e.message + '. Clique em Resolver.');
           } else { avisos.push(e.message); log(e.message); }
         }
       }
@@ -542,7 +620,7 @@
       try { sessionStorage.setItem(CH_RAPIDO, emitidas > 0 ? '1' : emitiuAgora ? String(n + 1) : '0'); } catch (_) { /* nada */ }
       // nada novo não vira linha no histórico (só a frase de estado abaixo): o histórico é só do que aconteceu
       avisarTravados(avisos.length >= 3 ? avisos : null); // lentidão isolada não acende o vermelho
-      desenhar(emitiuAgora ? 'Esperando a nota fiscal sair para imprimir.' : `Tudo em dia. Conferido às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`);
+      desenhar(fraseRodada(emitiuAgora, conferencia, new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })));
     } catch (e) {
       log('Parei: ' + e.message);
       avisarTravados([e.message]);
@@ -555,6 +633,10 @@
   // estado global: carrega e acompanha (desligar em outra aba ou no ícone para esta na hora)
   try {
     chrome.storage.onChanged.addListener((mud, area) => {
+      if (area === 'local' && mud.ttTentarJa && ligado()) {
+        const mm = travados(); for (const id of Object.keys(mm)) mm[id].tentativa = 0; gravarTravados(mm);
+        log('Produto salvo: tentando a nota fiscal de novo'); if (!rodando) rodada(); return;
+      }
       if (area !== 'local' || !mud[GLOBAL]) return;
       const antes = ligado();
       dono = (mud[GLOBAL].newValue || {}).dono || null;
@@ -587,5 +669,5 @@
     } catch (_) { /* extensão recarregada */ }
   }
   // testes automáticos (teste/ambiente-extensao.js): expõe as funções puras; no Chrome não existe __TESTE__
-  if (globalThis.__TESTE__) globalThis.__teste = { semResolvidos, PELO_ICONE, donaSumiu, ORFA, meuId, listaCarregada, contador, linhasDePedido, statusNfe, emitirNfeApi, faltandoImprimir, aConferir, lerConferir, travados, feitos, URL_PEDIDOS, URL_COLETA };
+  if (globalThis.__TESTE__) globalThis.__teste = { semResolvidos, PELO_ICONE, donaSumiu, ORFA, meuId, listaCarregada, contador, linhasDePedido, statusNfe, emitirNfeApi, faltandoImprimir, produtosDe, publicar, URL_PRODUTO, atualizarTravados, fraseRodada, aConferir, lerConferir, travados, feitos, URL_PEDIDOS, URL_COLETA };
 })();

@@ -4,10 +4,11 @@ import { getRouteApi } from '@tanstack/react-router'
 import { ChevronDown, Eye, EyeOff, History, Printer, Ruler, Store } from 'lucide-react'
 import { toast } from 'sonner'
 import { dataHora, plural } from '@/lib/formato'
-import { api, type Config, type MlApp, salvarConfig, useEstado, useMlApp, useMlEtiquetas } from '@/lib/ponte'
+import { api, type Automacao, type Config, type Loja, type MlApp, salvarConfig, useEstado, useMlApp, useMlEtiquetas } from '@/lib/ponte'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
@@ -25,7 +26,7 @@ const SECOES: { valor: Secao; rotulo: string; icone: React.ElementType }[] = [
   { valor: 'impressao', rotulo: 'Impressão', icone: Printer },
   { valor: 'calibracao', rotulo: 'Calibração', icone: Ruler },
   { valor: 'historico', rotulo: 'Histórico', icone: History },
-  { valor: 'mercado-livre', rotulo: 'Mercado Livre automático', icone: Store },
+  { valor: 'mercado-livre', rotulo: 'Impressão automática', icone: Store },
 ]
 
 function useSalvar() {
@@ -41,7 +42,7 @@ export function Configuracoes() {
   const navegar = rota.useNavigate()
   const { data } = useEstado()
   return (
-    <Pagina titulo='Configurações' descricao='Como a ponte imprime, calibração, por quanto tempo guarda o histórico e a automação do Mercado Livre.'>
+    <Pagina titulo='Configurações' descricao='Como a ponte imprime, calibração, por quanto tempo guarda o histórico e a impressão automática das lojas.'>
       <div className='grid grid-cols-1 gap-6 md:grid-cols-[200px_minmax(0,1fr)]'>
         <nav aria-label='Seções' className='flex gap-1 overflow-x-auto md:flex-col'>
           {SECOES.map((s) => {
@@ -60,7 +61,7 @@ export function Configuracoes() {
             : secao === 'impressao' ? <SecaoImpressao c={data.config} />
               : secao === 'calibracao' ? <SecaoCalibracao c={data.config} limites={data.limites} ultima={data.pedidos[0]?.jid} />
                 : secao === 'historico' ? <SecaoHistorico c={data.config} total={data.pedidos.length} maisAntiga={data.pedidos[data.pedidos.length - 1]?.hora} key={data.config.historicoDias} />
-                  : <SecaoMercadoLivre />}
+                  : <SecaoMercadoLivre automacao={data.config.automacao} />}
         </div>
       </div>
     </Pagina>
@@ -225,7 +226,53 @@ function SecaoHistorico({ c, total, maisAntiga }: { c: Config; total: number; ma
   )
 }
 
-function SecaoMercadoLivre() {
+// Impressão automática: chave geral + uma caixa por loja. Vale também para a extensão do TikTok
+// (ela recebe a escolha no pulso de cada minuto). Desligada aqui = nenhuma loja imprime sozinha.
+const LOJAS: { valor: Loja; rotulo: string; detalhe: string }[] = [
+  { valor: 'mercadoLivre', rotulo: 'Mercado Livre', detalhe: 'pela ponte, com as contas abaixo' },
+  { valor: 'tiktok', rotulo: 'TikTok', detalhe: 'pela extensão do Chrome, na aba fixada' },
+]
+function CartaoAutomacao({ automacao, semContasMl, contasMl }: { automacao?: Automacao; semContasMl: boolean; contasMl: number }) {
+  const salvar = useSalvar()
+  const a: Automacao = automacao ?? { ligado: false, lojas: { mercadoLivre: false, tiktok: false } }
+  const todas = LOJAS.every((l) => a.lojas[l.valor])
+  const algumas = LOJAS.some((l) => a.lojas[l.valor])
+  const gravar = (parcial: Partial<Automacao>) => salvar.mutate({ automacao: { ...parcial } })
+  return (
+    <Card className='gap-0 divide-y py-0'>
+      <CardHeader className='py-4'>
+        <CardTitle className='text-base'>Impressão automática</CardTitle>
+        <CardDescription>Emite a NF-e e imprime a etiqueta das vendas novas sozinha, nas lojas marcadas.</CardDescription>
+      </CardHeader>
+      <Linha id='auto-ligado' titulo='Impressão automática ativa' detalhe={a.ligado ? (algumas ? 'Ligada nas lojas marcadas abaixo' : 'Ligada, mas nenhuma loja marcada') : 'Desligada em todas as lojas'}>
+        <Switch id='auto-ligado' checked={a.ligado} onCheckedChange={(v) => gravar({ ligado: v })} />
+      </Linha>
+      <div className='flex flex-col gap-3 px-5 py-4'>
+        <div className='flex items-center gap-3'>
+          <Checkbox id='auto-todas' checked={todas ? true : algumas ? 'indeterminate' : false} disabled={!a.ligado}
+            onCheckedChange={() => gravar({ lojas: { mercadoLivre: !todas, tiktok: !todas } })} />
+          <Label htmlFor='auto-todas' className='text-sm font-medium'>Selecionar todas</Label>
+        </div>
+        <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
+          {LOJAS.map((l) => (
+            <label key={l.valor} htmlFor={`auto-${l.valor}`} className={cn('flex items-start gap-3 rounded-lg border px-4 py-3', !a.ligado && 'opacity-60')}>
+              <Checkbox id={`auto-${l.valor}`} className='mt-0.5' checked={a.lojas[l.valor]} disabled={!a.ligado}
+                onCheckedChange={(v) => gravar({ lojas: { [l.valor]: v === true } as Record<Loja, boolean> })} />
+              <span className='min-w-0'>
+                <span className='block text-sm font-medium'>{l.rotulo}</span>
+                <span className='block text-xs text-muted-foreground'>
+                  {l.valor === 'mercadoLivre' && semContasMl ? 'Conecte uma conta abaixo para imprimir' : l.valor === 'mercadoLivre' ? plural(contasMl, 'conta conectada', 'contas conectadas') : l.detalhe}
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+function SecaoMercadoLivre({ automacao }: { automacao?: Automacao }) {
   const qc = useQueryClient()
   const { data: e } = useMlEtiquetas()
   const { data: app } = useMlApp()
@@ -246,14 +293,13 @@ function SecaoMercadoLivre() {
           <AlertDescription>{retornoMl.replace(/^(ok|erro):/, '')}</AlertDescription>
         </Alert>
       )}
+      <CartaoAutomacao automacao={automacao} semContasMl={semContas} contasMl={e.contas.length} />
+
       <Card className='gap-0 divide-y py-0'>
         <CardHeader className='py-4'>
-          <CardTitle className='text-base'>Impressão automática das vendas</CardTitle>
+          <CardTitle className='text-base'>Mercado Livre</CardTitle>
           <CardDescription>A cada 5 minutos a ponte busca as vendas prontas para enviar e imprime a etiqueta sozinha.</CardDescription>
         </CardHeader>
-        <Linha id='ml-ligado' titulo='Imprimir sozinha as etiquetas prontas' detalhe={semContas ? 'Conecte uma conta abaixo para ligar' : `${plural(e.contas.length, 'conta conectada', 'contas conectadas')}`}>
-          <Switch id='ml-ligado' checked={e.ligado} disabled={semContas} onCheckedChange={(v) => cfg.mutate({ ligado: v })} />
-        </Linha>
         <Linha id='ml-nfe' titulo='Emitir a NF-e quando faltar' detalhe='Pede a nota ao Faturador do Mercado Livre para liberar a etiqueta'>
           <Switch id='ml-nfe' checked={e.emitirNfe} disabled={semContas} onCheckedChange={(v) => cfg.mutate({ emitirNfe: v })} />
         </Linha>
@@ -285,7 +331,7 @@ function SecaoMercadoLivre() {
 
       {!!e.travados.length && (
         <Card>
-          <CardHeader><CardTitle className='text-base'>Envios travados</CardTitle><CardDescription>Corrija o cadastro no Mercado Livre e tente de novo.</CardDescription></CardHeader>
+          <CardHeader><CardTitle className='text-base'>Envios travados</CardTitle><CardDescription>A ponte tenta de novo sozinha a cada 10 minutos; depois de corrigir, a etiqueta sai sem precisar clicar.</CardDescription></CardHeader>
           <CardContent>
             <ul className='divide-y rounded-lg border'>
               {e.travados.map((t) => (

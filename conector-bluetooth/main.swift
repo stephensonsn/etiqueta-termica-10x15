@@ -45,6 +45,8 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     // pelo UUID: a próxima tentativa é a varredura pelo nome; volta a valer depois de conectar.
     var viaUUID = false
     var uuidFalhou = false
+    // achados seguidos em que a impressora anunciou "não aceita conexão" (térmica travada): a ponte avisa
+    var achadosSemConexao = 0
     var canalInfo: CBCharacteristic?   // canal de leitura usado como sinal de vida
     var pulsoPedido: Date?
     var retomar = false                // reenviar o trabalho atual depois de reconectar
@@ -129,13 +131,14 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         p.delegate = self
         let conectavel = (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber).map { $0.boolValue ? "sim" : "não" } ?? "?"
         registrar("achei \(nome) (\(p.identifier.uuidString.prefix(8))…, sinal \(rssi) dBm, aceita conexão: \(conectavel)); conectando")
+        if conectavel == "não" { achadosSemConexao += 1 } else if conectavel == "sim" { achadosSemConexao = 0 }
         viaUUID = false
         conectandoDesde = Date()
         c.connect(p, options: nil)
     }
 
     func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
-        conectandoDesde = nil; avisouDesligado = false; uuidFalhou = false; viaUUID = false
+        conectandoDesde = nil; avisouDesligado = false; uuidFalhou = false; viaUUID = false; achadosSemConexao = 0
         // Salva o UUID para reconexão instantânea futura (sem precisar escanear)
         uuidSalvo = p.identifier
         registrar("UUID salvo para reconexão: \(p.identifier.uuidString.prefix(8))…")
@@ -236,7 +239,7 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         r.httpMethod = "POST"
         let respondeAgora = jaRespondeu && Date().timeIntervalSince(estadoQuando) < 15
         // bt: 3 = sem permissão, 4 = desligado, 5 = ligado (CBManagerState)
-        var corpo: [String: Any] = ["conectada": canal != nil, "nome": impressora?.name ?? nomeAlvo, "jaRespondeu": jaRespondeu, "respondeAgora": respondeAgora, "bt": central.state.rawValue]
+        var corpo: [String: Any] = ["conectada": canal != nil, "nome": impressora?.name ?? nomeAlvo, "jaRespondeu": jaRespondeu, "respondeAgora": respondeAgora, "bt": central.state.rawValue, "achadosSemConexao": achadosSemConexao]
         if let e = estado, respondeAgora { corpo["estado"] = e }
         r.httpBody = try? JSONSerialization.data(withJSONObject: corpo)
         URLSession.shared.dataTask(with: r).resume()

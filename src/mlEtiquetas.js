@@ -133,6 +133,12 @@ async function emitirNfe(conta, envio, vendas) {
   }
 }
 
+// página do anúncio no Mercado Livre (Modificar: características e dados fiscais)
+const urlAnuncio = (mlb) => `https://www.mercadolivre.com.br/anuncios/${mlb}/modificar`;
+const REPETIR_TRAVADO = 10 * 60 * 1000;
+// pendências fiscais para a lista "Resolver" do painel
+const fiscais = () => (cfg.mlEtiquetas && cfg.mlEtiquetas.ligado ? Object.entries(dados.travados).map(([envio, t]) => ({ pedido: envio, motivo: t.motivo, quando: t.quando, conta: t.conta, produtos: t.produtos || [] })) : []);
+
 // ---------- rodada ----------
 let rodando = false;
 async function rodada() {
@@ -145,9 +151,18 @@ async function rodada() {
       try {
         const r = await chamar(conta, `/orders/search?seller=${conta.uid}&order.status=paid&order.date_created.from=${encodeURIComponent(desde)}&sort=date_desc&limit=50`);
         const vendasDoEnvio = new Map();
+        const produtosDoEnvio = new Map(); // anúncios de cada envio: a pendência fiscal abre a página deles
         for (const o of r.results || []) {
           const id = o.shipping && o.shipping.id;
-          if (id) vendasDoEnvio.set(id, (vendasDoEnvio.get(id) || []).concat(o.id));
+          if (!id) continue;
+          vendasDoEnvio.set(id, (vendasDoEnvio.get(id) || []).concat(o.id));
+          for (const it of o.order_items || []) {
+            const item = it.item || {};
+            if (!/^MLB\d+$/.test(item.id || '')) continue;
+            const lista = produtosDoEnvio.get(id) || [];
+            if (!lista.some((x) => x.id === item.id)) lista.push({ id: item.id, nome: item.title || item.id, variacao: (item.variation_attributes || []).map((v) => v.value_name).filter(Boolean).join(' / '), url: urlAnuncio(item.id) });
+            produtosDoEnvio.set(id, lista);
+          }
         }
         require('./vendas').ligar((r.results || []).filter((o) => o.shipping && o.shipping.id).map((o) => ({ code: o.shipping.id, order: o.id, package: o.pack_id })));
         const envios = [...vendasDoEnvio.keys()];
@@ -159,7 +174,18 @@ async function rodada() {
           if (!TIPOS.has(tipo) || s.status !== 'ready_to_ship') continue;
           if (s.substatus === 'invoice_pending') {
             const trava = dados.travados[id];
-            if (trava) { pend.push({ tipo: 'pedido', texto: `${conta.apelido}: ${trava.motivo}. Corrija e clique "Corrigi, tentar de novo" no painel`, envio: String(id) }); continue; }
+            // travado por cadastro: tenta de novo sozinho a cada 10 min; se a pessoa já corrigiu, a nota
+            // sai e a pendência some (sem precisar clicar em "Corrigi")
+            if (trava && Date.now() - (trava.tentativa || trava.quando) >= REPETIR_TRAVADO && cfg.mlEtiquetas.emitirNfe) {
+              trava.tentativa = Date.now();
+              try {
+                await emitirNfe(conta, id, vendasDoEnvio.get(id));
+                delete dados.travados[id]; dados.nfePedida[id] = Date.now();
+                evento(`${conta.apelido}: envio ${id} corrigido; NF-e pedida ao Faturador, a etiqueta sai quando liberar`);
+                continue;
+              } catch (e) { if (!e.cadastro) evento(`${conta.apelido}: NF-e do envio ${id} não saiu agora (${e.message})`); }
+            }
+            if (trava) { trava.produtos = produtosDoEnvio.get(id) || trava.produtos || []; pend.push({ tipo: 'pedido', texto: `${conta.apelido}: ${trava.motivo}. Corrija e clique "Corrigi, tentar de novo" no painel`, envio: String(id) }); continue; }
             if (!cfg.mlEtiquetas.emitirNfe) { pend.push({ tipo: 'pedido', texto: `${conta.apelido}: envio ${id} esperando a NF-e para liberar a etiqueta` }); continue; }
             // já pedida há pouco: dá tempo para a SEFAZ autorizar (não pede duas vezes)
             if (dados.nfePedida[id] && Date.now() - dados.nfePedida[id] < 30 * 60000) continue;
@@ -169,7 +195,7 @@ async function rodada() {
               evento(`${conta.apelido}: NF-e do envio ${id} pedida ao Faturador (${st || 'em processamento'}); a etiqueta sai quando liberar`);
             } catch (e) {
               if (e.cadastro) {
-                dados.travados[id] = { motivo: e.message, quando: Date.now(), conta: conta.apelido };
+                dados.travados[id] = { motivo: e.message, quando: Date.now(), tentativa: Date.now(), conta: conta.apelido, produtos: produtosDoEnvio.get(id) || [] };
                 pend.push({ tipo: 'pedido', texto: `${conta.apelido}: ${e.message}. Corrija e clique "Corrigi, tentar de novo" no painel`, envio: String(id) });
                 evento(`${conta.apelido}: ${e.message} (não tento de novo até corrigir)`);
               } else if (e.conta) throw e;
@@ -220,4 +246,4 @@ function estado() {
 }
 const pendencias = () => (cfg.mlEtiquetas && cfg.mlEtiquetas.ligado ? dados.pendencias : []);
 
-module.exports = { iniciar, urlAutorizacao, adicionarConta, adicionarComTokens, salvarConfig, estado, pendencias, rodada };
+module.exports = { fiscais, urlAnuncio, iniciar, urlAutorizacao, adicionarConta, adicionarComTokens, salvarConfig, estado, pendencias, rodada };

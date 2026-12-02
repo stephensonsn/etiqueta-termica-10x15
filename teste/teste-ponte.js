@@ -32,6 +32,48 @@ const EXT = 'chrome-extension://gnlbmakkaeblkpldbimblkgjoldhnjkl';
     assert.notEqual(cr.cab['access-control-allow-origin'], EXT, 'CORS só nas rotas da extensão');
     cr = await p.pedir('OPTIONS', '/api/tiktok/arquivos', undefined, { origin: 'https://site-qualquer.com', 'access-control-request-method': 'POST' });
     assert.notEqual(cr.cab['access-control-allow-origin'], 'https://site-qualquer.com', 'site de fora sem CORS');
+    // ---------- pulso da extensão (watchdog) e impressão automática por loja ----------
+    cr = await p.pedir('OPTIONS', '/api/pulso', undefined, { origin: EXT, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' });
+    assert.equal(cr.status, 204, 'preflight do pulso aceito');
+    assert.equal(cr.cab['access-control-allow-origin'], EXT);
+    assert.equal((await p.pedir('POST', '/api/pulso', {}, { origin: 'https://site-qualquer.com' })).status, 403, 'site de fora não manda pulso');
+    let saude = (await p.pedir('GET', '/api/saude/detalhe')).json;
+    assert(Array.isArray(saude.checks) && saude.checks.some((c) => c.nome === 'extensao.pulso'), 'saúde lista os checks');
+    // app escolhe só o Mercado Livre: o pulso devolve TikTok desligado, com a hora da escolha
+    await p.pedir('POST', '/api/config', { automacao: { ligado: true, lojas: { mercadoLivre: true, tiktok: false } } });
+    let pr = await p.pedir('POST', '/api/pulso', { automacao: true, automacaoEm: 1, versao: '1.9.0' }, { origin: EXT });
+    assert.equal(pr.status, 200, pr.txt);
+    assert.equal(pr.cab['access-control-allow-origin'], EXT, 'pulso com CORS');
+    assert.equal(pr.json.automacao.tiktok, false, 'escolha do app (mais nova) vale para a extensão');
+    assert(pr.json.automacao.em > 1);
+    // pessoa liga no quadrinho depois: o pulso mais novo muda a configuração
+    pr = await p.pedir('POST', '/api/pulso', { automacao: true, automacaoEm: Date.now() + 1000 }, { origin: EXT });
+    assert.equal(pr.json.automacao.tiktok, true, 'escolha do quadrinho (mais nova) vale para o app');
+    assert.equal((await p.estado()).config.automacao.lojas.tiktok, true);
+    // "Selecionar todas" e chave geral desligada
+    await p.pedir('POST', '/api/config', { automacao: { lojas: { mercadoLivre: true, tiktok: true } } });
+    let au = (await p.estado()).config.automacao;
+    assert.deepEqual(au.lojas, { mercadoLivre: true, tiktok: true }, 'selecionar todas marca as duas');
+    await p.pedir('POST', '/api/config', { automacao: { ligado: false } });
+    pr = await p.pedir('POST', '/api/pulso', { automacao: true, automacaoEm: 2 }, { origin: EXT });
+    assert.equal(pr.json.automacao.tiktok, false, 'chave geral desligada = TikTok desligado');
+    assert.equal((await p.pedir('GET', '/api/ml-etiquetas')).json.ligado, false, 'chave geral desligada = ML desligado');
+    // pedidos parados por dado fiscal: agrupados por produto, com a página de edição
+    const prod = { id: '1738525246272276213', nome: 'Squishy', variacao: 'Rosa', imagem: 'https://p16.exemplo/a.jpg', url: 'https://seller-br.tiktok.com/product/edit/1738525246272276213?shop_region=BR#etiqueta-fiscal' };
+    await p.pedir('POST', '/api/pulso', { automacao: false, automacaoEm: 3, fiscais: [
+      { pedido: '587528249564496919', motivo: 'faltam dados fiscais (33009007)', quando: 1, produtos: [prod] },
+      { pedido: '587528249564496920', motivo: 'faltam dados fiscais (33009007)', quando: 2, produtos: [prod] },
+      { pedido: '587528249564496921', produtos: [{ ...prod, id: '9', url: 'https://site-ruim.com/x' }] },
+    ] }, { origin: EXT });
+    const fis = (await p.pedir('GET', '/api/pendencias-fiscais')).json;
+    assert.equal(fis.itens.length, 2, 'uma linha por produto');
+    const sq = fis.itens.find((i) => i.produto.id === prod.id);
+    assert.deepEqual(sq.pedidos, ['587528249564496919', '587528249564496920']);
+    assert.equal(sq.produto.url, prod.url, 'Resolver abre a página do produto');
+    assert.equal(fis.itens.find((i) => i.produto.id === '9').produto.url, '', 'URL de outro site é descartada');
+    // produto corrigido: o pulso seguinte vem sem ele e a linha sai
+    await p.pedir('POST', '/api/pulso', { automacao: false, automacaoEm: 3, fiscais: [] }, { origin: EXT });
+    assert.equal((await p.pedir('GET', '/api/pendencias-fiscais')).json.itens.length, 0, 'resolvido sai da lista');
     // endereço: CEP inválido não entra; válido entra
     let r = await p.pedir('POST', '/api/tiktok/enderecos', { lista: [{ rastreio: '3320100000009', rua: 'Rua X', cidade: 'Y', cep: '123' }] }, { origin: EXT });
     assert.equal(r.json.recebidos, 0);

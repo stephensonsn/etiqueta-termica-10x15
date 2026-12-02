@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const net = require('net');
 let siteVisto = 0; // última vez que o site do Mercado Livre procurou a impressora
-const { conferirPapel, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ, DADOS } = require('./impressora');
+const { automacao, lojaAtiva, bleSaude, conferirPapel, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ, DADOS } = require('./impressora');
 const loja = require('./loja');
 loja.iniciar({ cfg, log, RAIZ: DADOS });
 const ml = require('./ml');
@@ -20,6 +20,32 @@ const folha = require('./folha');
 separacao.iniciar({ log, RAIZ });
 const mlEtiquetas = require('./mlEtiquetas');
 mlEtiquetas.iniciar({ cfg, log, RAIZ: DADOS, receberZpl, salvarConfig: () => salvarConfig({}) });
+// o Mercado Livre segue a chave geral + a caixa da loja (Configurações > Impressão automática)
+function aplicarAutomacao() { const lig = lojaAtiva('mercadoLivre'); if (!!cfg.mlEtiquetas.ligado !== lig) mlEtiquetas.salvarConfig({ ligado: lig }); }
+aplicarAutomacao();
+
+// ---------- watchdog (doc/WATCHDOG.md) ----------
+const emTeste = !!process.env.ETIQUETA_SAIDA_TESTE;
+const { criarWatchdog, notificadorMac, registradorArquivo } = require('./watchdog');
+const LABEL_CONECTOR = 'br.local.etiqueta-ml.bluetooth';
+let pulsoExt = null; // último pulso da extensão (pendências fiscais do TikTok vêm nele)
+const watchdog = criarWatchdog({
+  notificar: notificadorMac({ ativo: !emTeste }),
+  registrar: registradorArquivo(path.join(DADOS, 'logs'), log),
+  reiniciarConector: () => { if (!emTeste) require('child_process').execFile('/bin/launchctl', ['kickstart', '-k', `gui/${process.getuid()}/${LABEL_CONECTOR}`], () => {}); },
+  ler: () => {
+    const e = estado();
+    const usaBluetooth = e.conector.instalado && (cfg.conexao.tipo === 'ble' || (cfg.conexao.tipo === 'usb' && !require('./impressora').usbEscolhida(e.conexoes.usb)));
+    const tiktok = lojaAtiva('tiktok');
+    return {
+      ble: bleSaude(), usaBluetooth, conectorInstalado: e.conector.instalado, conectorRodando: e.conector.rodando,
+      pedidos: e.pedidos, imprimirDireto: cfg.imprimir === 'direto',
+      temTrabalho: e.pedidos.some((p) => p.estado === 'erro' || p.estado === 'aguardando'),
+      automacaoLigada: tiktok || lojaAtiva('mercadoLivre'), automacaoTikTok: tiktok,
+    };
+  },
+});
+if (!emTeste) { setTimeout(() => watchdog.rodar(), 15000).unref(); setInterval(() => watchdog.rodar(), 30000).unref(); }
 
 // Pendências para o ícone vermelho da extensão: impressora/ponte, etiquetas com erro na fila,
 // pedidos parados (sem NF-e) e automações que pararam (Mercado Livre aqui, TikTok pela extensão).
@@ -30,9 +56,41 @@ function pendencias() {
   if (!e.fila.ok) out.push({ tipo: 'impressora', texto: e.fila.texto });
   for (const p of e.pedidos) if (p.estado === 'erro') out.push({ tipo: 'etiqueta', texto: p.erro || `etiqueta ${p.id} com erro na fila` });
   for (const p of e.pedidos) if (p.estado === 'impresso' && p.suspeita) out.push({ tipo: 'etiqueta', texto: `${p.nome || p.id}: confira o papel, ${p.suspeita}` });
+  out.push(...watchdog.falhas());
   out.push(...mlEtiquetas.pendencias());
   for (const [fonte, v] of pendenciasExtensao) if (Date.now() - v.quando < 6 * 3600 * 1000) out.push({ tipo: 'automacao', texto: `${fonte}: ${v.texto}` });
   return out;
+}
+
+// Pendências de dado fiscal (NF-e não sai porque falta NCM/origem no cadastro): uma linha por
+// produto, com a página de edição dele. TikTok vem da extensão (pulso); Mercado Livre da ponte.
+const URL_SEGURA = /^https:\/\/(seller-br\.tiktok\.com|www\.mercadolivre\.com\.br)\//;
+function limparFiscal(f) {
+  if (!f || typeof f !== 'object' || !/^\d{6,25}$/.test(String(f.pedido || ''))) return null;
+  const produtos = (Array.isArray(f.produtos) ? f.produtos : []).slice(0, 10).map((p) => ({
+    id: String(p.id || '').slice(0, 30), nome: String(p.nome || '').slice(0, 200), variacao: String(p.variacao || '').slice(0, 80),
+    imagem: /^https:\/\//.test(p.imagem || '') ? String(p.imagem).slice(0, 500) : '', url: URL_SEGURA.test(p.url || '') ? String(p.url).slice(0, 300) : '',
+  })).filter((p) => p.id);
+  return { pedido: String(f.pedido), motivo: String(f.motivo || '').slice(0, 300), quando: Number(f.quando) || 0, produtos };
+}
+function pendenciasFiscais() {
+  const tiktok = pulsoExt && Date.now() - pulsoExt.quando < 15 * 60000 ? pulsoExt.fiscais : [];
+  const lista = [
+    ...tiktok.map((f) => ({ loja: 'TikTok', ...f })),
+    ...mlEtiquetas.fiscais().map((f) => ({ loja: 'Mercado Livre', ...f })),
+  ];
+  // agrupa por produto: o mesmo produto travando vários pedidos vira uma linha só
+  const porProduto = new Map();
+  for (const f of lista) {
+    const produtos = f.produtos.length ? f.produtos : [{ id: 'pedido-' + f.pedido, nome: `Pedido ${f.pedido}`, url: '' }];
+    for (const p of produtos) {
+      const k = f.loja + ':' + p.id;
+      const g = porProduto.get(k) || { loja: f.loja, produto: p, pedidos: [], motivo: f.motivo, desde: f.quando };
+      g.pedidos.push(f.pedido); g.desde = Math.min(g.desde || f.quando, f.quando || g.desde);
+      porProduto.set(k, g);
+    }
+  }
+  return { itens: [...porProduto.values()], tiktokConectado: !!pulsoExt && Date.now() - pulsoExt.quando < 5 * 60000 };
 }
 
 const DISPOSITIVO = {
@@ -112,7 +170,7 @@ const servidor = http.createServer(async (req, res) => {
       const host = (req.headers.host || '').toLowerCase();
       const proprio = [`127.0.0.1:${cfg.porta}`, `localhost:${cfg.porta}`];
       // a extensão do Chrome (ícone de pendências) só pode ler e avisar pendências; o resto é só do painel
-      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos');
+      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso');
       if (!proprio.includes(host) || (origem && !daExtensao && !proprio.map((x) => `http://${x}`).includes(origem))) {
         res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('acesso negado');
       }
@@ -187,6 +245,8 @@ const servidor = http.createServer(async (req, res) => {
       }
       if (req.method === 'GET' && rota === '/api/ml') return json(ml.estadoMl());
       if (req.method === 'GET' && rota === '/api/pendencias') return json({ pendencias: pendencias() });
+      if (req.method === 'GET' && rota === '/api/saude/detalhe') return json(watchdog.detalhe());
+      if (req.method === 'GET' && rota === '/api/pendencias-fiscais') return json(pendenciasFiscais());
       if (req.method === 'GET' && rota === '/api/tiktok/impressos') return json({ rastreios: require('./impressora').rastreiosImpressosTikTok() });
       if (req.method === 'GET' && rota === '/api/ml-etiquetas') return json(mlEtiquetas.estado());
       if (req.method === 'GET' && rota === '/api/ml-etiquetas/autorizar') { try { return json({ url: mlEtiquetas.urlAutorizacao() }); } catch (e) { return json({ erro: e.message }, 400); } }
@@ -222,14 +282,38 @@ const servidor = http.createServer(async (req, res) => {
       if (req.method === 'POST') {
         const txt = await corpo(req);
         try {
-          if (rota === '/api/config') return json(salvarConfig(JSON.parse(txt || '{}')));
+          if (rota === '/api/config') { const r = salvarConfig(JSON.parse(txt || '{}')); aplicarAutomacao(); return json(r); }
+          // pulso da extensão a cada minuto: prova que o caminho Chrome -> ponte funciona; leva o estado
+          // da automação do TikTok e os pedidos travados por dado fiscal. A resposta devolve o que a
+          // pessoa escolheu nas Configurações (o mais recente vence: app ou quadrinho).
+          if (rota === '/api/pulso') {
+            const b = JSON.parse(txt || '{}');
+            const a = automacao();
+            const tiktokEm = Number(b.automacaoEm) || 0;
+            if (typeof b.automacao === 'boolean' && tiktokEm > (a.alteradoEm || 0)) {
+              if (b.automacao && !a.ligado) { a.ligado = true; a.lojas = { mercadoLivre: false, tiktok: true }; } else a.lojas.tiktok = b.automacao;
+              a.alteradoEm = tiktokEm; salvarConfig({}); aplicarAutomacao();
+            }
+            pulsoExt = {
+              quando: Date.now(), versao: String(b.versao || '').slice(0, 20),
+              fiscais: (Array.isArray(b.fiscais) ? b.fiscais : []).slice(0, 50).map(limparFiscal).filter(Boolean),
+            };
+            watchdog.receberPulso({ automacao: b.automacao === true, sinalAba: Number(b.sinalAba) || 0, conferencia: String(b.conferencia || '').slice(0, 20), versao: pulsoExt.versao });
+            return json({ automacao: { tiktok: lojaAtiva('tiktok'), em: a.alteradoEm || 0 } });
+          }
           // ---------- loja virtual (WooCommerce) ----------
           if (rota === '/api/loja/config') { loja.salvarConfig(JSON.parse(txt || '{}')); salvarConfig({}); return json(loja.estadoLoja()); }
           if (rota === '/api/loja/sincronizar') { const n = await loja.sincronizar(); return json({ ...loja.estadoLoja(), importados: n }); }
           if (rota === '/api/loja/bipe') return json(await loja.bipar(JSON.parse(txt || '{}')));
           // ---------- Mercado Livre ----------
           if (rota === '/api/ml-etiquetas/autorizar') { await mlEtiquetas.adicionarConta(JSON.parse(txt || '{}').colado); return json(mlEtiquetas.estado()); }
-          if (rota === '/api/ml-etiquetas/config') { mlEtiquetas.salvarConfig(JSON.parse(txt || '{}')); return json(mlEtiquetas.estado()); }
+          if (rota === '/api/ml-etiquetas/config') {
+            const b = JSON.parse(txt || '{}');
+            // liga/desliga do ML passa pela impressão automática por loja (uma fonte só da verdade)
+            if (typeof b.ligado === 'boolean') { salvarConfig({ automacao: { ...(b.ligado ? { ligado: true } : {}), lojas: { mercadoLivre: b.ligado } } }); delete b.ligado; }
+            mlEtiquetas.salvarConfig(b); aplicarAutomacao();
+            return json(mlEtiquetas.estado());
+          }
           if (rota === '/api/ml-etiquetas/rodada') { await mlEtiquetas.rodada(); return json(mlEtiquetas.estado()); }
           // endereços dos pedidos do TikTok (só na memória, 1 h), para escrever rua e número antes do complemento
           if (rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos') {
@@ -249,7 +333,7 @@ const servidor = http.createServer(async (req, res) => {
           if (rota === '/api/ml/enviar-estoque') { const n = await ml.enviarTodos(); return json({ ...ml.estadoMl(), produtos: n }); }
           if (rota === '/api/loja/codigo') return json(await loja.definirCodigo(JSON.parse(txt || '{}')));
           if (rota === '/api/loja/gerar-ean') return json(await loja.gerarEan13(JSON.parse(txt || '{}')));
-          if (rota === '/api/ble/estado') { const b = JSON.parse(txt || '{}'); bleInformar({ bt: Number.isInteger(b.bt) ? b.bt : undefined, conectada: b.conectada === true, nome: String(b.nome || '').slice(0, 60), jaRespondeu: b.jaRespondeu === true, respondeAgora: b.respondeAgora === true, estado: Number.isInteger(b.estado) ? b.estado : undefined }); return json({}); }
+          if (rota === '/api/ble/estado') { const b = JSON.parse(txt || '{}'); bleInformar({ achadosSemConexao: Number.isInteger(b.achadosSemConexao) ? b.achadosSemConexao : 0, bt: Number.isInteger(b.bt) ? b.bt : undefined, conectada: b.conectada === true, nome: String(b.nome || '').slice(0, 60), jaRespondeu: b.jaRespondeu === true, respondeAgora: b.respondeAgora === true, estado: Number.isInteger(b.estado) ? b.estado : undefined }); return json({}); }
           if (rota === '/api/ble/feito') { const b = JSON.parse(txt || '{}'); bleFeito(Number(b.id), b.ok === true, String(b.erro || '').slice(0, 200)); return json({}); }
           if (rota === '/api/conferir-papel') {
             const b = JSON.parse(txt || '{}');

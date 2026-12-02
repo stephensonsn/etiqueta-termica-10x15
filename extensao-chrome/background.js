@@ -99,8 +99,38 @@ chrome.runtime.onMessage.addListener((msg, _de, responder) => {
 });
 chrome.storage.onChanged.addListener((m, area) => { if (area === 'local' && m.ttAuto && m.ttAuto.newValue && m.ttAuto.newValue.dono) garantirAbaAuto(); });
 
+// ---------- pulso para a ponte (watchdog, doc/WATCHDOG.md) ----------
+// A cada minuto prova que o caminho Chrome -> ponte funciona (com preflight, como os envios de verdade)
+// e leva o estado da automação do TikTok, a última conferência e os pedidos parados por dado fiscal.
+// A resposta traz o que a pessoa escolheu em Configurações > Impressão automática: o mais recente vence.
+// a sincronização grava ttAuto e ttAutoEm juntos; mudança sem ttAutoEm é escolha da pessoa
+chrome.storage.onChanged.addListener((m, area) => {
+  if (area !== 'local' || !m.ttAuto || m.ttAutoEm) return;
+  const antes = !!(m.ttAuto.oldValue && m.ttAuto.oldValue.dono);
+  const depois = !!(m.ttAuto.newValue && m.ttAuto.newValue.dono);
+  if (antes !== depois) chrome.storage.local.set({ ttAutoEm: Date.now() });
+});
+async function pulso() {
+  const { ttAuto, ttAutoEm, ttConferencia, ttFiscais } = await chrome.storage.local.get(['ttAuto', 'ttAutoEm', 'ttConferencia', 'ttFiscais']);
+  const corpo = {
+    automacao: !!(ttAuto && ttAuto.dono), automacaoEm: Number(ttAutoEm) || 0, sinalAba: (ttAuto && Number(ttAuto.quando)) || 0,
+    conferencia: (ttConferencia && ttConferencia.res) || '', fiscais: Array.isArray(ttFiscais) ? ttFiscais.slice(0, 50) : [],
+    versao: chrome.runtime.getManifest().version,
+  };
+  const r = await fetch(`${PONTE}/api/pulso`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+  const j = await r.json();
+  const quer = j && j.automacao;
+  if (!quer || typeof quer.tiktok !== 'boolean' || !(Number(quer.em) > corpo.automacaoEm) || quer.tiktok === corpo.automacao) return;
+  await chrome.storage.local.set({ ttAuto: { dono: quer.tiktok ? 'icone' : null, quando: Date.now() }, ttAutoEm: Number(quer.em) });
+}
+// produto corrigido na aba de edição (produto.js): a automação tenta a NF-e de novo na hora
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg || msg.tipo !== 'fiscalAjustado') return;
+  chrome.storage.local.set({ ttTentarJa: Date.now() });
+});
+
 chrome.alarms.create('pendencias', { periodInMinutes: 1 });
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pendencias') { atualizar(); garantirAbaAuto(); } });
-chrome.runtime.onStartup.addListener(() => { atualizar(); garantirAbaAuto(); });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pendencias') { atualizar(); garantirAbaAuto(); pulso().catch(() => {}); } });
+chrome.runtime.onStartup.addListener(() => { atualizar(); garantirAbaAuto(); pulso().catch(() => {}); });
 chrome.runtime.onInstalled.addListener(atualizar);
 atualizar();

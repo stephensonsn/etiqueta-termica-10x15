@@ -48,7 +48,12 @@ export type Config = {
   conexao: Conexao
   ml?: { appId?: string; conectado?: boolean }
   mlEtiquetas?: { ligado: boolean; contas: string[] }
+  automacao?: Automacao
 }
+
+// Impressão automática por loja (Configurações): chave geral + uma caixa por loja
+export type Loja = 'mercadoLivre' | 'tiktok'
+export type Automacao = { ligado: boolean; lojas: Record<Loja, boolean>; alteradoEm?: number }
 
 export type UsbPorta = { fila: string; nome: string; ligada: boolean; semFila?: boolean; uri?: string }
 
@@ -151,3 +156,14 @@ export const useMlEtiquetas = () =>
   useQuery({ queryKey: ['ml-etiquetas'], queryFn: () => api<MlEtiquetas>('/api/ml-etiquetas'), refetchInterval: 30000 })
 export const useMlApp = () =>
   useQuery({ queryKey: ['ml-app'], queryFn: () => api<MlApp>('/api/ml'), refetchInterval: 30000 })
+
+// ---------- saúde (watchdog) e pendências de dado fiscal ----------
+export type CheckSaude = { nome: string; ok: boolean; desde?: number; texto?: string; instrucao?: string }
+export type Saude = { ok: boolean; checks: CheckSaude[]; pulso?: { quando: number; versao?: string } | null }
+export const useSaude = () =>
+  useQuery({ queryKey: ['saude'], queryFn: () => api<Saude>('/api/saude/detalhe'), refetchInterval: 30000 })
+
+export type ProdutoFiscal = { id: string; nome: string; variacao?: string; imagem?: string; url: string }
+export type PendenciaFiscal = { loja: 'TikTok' | 'Mercado Livre'; produto: ProdutoFiscal; pedidos: string[]; motivo: string; desde?: number }
+export const usePendenciasFiscais = () =>
+  useQuery({ queryKey: ['pendencias-fiscais'], queryFn: () => api<{ itens: PendenciaFiscal[]; tiktokConectado: boolean }>('/api/pendencias-fiscais'), refetchInterval: 30000 })

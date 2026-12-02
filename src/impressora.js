@@ -35,6 +35,17 @@ function log(msg) {
   if (ultimasLinhas.length > 60) ultimasLinhas.shift();
 }
 
+// Impressão automática por loja. Sem o bloco ainda (instalação antiga): parte do que o ML já usava.
+function automacao() {
+  if (!cfg.automacao || typeof cfg.automacao !== 'object') {
+    const ml = !!(cfg.mlEtiquetas && cfg.mlEtiquetas.ligado);
+    cfg.automacao = { ligado: true, lojas: { mercadoLivre: ml, tiktok: true }, alteradoEm: 0 };
+  }
+  cfg.automacao.lojas = { mercadoLivre: false, tiktok: false, ...(cfg.automacao.lojas || {}) };
+  return cfg.automacao;
+}
+const lojaAtiva = (loja) => { const a = automacao(); return !!(a.ligado && a.lojas[loja]); };
+
 const LIMITES = {
   deslocXmm: [-20, 20], deslocYmm: [-30, 30], densidade: [0, 15], velocidade: [2, 8],
   gapMm: [0, 10], offsetMm: [0, 10], faixaLinhas: [0, 1198],
@@ -54,6 +65,15 @@ function salvarConfig(novo) {
   if (typeof novo.impressoraFolha === 'string') cfg.impressoraFolha = novo.impressoraFolha.slice(0, 120);
   if (typeof novo.configurado === 'boolean') cfg.configurado = novo.configurado;
   if (typeof novo.limparDownloads === 'boolean') cfg.limparDownloads = novo.limparDownloads;
+  // impressão automática por loja (Configurações): chave geral + Mercado Livre e TikTok
+  if (novo.automacao && typeof novo.automacao === 'object') {
+    const a = novo.automacao;
+    const atual = automacao();
+    if (typeof a.ligado === 'boolean') atual.ligado = a.ligado;
+    for (const loja of ['mercadoLivre', 'tiktok']) if (a.lojas && typeof a.lojas[loja] === 'boolean') atual.lojas[loja] = a.lojas[loja];
+    atual.alteradoEm = Date.now();
+    cfg.automacao = atual;
+  }
   if (novo.calib && typeof novo.calib === 'object') {
     for (const [k, [min, max]] of Object.entries(LIMITES)) {
       const v = Number(novo.calib[k]);
@@ -243,6 +263,7 @@ function escreverRede(host, porta, bytes, tempoMs) {
 const filaBle = [];
 // O que o conector Bluetooth informou sobre a impressora (resposta dela ao comando de estado).
 let bleInfo = { quando: 0 };
+const bleSaude = () => ({ ...bleInfo });
 function bleInformar(info) {
   const antes = bleInfo;
   bleInfo = { ...info, quando: Date.now() };
@@ -1050,4 +1071,4 @@ async function receberArquivosTikTok(arquivos) {
   return { arquivos: lista.length, etiquetas: n };
 }
 
-module.exports = { conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };
+module.exports = { automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };

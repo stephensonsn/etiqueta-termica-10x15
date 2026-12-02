@@ -20,6 +20,7 @@ import { aConferir, type Aba, agruparPorDia, combina, FILTRO, finalUnico, ordemD
 import { ConferenciaPapel } from './conferencia'
 import { DetalheEtiqueta, numeroDoEnvio, PreviaEtiqueta, tituloDoEnvio } from './detalhe'
 import { origemLegivel, SeloEstado } from './estado'
+import { FaixaSaude } from '@/features/saude'
 
 const rota = getRouteApi('/_authenticated/fila')
 const ABAS: { valor: Aba; rotulo: string }[] = [
@@ -162,6 +163,7 @@ export function Fila() {
         </>
       }
     >
+      <FaixaSaude />
       {/* situação: impressora e entrada automática, lado a lado e com a mesma altura */}
       <section className='grid grid-cols-1 gap-3 md:grid-cols-2' aria-label='Situação'>
         <Situacao ok={!!data?.fila.ok} titulo={data ? (data.fila.ok ? 'Impressora pronta' : 'Impressora com problema') : 'Consultando a impressora…'} texto={data?.fila.texto} icone={Printer} />
