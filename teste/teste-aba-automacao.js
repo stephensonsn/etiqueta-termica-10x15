@@ -9,10 +9,13 @@ const vm = require('vm');
 
 const codigo = fs.readFileSync(path.join(__dirname, '..', 'extensao-chrome', 'background.js'), 'utf8');
 
-function montar({ agora, ttAuto, abaExiste = true }) {
+function montar({ agora, ttAuto, abaExiste = true, sessao: sess = { ttAba: 7 }, abas: abasIni }) {
   const local = { ttAuto };
-  const sessao = { ttAba: 7 };
-  const chamadas = { update: [], create: [] };
+  const sessao = { ...sess };
+  const chamadas = { update: [], create: [], remove: [], group: [] };
+  // abas abertas: por padrão a 7 (dona) já no grupo
+  const abas = new Map((abasIni || (abaExiste ? [{ id: 7, groupId: 1 }] : [])).map((a) => [a.id, { url: 'https://seller-br.tiktok.com/order', pinned: false, groupId: -1, windowId: 1, ...a }]));
+  const grupos = new Map([[1, { id: 1, title: 'Automação TikTok', windowId: 1 }]]);
   const ouvintes = { alarme: [] };
   const evento = (lista) => ({ addListener: (f) => lista && lista.push(f) });
   const area = (m) => ({
@@ -23,9 +26,16 @@ function montar({ agora, ttAuto, abaExiste = true }) {
   const chrome = {
     storage: { local: area(local), session: area(sessao), onChanged: evento() },
     tabs: {
-      get: async (id) => { if (!abaExiste) throw new Error('sem aba'); return { id }; },
-      update: async (id, o) => { chamadas.update.push([id, o.url]); },
-      create: async (o) => { chamadas.create.push(o.url); return { id: 99 }; },
+      get: async (id) => { const t = abas.get(id); if (!t) throw new Error('sem aba'); return { ...t }; },
+      update: async (id, o) => { if (o.url) chamadas.update.push([id, o.url]); Object.assign(abas.get(id), o); },
+      create: async (o) => { chamadas.create.push(o.url); const t = { id: 99, url: o.url, pinned: !!o.pinned, groupId: -1, windowId: 1 }; abas.set(99, t); return { ...t }; },
+      query: async (q) => [...abas.values()].filter((t) => (q.groupId === undefined || t.groupId === q.groupId) && (q.pinned === undefined || t.pinned === q.pinned) && (!q.url || t.url.startsWith(q.url.replace('*', '')))).map((t) => ({ ...t })),
+      remove: async (ids) => { for (const i of [].concat(ids)) { chamadas.remove.push(i); abas.delete(i); } },
+      group: async (o) => { const gid = o.groupId || 2; if (!grupos.has(gid)) grupos.set(gid, { id: gid, title: '', windowId: 1 }); for (const i of o.tabIds) abas.get(i).groupId = gid; chamadas.group.push([gid, o.tabIds]); return gid; },
+    },
+    tabGroups: {
+      query: async (q) => [...grupos.values()].filter((g) => (!q.title || g.title === q.title) && (q.windowId === undefined || g.windowId === q.windowId)),
+      update: async (id, o) => Object.assign(grupos.get(id), o),
     },
     alarms: { create() {}, onAlarm: evento(ouvintes.alarme) },
     runtime: { onMessage: evento(), onStartup: evento(), onInstalled: evento() },
@@ -35,7 +45,7 @@ function montar({ agora, ttAuto, abaExiste = true }) {
   const ctx = { chrome, fetch: async () => ({ ok: true, json: async () => ({}) }), Date: DataFalsa, console, setTimeout, Promise };
   vm.runInNewContext(codigo, ctx);
   const tique = async () => { for (const f of ouvintes.alarme) f({ name: 'pendencias' }); await new Promise((r) => setTimeout(r, 20)); };
-  return { chamadas, tique, sessao };
+  return { chamadas, tique, sessao, abas, grupos };
 }
 
 (async () => {
@@ -73,5 +83,28 @@ function montar({ agora, ttAuto, abaExiste = true }) {
   await m.tique();
   assert.deepStrictEqual([m.chamadas.update.length, m.chamadas.create.length], [0, 0], 'desligada não mexe');
 
-  console.log('ok aba da automação: recarrega quando trava, sem loop');
+  // 02/12: extensão recarregada (sessão zerada) com 4 abas fixadas do TikTok abertas: adota uma,
+  // fecha as outras 3, põe no grupo e NÃO abre outra
+  m = montar({ agora, ttAuto: { dono: 'aba-1', quando: agora.t - 30_000 }, sessao: {}, abas: [1, 2, 3, 4].map((id) => ({ id, pinned: true })) });
+  await m.tique();
+  assert.strictEqual(m.chamadas.create.length, 0, 'não abre aba nova quando já existe uma');
+  assert.deepStrictEqual(m.chamadas.remove.sort(), [2, 3, 4], 'fecha as fixadas sobrando');
+  assert.strictEqual(m.sessao.ttAba, 1, 'adota a que já existe');
+  assert.ok(!m.abas.get(1).pinned && m.abas.get(1).groupId === 1, 'aba vai para o grupo Automação TikTok');
+  // de novo, várias rodadas: continua uma só
+  for (let i = 0; i < 5; i++) { agora.t += 60_000; await m.tique(); }
+  assert.deepStrictEqual([m.abas.size, m.chamadas.create.length], [1, 0], 'continua uma aba só');
+
+  // nenhuma aba: abre uma e cria o grupo
+  m = montar({ agora, ttAuto: { dono: 'icone', quando: agora.t }, sessao: {}, abas: [] });
+  await m.tique();
+  assert.strictEqual(m.chamadas.create.length, 1, 'sem aba nenhuma abre uma');
+  assert.ok(m.abas.get(99).groupId !== -1 && !m.abas.get(99).pinned, 'aba nova nasce no grupo, sem fixar');
+
+  // aba do TikTok da pessoa (sem fixar, fora do grupo) nunca é fechada nem adotada
+  m = montar({ agora, ttAuto: { dono: 'aba-1', quando: agora.t }, abas: [{ id: 7, groupId: 1 }, { id: 50 }] });
+  await m.tique();
+  assert.deepStrictEqual([m.chamadas.remove, m.abas.has(50)], [[], true], 'aba de trabalho intacta');
+
+  console.log('ok aba da automação: recarrega quando trava, sem loop, uma aba só no grupo');
 })().catch((e) => { console.error(e); process.exit(1); });

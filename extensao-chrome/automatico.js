@@ -1,5 +1,5 @@
 // TikTok Shop: impressão automática dos pedidos novos.
-// Roda SÓ na aba própria da automação: a extensão abre Pedidos numa aba fixada, em segundo plano, e
+// Roda SÓ na aba própria da automação: a extensão abre Pedidos numa aba do grupo "Automação TikTok", em segundo plano, e
 // só ela troca de página. A aba onde a pessoa trabalha (produtos, pedidos à mão) nunca é levada para
 // Pedidos (26/11/2026: a aba de gerenciar produtos ia para Pedidos a cada minuto). A cada 1 minuto
 // (15 s enquanto a NF-e está saindo, para imprimir assim que ela fica pronta):
@@ -287,15 +287,15 @@
     botao.textContent = lig ? 'Desligar' : 'Ligar';
     botao.style.background = lig ? '#FEE2E2' : '#2563EB';
     botao.style.color = lig ? '#B91C1C' : '#fff';
-    estado.textContent = msg || (ligado() ? 'Esta é a aba da automação. Pode deixá-la fixada; use outras abas para trabalhar.'
-      : ligadoOutra() ? 'Ligada. Roda na aba fixada da automação; esta aba fica livre para você.'
+    estado.textContent = msg || (ligado() ? 'Esta é a aba da automação. Fica no grupo Automação TikTok; use outras abas para trabalhar.'
+      : ligadoOutra() ? 'Ligada. Roda na aba do grupo Automação TikTok; esta aba fica livre para você.'
         : 'Desligada: não emite nota nem imprime.');
     mostrar();
   }
   botao.onclick = async () => {
     if (dono !== null) { dono = null; await gravarDono(null); desenhar(); log('Desligada'); return; }
     // fora da aba da automação: só marca ligada; o background abre a aba própria e ela assume
-    if (!souAuto) { dono = PELO_ICONE; await gravarDono(PELO_ICONE); desenhar(); log('Ligada (roda na aba fixada da automação)'); return; }
+    if (!souAuto) { dono = PELO_ICONE; await gravarDono(PELO_ICONE); desenhar(); log('Ligada (roda na aba do grupo Automação TikTok)'); return; }
     dono = meuId; await gravarDono(meuId); desenhar(); log('Ligada'); rodada();
   };
   try { const h = JSON.parse(sessionStorage.getItem(CHAVE + '-log') || '[]').filter((l) => !/nenhum pedido novo/.test(l)); sessionStorage.setItem(CHAVE + '-log', JSON.stringify(h)); } catch (_) { /* nada */ }

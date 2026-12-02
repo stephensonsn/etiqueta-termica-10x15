@@ -50,13 +50,44 @@ chrome.runtime.onMessage.addListener((msg) => {
 
 // ---------- aba própria da automação do TikTok ----------
 // A automação troca de página (Pedidos, Aguardando coleta) a cada minuto. Para nunca levar a aba
-// onde a pessoa trabalha (produtos, pedidos à mão), ela roda só numa aba aberta aqui: fixada e em
-// segundo plano. O id fica no storage.session (some quando o Chrome fecha; id velho não vale).
+// onde a pessoa trabalha (produtos, pedidos à mão), ela roda só numa aba aberta aqui: no grupo
+// "Automação TikTok", recolhido, em segundo plano. O id fica no storage.session (some quando o Chrome fecha; id velho não vale).
 const URL_PEDIDOS = 'https://seller-br.tiktok.com/order?order_status[]=1&selected_sort=1&tab=to_ship';
+// Uma aba só, dentro do grupo "Automação TikTok" (02/12/2026: abriram 4 fixadas). O id em
+// storage.session some quando a extensão é recarregada ou o Chrome reinicia, mas a aba continua lá:
+// sem id, adota a aba que já está no grupo (ou a fixada antiga) em vez de abrir outra, e fecha as
+// sobrando. Só abre uma nova quando não existe nenhuma.
+const GRUPO = 'Automação TikTok';
+async function abasCandidatas() {
+  const lista = [];
+  try {
+    for (const g of await chrome.tabGroups.query({ title: GRUPO })) lista.push(...(await chrome.tabs.query({ groupId: g.id })));
+  } catch (_) { /* sem tabGroups */ }
+  try { lista.push(...(await chrome.tabs.query({ url: 'https://seller-br.tiktok.com/*', pinned: true }))); } catch (_) { /* nada */ }
+  const vistos = new Set();
+  return lista.filter((t) => !vistos.has(t.id) && vistos.add(t.id));
+}
+async function agrupar(id) {
+  try {
+    const t = await chrome.tabs.get(id);
+    if (t.pinned) await chrome.tabs.update(id, { pinned: false }); // aba fixada não entra em grupo
+    const [g] = await chrome.tabGroups.query({ title: GRUPO, windowId: t.windowId });
+    const gid = await chrome.tabs.group(g ? { groupId: g.id, tabIds: [id] } : { tabIds: [id] });
+    if (!g) await chrome.tabGroups.update(gid, { title: GRUPO, color: 'red', collapsed: true });
+  } catch (_) { /* sem tabGroups: segue sem grupo */ }
+}
 async function abaAuto() {
   const { ttAba } = await chrome.storage.session.get('ttAba');
-  if (!ttAba) return null;
-  try { const t = await chrome.tabs.get(ttAba); return t && t.id; } catch (_) { return null; }
+  const candidatas = await abasCandidatas();
+  let id = null;
+  if (ttAba) { try { const t = await chrome.tabs.get(ttAba); id = t && t.id; } catch (_) { id = null; } }
+  if (!id && candidatas.length) { id = candidatas[0].id; await chrome.storage.session.set({ ttAba: id }); }
+  const sobrando = candidatas.filter((t) => t.id !== id).map((t) => t.id);
+  if (sobrando.length) { try { await chrome.tabs.remove(sobrando); } catch (_) { /* já fechadas */ } }
+  if (id) {
+    try { const t = await chrome.tabs.get(id); if (t.pinned || t.groupId === -1 || t.groupId === undefined) await agrupar(id); } catch (_) { /* nada */ }
+  }
+  return id;
 }
 // sinal da dona velho há mais de 3 min (a página grava a cada 30 s); recarrega no máximo a cada 3 min
 const SEM_SINAL = 3 * 60 * 1000;
@@ -80,8 +111,9 @@ function garantirAbaAuto() {
       if (await abaTravada(ttAuto)) await chrome.tabs.update(id, { url: URL_PEDIDOS });
       return;
     }
-    const t = await chrome.tabs.create({ url: URL_PEDIDOS, active: false, pinned: true });
+    const t = await chrome.tabs.create({ url: URL_PEDIDOS, active: false });
     await chrome.storage.session.set({ ttAba: t.id });
+    await agrupar(t.id);
     await chrome.storage.local.set({ ttAuto: { dono: 'icone', quando: Date.now() } }); // a aba nova assume já
   })().catch(() => {}).finally(() => { abrindo = null; });
   return abrindo;

@@ -65,12 +65,12 @@ async function desenharTikTok() {
   }
   const { ttAuto } = await chrome.storage.local.get('ttAuto');
   const lig = !!(ttAuto && ttAuto.dono);
-  est.textContent = lig ? 'Ligada: emite a nota e imprime os pedidos novos, na aba fixada da automação.' : 'Desligada: não emite nota nem imprime.';
+  est.textContent = lig ? 'Ligada: emite a nota e imprime os pedidos novos, na aba do grupo Automação TikTok.' : 'Desligada: não emite nota nem imprime.';
   bt.textContent = lig ? 'Desligar' : 'Ligar';
   bt.classList.add(lig ? 'desl' : 'prim');
   bt.onclick = async () => {
     if (lig) { await chrome.storage.local.remove('ttAuto'); return desenharTikTok(); }
-    // o background abre a aba própria da automação (fixada, em segundo plano); nenhuma outra aba muda
+    // o background abre a aba própria da automação (no grupo Automação TikTok, em segundo plano); nenhuma outra aba muda
     await chrome.storage.local.set({ ttAuto: { dono: 'icone', quando: Date.now() } });
     desenharTikTok();
   };
@@ -85,7 +85,7 @@ document.getElementById('ttMonitor').onclick = async () => {
   await chrome.storage.local.set({ ttQuadro: { ...(ttQuadro || {}), modo: 'aberto' } });
   try {
     const [aba] = await chrome.tabs.query({ url: TIKTOK, active: true, currentWindow: true });
-    if (!aba) { const [outra] = await chrome.tabs.query({ url: TIKTOK, pinned: false }); if (outra) { await chrome.tabs.update(outra.id, { active: true }); await chrome.windows.update(outra.windowId, { focused: true }); } }
+    if (!aba) { const { ttAba } = await chrome.storage.session.get('ttAba').catch(() => ({})); const [outra] = (await chrome.tabs.query({ url: TIKTOK, pinned: false })).filter((t) => t.id !== ttAba); if (outra) { await chrome.tabs.update(outra.id, { active: true }); await chrome.windows.update(outra.windowId, { focused: true }); } }
   } catch (_) { /* sem permissão de abas: o quadrinho já volta nas abas abertas */ }
   window.close();
 };
