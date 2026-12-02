@@ -68,6 +68,7 @@ function criar(opcoes = {}) {
     document: documento,
     location: { href: 'https://seller-br.tiktok.com/order?order_status[]=1&selected_sort=1&tab=to_ship' },
     sessionStorage: armazenamento(), localStorage: armazenamento(),
+    addEventListener() {}, removeEventListener() {}, innerWidth: 1280, innerHeight: 800,
     chrome: {
       // chrome.storage.local em memória (o teste pode começar com algo gravado: opcoes.armazem)
       storage: { local: {

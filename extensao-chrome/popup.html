@@ -23,6 +23,7 @@
   .tt button { flex: 0 0 auto; min-width: 96px; }
   .tt button.desl { background: #FEE2E2; border-color: #FECACA; color: #B91C1C; }
   .tt.sem-acesso { background: #FFFBEB; }
+  .tt button.monitor { display: block; width: 100%; margin-top: 10px; }
   nav { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px 14px; border-bottom: 1px solid #E2E8F0; }
   nav a { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #E2E8F0; border-radius: 8px; color: #0F172A; text-decoration: none; font-weight: 600; cursor: pointer; }
   nav a:hover { background: #F8FAFC; border-color: #CBD5E1; }
@@ -42,6 +43,7 @@
 </nav>
 <section id="tiktok" class="tt">
   <div class="tt-linha"><div><strong>Impressão automática do TikTok</strong><div id="ttEstado" class="tt-estado"></div></div><button id="ttBotao" type="button"></button></div>
+  <button id="ttMonitor" type="button" class="monitor">Abrir monitor de status</button>
 </section>
 <ul id="lista"></ul>
 <div id="vazio" class="vazio" hidden>Nenhuma pendência. As etiquetas estão saindo normalmente.</div>

@@ -37,6 +37,7 @@ for (const nome of citados) {
   const ctx = {
     document: falso(), location: { href: 'https://seller-br.tiktok.com/order?tab=to_ship' },
     sessionStorage: armazenamento(), localStorage: armazenamento(),
+    addEventListener() {}, removeEventListener() {}, innerWidth: 1280, innerHeight: 800,
     chrome: falso(),
     MutationObserver: function () { return { observe() {}, disconnect() {} }; },
     setTimeout: () => 0, setInterval: () => 0, clearTimeout() {}, clearInterval() {},

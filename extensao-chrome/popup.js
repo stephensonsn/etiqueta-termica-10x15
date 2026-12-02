@@ -77,3 +77,15 @@ async function desenharTikTok() {
 }
 try { chrome.storage.onChanged.addListener((m, a) => { if (a === 'local' && m.ttAuto) desenharTikTok(); }); } catch (_) { /* nada */ }
 desenharTikTok();
+
+// ---------- monitor de status (quadrinho na página do TikTok) ----------
+// Fechado ou minimizado no TikTok: volta aberto, em todas as abas (a posição arrastada é mantida).
+document.getElementById('ttMonitor').onclick = async () => {
+  const { ttQuadro } = await chrome.storage.local.get('ttQuadro');
+  await chrome.storage.local.set({ ttQuadro: { ...(ttQuadro || {}), modo: 'aberto' } });
+  try {
+    const [aba] = await chrome.tabs.query({ url: TIKTOK, active: true, currentWindow: true });
+    if (!aba) { const [outra] = await chrome.tabs.query({ url: TIKTOK, pinned: false }); if (outra) { await chrome.tabs.update(outra.id, { active: true }); await chrome.windows.update(outra.windowId, { focused: true }); } }
+  } catch (_) { /* sem permissão de abas: o quadrinho já volta nas abas abertas */ }
+  window.close();
+};

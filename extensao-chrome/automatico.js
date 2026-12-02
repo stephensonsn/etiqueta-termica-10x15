@@ -91,29 +91,74 @@
   // ---------- quadrinho ----------
   const caixa = document.createElement('div');
   caixa.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147483647;width:300px;background:#fff;border:1px solid #E2E8F0;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.12);font:13px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;color:#0F172A;padding:12px';
-  caixa.innerHTML = '<div style="display:flex;align-items:center;gap:8px;justify-content:space-between"><strong>Impressão automática</strong><span style="display:flex;gap:6px;align-items:center"><button type="button" data-ligar style="border:0;border-radius:8px;padding:6px 12px;font-weight:600;cursor:pointer"></button><button type="button" data-fechar title="Recolher" aria-label="Recolher" style="border:0;background:transparent;color:#64748B;font-size:20px;line-height:1;width:28px;height:28px;border-radius:6px;cursor:pointer">×</button></span></div><div data-estado style="margin-top:6px;color:#64748B"></div><div data-travados style="margin-top:8px"></div><div data-log style="margin-top:6px;max-height:110px;overflow:auto;font-size:12px;color:#334155"></div>';
+  const BT_CAB = 'border:0;background:transparent;color:#64748B;width:28px;height:28px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0';
+  caixa.innerHTML = '<div data-arrastar title="Arraste para mover" style="display:flex;align-items:center;gap:8px;justify-content:space-between;cursor:move;user-select:none"><strong>Impressão automática</strong><span style="display:flex;gap:2px;align-items:center"><button type="button" data-ligar style="border:0;border-radius:8px;padding:6px 12px;font-weight:600;cursor:pointer;margin-right:4px"></button><button type="button" data-minimizar title="Minimizar (vira um ícone)" aria-label="Minimizar" style="' + BT_CAB + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button><button type="button" data-fechar title="Fechar (abre de novo pelo ícone da extensão)" aria-label="Fechar" style="' + BT_CAB + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div><div data-estado style="margin-top:6px;color:#64748B"></div><div data-travados style="margin-top:8px"></div><div data-log style="margin-top:6px;max-height:110px;overflow:auto;font-size:12px;color:#334155"></div>';
   const botao = caixa.querySelector('[data-ligar]');
-  // recolhido: vira uma pílula pequena com a situação e o botão de ligar/desligar (lembrado nesta aba)
-  const MIN = CHAVE + '-recolhido';
+  // Três jeitos de ver, iguais em todas as abas (chrome.storage): aberto, ícone (bolinha de 36 px com
+  // a cor da situação; clique abre, arraste move, X ao passar o mouse fecha) e fechado (some; volta pelo
+  // "Abrir monitor de status" no ícone da extensão). A posição arrastada também vale para todas as abas.
+  const VISTA = 'ttQuadro';
+  let vista = { modo: 'aberto', x: null, y: null };
+  try { if (localStorage.getItem(CHAVE + '-recolhido') === '1') vista.modo = 'icone'; } catch (_) { /* versão antiga: pílula */ }
   const pilula = document.createElement('div');
-  pilula.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147483647;display:none;align-items:center;gap:8px;background:#fff;border:1px solid #E2E8F0;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.12);font:600 12px/1 -apple-system,BlinkMacSystemFont,sans-serif;color:#0F172A;padding:6px 6px 6px 12px';
-  pilula.innerHTML = '<span data-ponto style="width:8px;height:8px;border-radius:50%"></span><button type="button" data-abrir title="Abrir" style="border:0;background:transparent;font:inherit;color:inherit;cursor:pointer;padding:0">Impressão automática</button><button type="button" data-ligar2 style="border:0;border-radius:999px;padding:5px 10px;font:inherit;cursor:pointer"></button>';
-  const recolhido = () => { try { return localStorage.getItem(MIN) === '1'; } catch (_) { return false; } };
+  pilula.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147483647;display:none;width:36px;height:36px;cursor:grab;user-select:none';
+  pilula.innerHTML = '<button type="button" data-abrir aria-label="Abrir impressão automática" style="width:36px;height:36px;border-radius:50%;border:1px solid #E2E8F0;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.16);cursor:inherit;display:flex;align-items:center;justify-content:center;padding:0;color:#0F172A"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg></button><span data-ponto style="position:absolute;right:0;bottom:0;width:11px;height:11px;border-radius:50%;border:2px solid #fff;pointer-events:none"></span><button type="button" data-fechar-icone title="Fechar (abre de novo pelo ícone da extensão)" aria-label="Fechar" style="position:absolute;top:-8px;right:-8px;width:18px;height:18px;border-radius:50%;border:0;background:#334155;color:#fff;cursor:pointer;display:none;align-items:center;justify-content:center;padding:0"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';
+  const xIcone = pilula.querySelector('[data-fechar-icone]');
+  pilula.className = 'etiqueta-termica-icone';
+  xIcone.classList.add('etiqueta-termica-x');
+  const estiloIcone = document.createElement('style');
+  estiloIcone.textContent = '.etiqueta-termica-icone:hover .etiqueta-termica-x,.etiqueta-termica-icone:focus-within .etiqueta-termica-x{display:flex!important}';
+  pilula.appendChild(estiloIcone);
+  // posição: canto inferior esquerdo até a pessoa arrastar; sempre dentro da tela
+  function posicionar(el) {
+    if (vista.x == null || vista.y == null) { el.style.left = '16px'; el.style.bottom = '16px'; el.style.top = 'auto'; return; }
+    const w = el.offsetWidth || 36, h = el.offsetHeight || 36;
+    el.style.left = Math.max(4, Math.min(vista.x, innerWidth - w - 4)) + 'px';
+    el.style.top = Math.max(4, Math.min(vista.y, innerHeight - h - 4)) + 'px';
+    el.style.bottom = 'auto';
+  }
   function mostrar() {
-    caixa.style.display = recolhido() ? 'none' : '';
-    pilula.style.display = recolhido() ? 'flex' : 'none';
+    caixa.style.display = vista.modo === 'aberto' ? '' : 'none';
+    pilula.style.display = vista.modo === 'icone' ? 'block' : 'none';
+    posicionar(vista.modo === 'icone' ? pilula : caixa);
     const lig = dono !== null;
     const temTrava = Object.keys(travados()).length > 0;
     pilula.querySelector('[data-ponto]').style.background = temTrava ? '#DC2626' : lig ? '#16A34A' : '#94A3B8';
-    const b2 = pilula.querySelector('[data-ligar2]');
-    b2.textContent = lig ? 'Desligar' : 'Ligar';
-    b2.style.background = lig ? '#FEE2E2' : '#2563EB';
-    b2.style.color = lig ? '#B91C1C' : '#fff';
+    pilula.querySelector('[data-abrir]').title = `Impressão automática: ${temTrava ? 'pedido travado' : lig ? 'ligada' : 'desligada'}. Clique para abrir; arraste para mover.`;
   }
-  const recolher = (sim) => { try { localStorage.setItem(MIN, sim ? '1' : '0'); } catch (_) { /* nada */ } mostrar(); };
-  caixa.querySelector('[data-fechar]').onclick = () => recolher(true);
-  pilula.querySelector('[data-abrir]').onclick = () => recolher(false);
-  pilula.querySelector('[data-ligar2]').onclick = () => botao.onclick();
+  const gravarVista = (mud) => { vista = { ...vista, ...mud }; mostrar(); try { chrome.storage.local.set({ [VISTA]: vista }); } catch (_) { /* extensão recarregada */ } };
+  try {
+    chrome.storage.local.get(VISTA).then((r) => { if (r[VISTA]) { vista = { ...vista, ...r[VISTA] }; mostrar(); } });
+    chrome.storage.onChanged.addListener((m, area) => { if (area === 'local' && m[VISTA] && m[VISTA].newValue) { vista = { ...vista, ...m[VISTA].newValue }; mostrar(); } });
+  } catch (_) { /* extensão recarregada */ }
+  addEventListener('resize', () => mostrar());
+  // arrastar (cabeçalho da caixa ou o ícone); mexeu menos de 4 px = clique
+  function arrastavel(alca, el, aoClicar) {
+    alca.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || (e.target.closest('button') && e.target.closest('button') !== alca.querySelector('[data-abrir]'))) return;
+      const r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, x0 = e.clientX, y0 = e.clientY;
+      let moveu = false;
+      const mover = (ev) => {
+        if (!moveu && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+        moveu = true; el.style.cursor = 'grabbing';
+        vista.x = ev.clientX - dx; vista.y = ev.clientY - dy; posicionar(el);
+      };
+      const soltar = () => {
+        removeEventListener('pointermove', mover); removeEventListener('pointerup', soltar);
+        el.style.cursor = '';
+        if (moveu) gravarVista({ x: parseInt(el.style.left, 10), y: parseInt(el.style.top, 10) });
+        else if (aoClicar) aoClicar();
+      };
+      addEventListener('pointermove', mover); addEventListener('pointerup', soltar);
+      e.preventDefault();
+    });
+  }
+  arrastavel(caixa.querySelector('[data-arrastar]'), caixa, null);
+  arrastavel(pilula, pilula, () => gravarVista({ modo: 'aberto' }));
+  caixa.querySelector('[data-minimizar]').onclick = () => gravarVista({ modo: 'icone' });
+  caixa.querySelector('[data-fechar]').onclick = () => gravarVista({ modo: 'fechado' });
+  xIcone.onclick = (e) => { e.stopPropagation(); gravarVista({ modo: 'fechado' }); };
+  xIcone.onpointerdown = (e) => e.stopPropagation();
   const estado = caixa.querySelector('[data-estado]');
   const registro = caixa.querySelector('[data-log]');
   const areaTravados = caixa.querySelector('[data-travados]');
