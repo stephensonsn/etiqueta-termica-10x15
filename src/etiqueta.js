@@ -342,10 +342,15 @@ function protegerMargem(img, mm = MARGEM_SEGURA_MM) {
     const w = z.x1 - z.x0 + 1;
     const dx = Math.round(((z.x0 + z.x1) / 2 - cx) * f + ncx - (w - 1) / 2);
     if (dx < 0 || dx + w > L) continue;
-    const ny0 = Math.ceil((z.y0 - cy) * f + cy), ny1 = Math.floor((z.y1 - cy) * f + cy);
+    // mesmas linhas que a redução usou para a faixa (mesma conta): nenhuma lasca de barra reduzida
+    // sobra em cima ou embaixo
+    const ny0 = Math.floor((z.y0 - cy) * f + cy) - 2, ny1 = Math.ceil((z.y1 - cy) * f + cy) + 2;
     const a0 = Math.max(0, dx - 4), a1 = Math.min(L, dx + w + 4);
     for (let ny = Math.max(0, ny0); ny <= Math.min(A - 1, ny1); ny++) {
+      const sy = Math.round((ny - cy) / f + cy);
+      if (sy < z.y0 - 2 || sy > z.y1 + 2) continue;
       out.fill(0, ny * L + a0, ny * L + a1);
+      if (sy < z.y0 || sy > z.y1) continue; // borda de 1-2 linhas da barra original: só apaga (lasca deslocada)
       for (let x = 0; x < w; x++) if (b[z.y0 * L + z.x0 + x]) out[ny * L + dx + x] = 1;
     }
   }

@@ -91,12 +91,18 @@ function doTspl(buf) {
   assert.ok(maior > 18, `caso tem barra/espaço com mais de 18 pontos (${maior})`);
   const gx = 768 - 14 - larga.length; // barras terminam a 14 pontos da moldura, como na iMile
   for (let y = 120; y < 230; y++) larga.forEach((v, i) => { grossa.bits[y * 800 + gx + i] = v; });
+  // borda de 1 linha acima e abaixo das barras (como na iMile real): só parte das barras
+  for (const y of [119, 230]) larga.forEach((v, i) => { if (v && i % 7 === 0) grossa.bits[y * 800 + gx + i] = 1; });
   const zs = e.faixasDeBarras(grossa);
   assert.ok(zs.some((z) => z.y0 <= 120 && z.y1 >= 229 && z.x0 <= gx && z.x1 >= gx + larga.length - 2), 'faixa de barras grossas detectada inteira');
   const gp = e.protegerMargem(grossa);
   const alvoG = larga.join('');
   let boasG = 0; for (let y = 100; y < 250; y++) if (Array.from(gp.bits.slice(y * 800, y * 800 + 800)).join('').includes(alvoG)) boasG++;
   assert.ok(boasG >= 95, `barras grossas com a largura original (${boasG} linhas)`);
+  // nenhuma lasca deslocada logo acima/abaixo da faixa (entre as linhas da moldura): linha com tinta nas colunas das barras é a faixa inteira
+  let lascas = 0;
+  for (let y = 105; y < 255; y++) { const lin = Array.from(gp.bits.slice(y * 800, y * 800 + 800)).join(''); if (!lin.includes(alvoG) && /1/.test(lin.slice(300, 700))) lascas++; }
+  assert.strictEqual(lascas, 0, 'sem lascas de barra em cima ou embaixo');
 
   console.log('ok margem de segurança: 7 mm de cada lado, códigos de barras intactos');
 })().catch((err) => { console.error(err); process.exit(1); });
