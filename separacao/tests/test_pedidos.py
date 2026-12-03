@@ -199,7 +199,8 @@ class TestPedidos(unittest.TestCase):
                 app.PENDENTES[:] = itens[:1]
                 app.CANCELADAS.update({chave_item(itens[2])})
                 app.guardar_lote()
-                self.assertEqual(os.stat(os.environ['SEPARACAO_LOTE']).st_mode & 0o777, 0o600)
+                if os.name != 'nt':  # no Windows não há modo 0600: a pasta já é só do usuário (%LOCALAPPDATA%)
+                    self.assertEqual(os.stat(os.environ['SEPARACAO_LOTE']).st_mode & 0o777, 0o600)
                 app.STATE.update(items=[], files=[], warnings=[]); app.PENDENTES.clear(); app.CANCELADAS.clear()
                 app.carregar_lote()
                 self.assertEqual((app.STATE['items'], app.STATE['files'], len(app.PENDENTES)), (itens, ['ml.xlsx'], 1))
