@@ -62,4 +62,6 @@ const falso = f.lerCartao(cartao(['#2000016393441935', 'Pronta para emitir NF-e 
 assert.strictEqual(f.decidir([falso], [], {}, agora).emitir.length, 0, 'link de fora do ML nunca é aberto');
 
 assert.ok(/filters=TAB_NEXT_DAYS/.test(f.urlAba('TAB_NEXT_DAYS')) && /limit=50/.test(f.urlAba('TAB_TODAY')));
+// 03/12: o aviso não pode ficar na frente do painel do ML (Excel de vendas, Exportar): deixa o clique passar e some
+assert.ok(/pointer-events:none/.test(fonte) && /left:16px/.test(fonte) && /quadro\.style\.opacity = '0'/.test(fonte), 'aviso não bloqueia clique e some sozinho');
 console.log('ok Mercado Livre pela extensão: imprime a pronta, emite a NF-e, pendência fiscal, abertos sem cancelada');

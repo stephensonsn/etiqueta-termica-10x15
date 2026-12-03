@@ -35,6 +35,12 @@ const tres = () => [linhaPedido('587350241776600631', 'Sem NF-e'), linhaPedido('
   assert.equal(await a.f.listaCarregada(), true);
   assert.equal(a.f.linhasDePedido().length, 0);
 
+  // 4b) 03/12: fila vazia e o TikTok redesenha a lista (contador some por uns segundos depois dos 8 s):
+  //     continua carregada, sem "Parei: a lista de pedidos não carregou"
+  a = criar();
+  a.tela.cenario = (t) => (t > 7000 && t < 14000 ? { texto: 'Gerenciar pedidos', linhas: [] } : { texto: '0 pedido encontrado Nenhum pedido ainda', linhas: [] });
+  assert.equal(await a.f.listaCarregada(), true, 'fila vazia redesenhando não é falha');
+
   // 5) nunca carregou em 60 s: falha (a rodada para com motivo, não diz "nenhum pedido novo")
   a = criar();
   a.tela.cenario = () => ({ texto: 'Gerenciar pedidos', linhas: [] });
