@@ -9,10 +9,10 @@ const vm = require('vm');
 
 const codigo = fs.readFileSync(path.join(__dirname, '..', 'extensao-chrome', 'background.js'), 'utf8');
 
-function montar({ agora, ttAuto, mlAuto, acessoMl = true, abaExiste = true, sessao: sess = { ttAba: 7 }, abas: abasIni }) {
+function montar({ agora, ttAuto, mlAuto, versaoDisco = '1.0.0', acessoMl = true, abaExiste = true, sessao: sess = { ttAba: 7 }, abas: abasIni }) {
   const local = { ttAuto, mlAuto };
   const sessao = { ...sess };
-  const chamadas = { update: [], create: [], remove: [], group: [], ungroup: [] };
+  const chamadas = { update: [], create: [], remove: [], group: [], ungroup: [], reload: 0 };
   let proxId = 99;
   // abas abertas: por padrão a 7 (dona) já no grupo
   const abas = new Map((abasIni || (abaExiste ? [{ id: 7, groupId: 1 }] : [])).map((a) => [a.id, { url: 'https://seller-br.tiktok.com/order', pinned: false, groupId: -1, windowId: 1, ...a }]));
@@ -45,11 +45,11 @@ function montar({ agora, ttAuto, mlAuto, acessoMl = true, abaExiste = true, sess
     },
     permissions: { contains: async () => acessoMl },
     alarms: { create() {}, onAlarm: evento(ouvintes.alarme) },
-    runtime: { onMessage: evento(), onStartup: evento(), onInstalled: evento() },
+    runtime: { onMessage: evento(), onStartup: evento(), onInstalled: evento(), getManifest: () => ({ version: '1.0.0' }), getURL: (f) => 'chrome-extension://x/' + f, reload: () => { chamadas.reload++; } },
     action: { setBadgeText() {}, setBadgeBackgroundColor() {}, setTitle() {} },
   };
   const DataFalsa = class extends Date { static now() { return agora.t; } };
-  const ctx = { chrome, fetch: async () => ({ ok: true, json: async () => ({}) }), Date: DataFalsa, console, setTimeout, Promise };
+  const ctx = { chrome, fetch: async (u) => ({ ok: true, json: async () => (String(u).endsWith('manifest.json') ? { version: versaoDisco } : {}) }), Date: DataFalsa, console, setTimeout, Promise };
   vm.runInNewContext(codigo, ctx);
   const tique = async () => { for (const f of ouvintes.alarme) f({ name: 'pendencias' }); await new Promise((r) => setTimeout(r, 20)); };
   return { chamadas, tique, sessao, abas, grupos };
@@ -163,6 +163,16 @@ function montar({ agora, ttAuto, mlAuto, acessoMl = true, abaExiste = true, sess
   m = montar({ agora, ttAuto: { dono: 'aba-1', quando: agora.t }, mlAuto: { dono: 'app', quando: agora.t }, acessoMl: false });
   for (let i = 0; i < 3; i++) { agora.t += 60_000; await m.tique(); }
   assert.strictEqual(m.chamadas.create.length, 0, 'sem acesso ao ML não abre aba (só a pendência)');
+
+  // 03/12: versão nova na pasta (a velha seguia abrindo abas repetidas): recarrega sozinha, sem loop e sem mexer em aba
+  m = montar({ agora, ttAuto: { dono: 'aba-1', quando: agora.t }, versaoDisco: '1.0.1', abaExiste: false, sessao: {} });
+  await m.tique();
+  assert.deepStrictEqual([m.chamadas.reload, m.chamadas.create.length], [1, 0], 'versão nova recarrega antes de abrir aba');
+  agora.t += 60_000; await m.tique();
+  assert.strictEqual(m.chamadas.reload, 1, 'não recarrega em loop');
+  m = montar({ agora, ttAuto: { dono: 'aba-1', quando: agora.t } });
+  await m.tique();
+  assert.strictEqual(m.chamadas.reload, 0, 'mesma versão não recarrega');
 
   console.log('ok aba da automação: recarrega quando trava, sem loop, uma aba por loja no grupo Automação');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -245,8 +245,25 @@ function agruparLojas() {
 // aba nova ou que mudou de endereço: agrupa assim que carrega (a da automação é agrupada antes, em abaAuto)
 chrome.tabs.onUpdated.addListener((_id, mud) => { if (mud.status === 'complete') abasAuto().then(agruparLojas); });
 
+// ---------- versão nova na pasta: recarrega sozinha (03/12/2026) ----------
+// A extensão é carregada da pasta do projeto. O Chrome só lê os arquivos novos quando alguém clica em
+// recarregar em chrome://extensions; até lá a versão velha continuava abrindo abas repetidas. A cada
+// minuto compara a versão da pasta com a que está rodando e, se mudou, recarrega (no máximo 1 vez a cada 10 min).
+async function versaoNova(agora = Date.now()) {
+  try {
+    const r = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' });
+    const noDisco = String((await r.json()).version || '');
+    if (!noDisco || noDisco === chrome.runtime.getManifest().version) return false;
+    const { extRecarga } = await chrome.storage.local.get('extRecarga');
+    if (agora - (Number(extRecarga) || 0) < 10 * 60000) return false;
+    await chrome.storage.local.set({ extRecarga: agora });
+    chrome.runtime.reload();
+    return true;
+  } catch (_) { return false; }
+}
+
 chrome.alarms.create('pendencias', { periodInMinutes: 1 });
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pendencias') { atualizar(); garantirAbaAuto().then(agruparLojas); pulso().catch(() => {}); } });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pendencias') { versaoNova().then((nova) => { if (nova) return; atualizar(); garantirAbaAuto().then(agruparLojas); pulso().catch(() => {}); }); } });
 chrome.runtime.onStartup.addListener(() => { atualizar(); garantirAbaAuto(); pulso().catch(() => {}); });
 chrome.runtime.onInstalled.addListener(atualizar);
 atualizar();
