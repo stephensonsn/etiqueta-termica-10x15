@@ -3,6 +3,8 @@
 // de texto ZPL. O filtro do driver (driver-mac/etiquetatexto) acha o ZPL e a ponte desenha.
 // Roda o filtro de verdade (caminho do texto; o do PDF também, se o zpldopdf e o Chrome existirem).
 'use strict';
+// o driver de sistema é só do Mac (fora da v1 do Windows)
+if (process.platform === 'win32') { console.log('pulado no Windows: driver de sistema do Mac'); process.exit(0); }
 const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
