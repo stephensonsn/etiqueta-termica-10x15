@@ -421,6 +421,23 @@ def mesclar(atuais, novos, canceladas=()):
     return ordenar_separacao(finais_unicos(list(resultado.values()))), duplicados
 
 
+CANAL_DA_LOJA = {'mercadoLivre': 'Mercado Livre', 'tiktok': 'TikTok Shop'}
+
+
+def ids_do_item(item):
+    # Todos os números que a loja pode mostrar para o mesmo pacote: venda, pacote, envio e rastreio.
+    return {re.sub(r'\D', '', str(item.get(k) or '')) for k in ('order', 'package', 'code', 'tracking')} - {''}
+
+
+def saidos_da_loja(itens, canal, abertos):
+    # Pacotes (grupos) daquele canal sem nenhum número na lista de pedidos em aberto da loja.
+    # Um item que bate mantém o pacote inteiro; outro canal nunca é tocado.
+    abertos = {re.sub(r'\D', '', str(x)) for x in abertos} - {''}
+    grupo = lambda i: i.get('group') or i['id']
+    ficam = {grupo(i) for i in itens if i.get('channel') != canal or ids_do_item(i) & abertos}
+    return [i for i in itens if grupo(i) not in ficam]
+
+
 def selecionar_codigo(itens, texto):
     # Igualdade exata. Não tenta deduzir pelo nome, por parte de um ID ou pelo CEP.
     texto = texto.strip()

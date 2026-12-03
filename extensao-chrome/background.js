@@ -41,6 +41,21 @@ chrome.runtime.onMessage.addListener((msg, _de, responder) => {
   return true; // resposta assíncrona
 });
 
+// a automação do Mercado Livre pergunta quais envios já saíram na térmica (nunca imprime duas vezes)
+chrome.runtime.onMessage.addListener((msg, _de, responder) => {
+  if (!msg || msg.tipo !== 'mlImpressos') return;
+  fetch(`${PONTE}/api/ml/impressos`, { cache: 'no-store' }).then((r) => r.json()).then((j) => responder({ ok: true, envios: j.envios || [] }))
+    .catch(() => responder({ ok: false, envios: [] }));
+  return true; // resposta assíncrona
+});
+// pedidos ainda em aberto numa loja: a ponte solta da Separação o que já saiu da fila
+chrome.runtime.onMessage.addListener((msg, _de, responder) => {
+  if (!msg || msg.tipo !== 'abertos' || !['mercadoLivre', 'tiktok'].includes(msg.loja) || !Array.isArray(msg.pedidos)) return;
+  fetch(`${PONTE}/api/automacao/abertos`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ loja: msg.loja, pedidos: msg.pedidos.slice(0, 2000), completo: msg.completo === true }) })
+    .then((r) => r.json()).then((j) => responder({ ok: true, ...j })).catch(() => responder({ ok: false }));
+  return true;
+});
+
 // a automação do TikTok (página) avisa quando para ou volta a funcionar
 chrome.runtime.onMessage.addListener((msg) => {
   if (!msg || msg.tipo !== 'pendencia') return;
@@ -48,79 +63,107 @@ chrome.runtime.onMessage.addListener((msg) => {
     .catch(() => {}).finally(atualizar);
 });
 
-// ---------- aba própria da automação do TikTok ----------
-// A automação troca de página (Pedidos, Aguardando coleta) a cada minuto. Para nunca levar a aba
-// onde a pessoa trabalha (produtos, pedidos à mão), ela roda só numa aba aberta aqui: no grupo
-// "Automação TikTok", recolhido, em segundo plano. O id fica no storage.session (some quando o Chrome fecha; id velho não vale).
+// ---------- abas próprias da automação (TikTok e Mercado Livre) ----------
+// A automação troca de página a cada minuto. Para nunca levar a aba onde a pessoa trabalha, cada loja
+// roda numa aba aberta aqui, as duas no grupo "Automação" (recolhido, em segundo plano). Uma aba por loja
+// (02/12/2026: abriram 4 fixadas do TikTok): o id em storage.session some quando a extensão é recarregada,
+// mas a aba continua lá; sem id, adota a que já está no grupo em vez de abrir outra e fecha as sobrando.
 const URL_PEDIDOS = 'https://seller-br.tiktok.com/order?selected_sort=1&tab=to_ship';
-// Uma aba só, dentro do grupo "Automação TikTok" (02/12/2026: abriram 4 fixadas). O id em
-// storage.session some quando a extensão é recarregada ou o Chrome reinicia, mas a aba continua lá:
-// sem id, adota a aba que já está no grupo (ou a fixada antiga) em vez de abrir outra, e fecha as
-// sobrando. Só abre uma nova quando não existe nenhuma.
-const GRUPO = 'Automação TikTok';
-async function abasCandidatas() {
-  const lista = [];
+const URL_ML = 'https://vendedores.mercadolivre.com.br/vendas/omni/lista?filters=TAB_TODAY&subFilters=&search=&limit=50&offset=0&startPeriod=';
+const GRUPO = 'Automação';
+const GRUPOS_ANTIGOS = ['Automação TikTok'];
+const LOJAS_AUTO = {
+  tiktok: { chave: 'ttAba', url: URL_PEDIDOS, host: /^https:\/\/seller-br\.tiktok\.com\//, pagina: /^https:\/\/seller-br\.tiktok\.com\/order/, auto: 'ttAuto', sinal: (r) => r.ttAuto && r.ttAuto.quando, recarga: 'ttRecarga', fixadaAntiga: 'https://seller-br.tiktok.com/*' },
+  mercadoLivre: { chave: 'mlAba', url: URL_ML, host: /^https:\/\/[a-z]+\.mercadolivre\.com\.br\//, pagina: /\.mercadolivre\.com\.br\/(vendas\/omni\/lista|invoices\/order)/, auto: 'mlAuto', sinal: (r) => r.mlSinal, recarga: 'mlRecarga' },
+};
+async function gruposAuto() {
+  const gs = [];
   try {
-    for (const g of await chrome.tabGroups.query({ title: GRUPO })) lista.push(...(await chrome.tabs.query({ groupId: g.id })));
+    for (const titulo of [GRUPO, ...GRUPOS_ANTIGOS]) gs.push(...(await chrome.tabGroups.query({ title: titulo })));
+    // grupo antigo "Automação TikTok" vira "Automação"
+    for (const g of gs) if (g.title !== GRUPO) { await chrome.tabGroups.update(g.id, { title: GRUPO }); g.title = GRUPO; }
   } catch (_) { /* sem tabGroups */ }
-  try { lista.push(...(await chrome.tabs.query({ url: 'https://seller-br.tiktok.com/*', pinned: true }))); } catch (_) { /* nada */ }
+  return gs;
+}
+async function abasCandidatas(loja) {
+  const L = LOJAS_AUTO[loja];
+  const lista = [];
+  try { for (const g of await gruposAuto()) lista.push(...(await chrome.tabs.query({ groupId: g.id }))); } catch (_) { /* nada */ }
+  if (L.fixadaAntiga) { try { lista.push(...(await chrome.tabs.query({ url: L.fixadaAntiga, pinned: true }))); } catch (_) { /* nada */ } }
   const vistos = new Set();
-  return lista.filter((t) => !vistos.has(t.id) && vistos.add(t.id));
+  return lista.filter((t) => L.host.test(t.url || t.pendingUrl || '') && !vistos.has(t.id) && vistos.add(t.id));
 }
 async function agrupar(id) {
   try {
     const t = await chrome.tabs.get(id);
     if (t.pinned) await chrome.tabs.update(id, { pinned: false }); // aba fixada não entra em grupo
-    const [g] = await chrome.tabGroups.query({ title: GRUPO, windowId: t.windowId });
+    const [g] = (await gruposAuto()).filter((x) => x.windowId === t.windowId);
     const gid = await chrome.tabs.group(g ? { groupId: g.id, tabIds: [id] } : { tabIds: [id] });
     if (!g) await chrome.tabGroups.update(gid, { title: GRUPO, color: 'red', collapsed: true });
   } catch (_) { /* sem tabGroups: segue sem grupo */ }
 }
-async function abaAuto() {
-  const { ttAba } = await chrome.storage.session.get('ttAba');
-  const candidatas = await abasCandidatas();
+async function abaAuto(loja = 'tiktok') {
+  const L = LOJAS_AUTO[loja];
+  const guardado = (await chrome.storage.session.get(L.chave))[L.chave];
+  const candidatas = await abasCandidatas(loja);
   let id = null;
-  if (ttAba) { try { const t = await chrome.tabs.get(ttAba); id = t && t.id; } catch (_) { id = null; } }
-  if (!id && candidatas.length) { id = candidatas[0].id; await chrome.storage.session.set({ ttAba: id }); }
-  const sobrando = candidatas.filter((t) => t.id !== id).map((t) => t.id);
-  if (sobrando.length) { try { await chrome.tabs.remove(sobrando); } catch (_) { /* já fechadas */ } }
+  if (guardado) { try { const t = await chrome.tabs.get(guardado); id = t && t.id; } catch (_) { id = null; } }
+  if (!id && candidatas.length) { id = candidatas[0].id; await chrome.storage.session.set({ [L.chave]: id }); }
+  // sobrando: fecha só cópia da própria automação; aba que a pessoa abriu a partir do grupo (o Chrome põe
+  // no mesmo grupo) sai do grupo, nunca é fechada
+  const sobrando = candidatas.filter((t) => t.id !== id);
+  const copias = sobrando.filter((t) => L.pagina.test(t.url || t.pendingUrl || '')).map((t) => t.id);
+  const daPessoa = sobrando.filter((t) => !copias.includes(t.id)).map((t) => t.id);
+  if (copias.length) { try { await chrome.tabs.remove(copias); } catch (_) { /* já fechadas */ } }
+  if (daPessoa.length) { try { await chrome.tabs.ungroup(daPessoa); } catch (_) { /* nada */ } }
   if (id) {
     try { const t = await chrome.tabs.get(id); if (t.pinned || t.groupId === -1 || t.groupId === undefined) await agrupar(id); } catch (_) { /* nada */ }
   }
   return id;
 }
-// sinal da dona velho há mais de 3 min (a página grava a cada 30 s); recarrega no máximo a cada 3 min
+const abasAuto = async () => ({ tiktok: await abaAuto('tiktok'), mercadoLivre: await abaAuto('mercadoLivre') });
+// sinal da página velho há mais de 3 min (ela grava a cada 30-60 s); recarrega no máximo a cada 3 min
 const SEM_SINAL = 3 * 60 * 1000;
-async function abaTravada(reg, agora = Date.now()) {
-  if (!reg || agora - (Number(reg.quando) || 0) <= SEM_SINAL) return false;
-  const { ttRecarga } = await chrome.storage.session.get('ttRecarga');
-  if (agora - (Number(ttRecarga) || 0) <= SEM_SINAL) return false;
-  await chrome.storage.session.set({ ttRecarga: agora });
+async function abaTravada(loja, sinal, agora = Date.now()) {
+  if (!sinal || agora - (Number(sinal) || 0) <= SEM_SINAL) return false;
+  const chave = LOJAS_AUTO[loja].recarga;
+  const ultima = (await chrome.storage.session.get(chave))[chave];
+  if (agora - (Number(ultima) || 0) <= SEM_SINAL) return false;
+  await chrome.storage.session.set({ [chave]: agora });
   return true;
 }
 let abrindo = null;
 function garantirAbaAuto() {
   if (abrindo) return abrindo;
   abrindo = (async () => {
-    const { ttAuto } = await chrome.storage.local.get('ttAuto');
-    if (!ttAuto || !ttAuto.dono) return;
-    const id = await abaAuto();
-    if (id) {
-      // a aba existe mas parou de dar sinal (página de erro do Chrome, TikTok fora do ar, aba
-      // congelada): sem a página do TikTok o script não roda e não se recupera sozinho. Recarrega.
-      if (await abaTravada(ttAuto)) await chrome.tabs.update(id, { url: URL_PEDIDOS });
-      return;
+    const reg = await chrome.storage.local.get(['ttAuto', 'mlAuto', 'mlSinal']);
+    for (const loja of Object.keys(LOJAS_AUTO)) {
+      const L = LOJAS_AUTO[loja];
+      const ligada = !!(reg[L.auto] && reg[L.auto].dono);
+      const id = await abaAuto(loja);
+      if (!ligada) {
+        // ML desligado no app: fecha a aba da automação dele (a do TikTok segue a regra antiga, desligada fica)
+        if (loja === 'mercadoLivre' && id) { try { await chrome.tabs.remove(id); } catch (_) { /* já fechada */ } await chrome.storage.session.remove(L.chave); }
+        continue;
+      }
+      if (id) {
+        // a aba existe mas parou de dar sinal (página de erro, loja fora do ar, aba congelada): recarrega
+        if (await abaTravada(loja, L.sinal(reg))) await chrome.tabs.update(id, { url: L.url });
+        continue;
+      }
+      const t = await chrome.tabs.create({ url: L.url, active: false });
+      await chrome.storage.session.set({ [L.chave]: t.id });
+      await agrupar(t.id);
+      if (loja === 'tiktok') await chrome.storage.local.set({ ttAuto: { dono: 'icone', quando: Date.now() } }); // a aba nova assume já
+      else await chrome.storage.local.set({ mlSinal: Date.now() });
     }
-    const t = await chrome.tabs.create({ url: URL_PEDIDOS, active: false });
-    await chrome.storage.session.set({ ttAba: t.id });
-    await agrupar(t.id);
-    await chrome.storage.local.set({ ttAuto: { dono: 'icone', quando: Date.now() } }); // a aba nova assume já
   })().catch(() => {}).finally(() => { abrindo = null; });
   return abrindo;
 }
 chrome.runtime.onMessage.addListener((msg, de, responder) => {
   if (!msg || msg.tipo !== 'souAuto') return;
-  abaAuto().then((id) => responder({ sou: !!id && !!de.tab && de.tab.id === id }));
+  const loja = msg.loja === 'mercadoLivre' ? 'mercadoLivre' : 'tiktok';
+  abaAuto(loja).then((id) => responder({ sou: !!id && !!de.tab && de.tab.id === id }));
   return true;
 });
 // relógio para a aba da automação: em segundo plano o Chrome freia o relógio da página
@@ -129,7 +172,7 @@ chrome.runtime.onMessage.addListener((msg, _de, responder) => {
   setTimeout(() => responder(true), Math.max(0, Math.min(Number(msg.ms) || 0, 120000)));
   return true;
 });
-chrome.storage.onChanged.addListener((m, area) => { if (area === 'local' && m.ttAuto && m.ttAuto.newValue && m.ttAuto.newValue.dono) garantirAbaAuto(); });
+chrome.storage.onChanged.addListener((m, area) => { if (area === 'local' && ((m.ttAuto && m.ttAuto.newValue && m.ttAuto.newValue.dono) || m.mlAuto)) garantirAbaAuto(); });
 
 // ---------- pulso para a ponte (watchdog, doc/WATCHDOG.md) ----------
 // A cada minuto prova que o caminho Chrome -> ponte funciona (com preflight, como os envios de verdade)
@@ -143,15 +186,20 @@ chrome.storage.onChanged.addListener((m, area) => {
   if (antes !== depois) chrome.storage.local.set({ ttAutoEm: Date.now() });
 });
 async function pulso() {
-  const { ttAuto, ttAutoEm, ttConferencia, ttFiscais } = await chrome.storage.local.get(['ttAuto', 'ttAutoEm', 'ttConferencia', 'ttFiscais']);
+  const { ttAuto, ttAutoEm, ttConferencia, ttFiscais, mlAuto, mlFiscais } = await chrome.storage.local.get(['ttAuto', 'ttAutoEm', 'ttConferencia', 'ttFiscais', 'mlAuto', 'mlFiscais']);
   const corpo = {
     automacao: !!(ttAuto && ttAuto.dono), automacaoEm: Number(ttAutoEm) || 0, sinalAba: (ttAuto && Number(ttAuto.quando)) || 0,
     conferencia: (ttConferencia && ttConferencia.res) || '', fiscais: Array.isArray(ttFiscais) ? ttFiscais.slice(0, 50) : [],
+    fiscaisMl: mlAuto && mlAuto.dono && Array.isArray(mlFiscais) ? mlFiscais.slice(0, 50) : [],
     versao: chrome.runtime.getManifest().version,
   };
   const r = await fetch(`${PONTE}/api/pulso`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
   const j = await r.json();
   const quer = j && j.automacao;
+  // Mercado Livre: liga e desliga só pelo app (Configurações > Impressão automática)
+  if (quer && typeof quer.mercadoLivre === 'boolean' && quer.mercadoLivre !== !!(mlAuto && mlAuto.dono)) {
+    await chrome.storage.local.set({ mlAuto: { dono: quer.mercadoLivre ? 'app' : null, quando: Date.now() } });
+  }
   if (!quer || typeof quer.tiktok !== 'boolean' || !(Number(quer.em) > corpo.automacaoEm) || quer.tiktok === corpo.automacao) return;
   await chrome.storage.local.set({ ttAuto: { dono: quer.tiktok ? 'icone' : null, quando: Date.now() }, ttAutoEm: Number(quer.em) });
 }
@@ -164,7 +212,7 @@ chrome.runtime.onMessage.addListener((msg) => {
 // ---------- grupos das lojas (02/12/2026) ----------
 // Abas do Mercado Livre (vendedor) e do TikTok Shop ficam cada uma no seu grupo, recolhível. Só mexe
 // em aba solta (fora de grupo e não fixada): grupo montado pela pessoa fica como está, e nenhuma aba é
-// fechada. A aba da automação do TikTok continua no grupo próprio "Automação TikTok".
+// fechada. As abas da automação (TikTok e Mercado Livre) ficam no grupo próprio "Automação".
 const GRUPOS_LOJA = [
   { titulo: 'Mercado Livre', cor: 'yellow', url: ['https://*.mercadolivre.com.br/*', 'https://*.mercadolibre.com/*'] },
   { titulo: 'TikTok Shop', cor: 'grey', url: ['https://seller-br.tiktok.com/*'] },
@@ -173,9 +221,9 @@ let agrupando = null;
 function agruparLojas() {
   if (agrupando) return agrupando;
   agrupando = (async () => {
-    const { ttAba } = await chrome.storage.session.get('ttAba');
+    const { ttAba, mlAba } = await chrome.storage.session.get(['ttAba', 'mlAba']);
     for (const g of GRUPOS_LOJA) {
-      const soltas = (await chrome.tabs.query({ url: g.url })).filter((t) => !t.pinned && (t.groupId === -1 || t.groupId === undefined) && t.id !== ttAba);
+      const soltas = (await chrome.tabs.query({ url: g.url })).filter((t) => !t.pinned && (t.groupId === -1 || t.groupId === undefined) && t.id !== ttAba && t.id !== mlAba);
       const porJanela = new Map();
       for (const t of soltas) { if (!porJanela.has(t.windowId)) porJanela.set(t.windowId, []); porJanela.get(t.windowId).push(t.id); }
       for (const [windowId, ids] of porJanela) {
@@ -188,7 +236,7 @@ function agruparLojas() {
   return agrupando;
 }
 // aba nova ou que mudou de endereço: agrupa assim que carrega (a da automação é agrupada antes, em abaAuto)
-chrome.tabs.onUpdated.addListener((_id, mud) => { if (mud.status === 'complete') abaAuto().then(agruparLojas); });
+chrome.tabs.onUpdated.addListener((_id, mud) => { if (mud.status === 'complete') abasAuto().then(agruparLojas); });
 
 chrome.alarms.create('pendencias', { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pendencias') { atualizar(); garantirAbaAuto().then(agruparLojas); pulso().catch(() => {}); } });

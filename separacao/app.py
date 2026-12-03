@@ -7,6 +7,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import subprocess
@@ -17,7 +18,7 @@ from urllib.request import urlopen
 import webbrowser
 from zoneinfo import ZoneInfo
 
-from pedidos import ErroImportacao, chave_item, extrair_xlsx, importar_documento, liberar_pelas_etiquetas, mesclar, pacotes_parciais, selecionar_codigo
+from pedidos import CANAL_DA_LOJA, ErroImportacao, chave_item, saidos_da_loja, extrair_xlsx, importar_documento, liberar_pelas_etiquetas, mesclar, pacotes_parciais, selecionar_codigo
 from pdf_checklist import gerar_pdf
 from tela import PAGINA
 
@@ -28,6 +29,10 @@ CANCELADAS = set()  # vale para o lote todo: uma venda cancelada não volta
 PENDENTES = []  # esperando CT-e ou NF na planilha: entram quando a etiqueta sai na ponte
 LOCK = threading.Lock()
 STATE = {'items': [], 'files': [], 'warnings': []}
+# Pacotes que a loja não lista mais: id -> (canal, primeira vez que faltou). Só saem do lote quando faltam
+# de novo numa leitura pelo menos CONFIRMAR segundos depois (uma leitura ruim da página não apaga nada).
+FORA = {}
+CONFIRMAR = 90
 
 
 def fila_da_ponte():
@@ -98,6 +103,43 @@ def atualizar_pendentes():
         PENDENTES[:] = [i for i in PENDENTES if i['id'] not in ids]
         STATE['warnings'] = [w for w in STATE['warnings'] if not any(w.startswith(aviso_pendente(i)) for i in liberados)]
         guardar_lote()
+
+
+def sincronizar(data, agora=None):
+    # A extensão manda os pedidos ainda em aberto de uma loja (Mercado Livre ou TikTok). O que é daquela loja
+    # e não aparece mais (já enviado, coletado ou cancelado) sai do lote; lote sem nada é zerado.
+    canal = CANAL_DA_LOJA.get(data.get('loja'))
+    pedidos = data.get('pedidos')
+    if not canal or not isinstance(pedidos, list):
+        raise ErroImportacao('Loja ou lista de pedidos inválida.')
+    if not pedidos and data.get('completo') is not True:
+        return {'liberados': 0, 'zerado': False, 'aguardando': 0, 'ignorado': 'lista vazia sem confirmação da página'}
+    agora = time.time() if agora is None else agora
+    saem = {i['id'] for i in saidos_da_loja(STATE['items'] + PENDENTES, canal, pedidos)}
+    for k in [k for k, (c, _) in FORA.items() if c == canal and k not in saem]:
+        del FORA[k]  # voltou a aparecer: esquece
+    for k in saem:
+        FORA.setdefault(k, (canal, agora))
+    confirmados = {k for k in saem if agora - FORA[k][1] >= CONFIRMAR}
+    if not confirmados:
+        return {'liberados': 0, 'zerado': False, 'aguardando': len(saem)}
+    soltos = [i for i in STATE['items'] + PENDENTES if i['id'] in confirmados]
+    pedidos_soltos = {str(i['order']) for i in soltos}
+    STATE['items'] = [i for i in STATE['items'] if i['id'] not in confirmados]
+    PENDENTES[:] = [i for i in PENDENTES if i['id'] not in confirmados]
+    for k in confirmados:
+        FORA.pop(k, None)
+    STATE['warnings'] = [w for w in STATE['warnings'] if not any(re.search(rf'\bpedido {re.escape(p)}\b', w) for p in pedidos_soltos)]
+    pacotes = len({i.get('group') or i['id'] for i in soltos})
+    zerado = not STATE['items'] and not PENDENTES
+    if zerado:
+        CANCELADAS.clear()
+        FORA.clear()
+        STATE.update(items=[], files=[], warnings=[])
+    else:
+        STATE['warnings'].append(f"{canal}: {pacotes} pacote(s) saíram da fila da loja (enviados ou cancelados) e foram liberados.")
+    guardar_lote()
+    return {'liberados': pacotes, 'zerado': zerado, 'aguardando': len(saem) - len(confirmados)}
 
 
 def aviso_pendente(item):
@@ -209,9 +251,12 @@ class Handler(BaseHTTPRequestHandler):
             return dict(STATE, added=adicionados, duplicates=repetidos, sales=vendas)
         if self.path == '/api/match':
             return {'ids': selecionar_codigo(STATE['items'], str(data.get('code', '')))}
+        if self.path == '/api/sincronizar':
+            return sincronizar(data)
         if self.path == '/api/reset':
             CANCELADAS.clear()
             PENDENTES.clear()
+            FORA.clear()
             STATE.update(items=[], files=[], warnings=[])
             guardar_lote()
             return {'ok': True}

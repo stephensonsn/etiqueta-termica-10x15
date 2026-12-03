@@ -20,8 +20,12 @@ const folha = require('./folha');
 separacao.iniciar({ log, RAIZ });
 const mlEtiquetas = require('./mlEtiquetas');
 mlEtiquetas.iniciar({ cfg, log, RAIZ: DADOS, receberZpl, salvarConfig: () => salvarConfig({}) });
-// o Mercado Livre segue a chave geral + a caixa da loja (Configurações > Impressão automática)
-function aplicarAutomacao() { const lig = lojaAtiva('mercadoLivre'); if (!!cfg.mlEtiquetas.ligado !== lig) mlEtiquetas.salvarConfig({ ligado: lig }); }
+// o Mercado Livre segue a chave geral + a caixa da loja (Configurações > Impressão automática). A caixa liga a
+// automação pela extensão do Chrome (conta logada); a da API (mlEtiquetas) só roda se houver conta conectada.
+function aplicarAutomacao() {
+  const lig = lojaAtiva('mercadoLivre') && (cfg.mlEtiquetas.contas || []).length > 0;
+  if (!!cfg.mlEtiquetas.ligado !== lig) mlEtiquetas.salvarConfig({ ligado: lig });
+}
 aplicarAutomacao();
 
 // ---------- watchdog (doc/WATCHDOG.md) ----------
@@ -41,7 +45,7 @@ const watchdog = criarWatchdog({
       ble: bleSaude(), usaBluetooth, conectorInstalado: e.conector.instalado, conectorRodando: e.conector.rodando,
       pedidos: e.pedidos, imprimirDireto: cfg.imprimir === 'direto',
       temTrabalho: e.pedidos.some((p) => p.estado === 'erro' || p.estado === 'aguardando'),
-      automacaoLigada: tiktok || lojaAtiva('mercadoLivre'), automacaoTikTok: tiktok,
+      automacaoLigada: tiktok || lojaAtiva('mercadoLivre'), automacaoTikTok: tiktok || lojaAtiva('mercadoLivre'), // as duas lojas rodam pela extensão
     };
   },
 });
@@ -64,7 +68,7 @@ function pendencias() {
 
 // Pendências de dado fiscal (NF-e não sai porque falta NCM/origem no cadastro): uma linha por
 // produto, com a página de edição dele. TikTok vem da extensão (pulso); Mercado Livre da ponte.
-const URL_SEGURA = /^https:\/\/(seller-br\.tiktok\.com|www\.mercadolivre\.com\.br)\//;
+const URL_SEGURA = /^https:\/\/(seller-br\.tiktok\.com|(www|myaccount|vendedores)\.mercadolivre\.com\.br)\//;
 function limparFiscal(f) {
   if (!f || typeof f !== 'object' || !/^\d{6,25}$/.test(String(f.pedido || ''))) return null;
   const produtos = (Array.isArray(f.produtos) ? f.produtos : []).slice(0, 10).map((p) => ({
@@ -74,9 +78,12 @@ function limparFiscal(f) {
   return { pedido: String(f.pedido), motivo: String(f.motivo || '').slice(0, 300), quando: Number(f.quando) || 0, produtos };
 }
 function pendenciasFiscais() {
-  const tiktok = pulsoExt && Date.now() - pulsoExt.quando < 15 * 60000 ? pulsoExt.fiscais : [];
+  const recente = pulsoExt && Date.now() - pulsoExt.quando < 15 * 60000;
+  const tiktok = recente ? pulsoExt.fiscais : [];
+  const mlExt = recente ? pulsoExt.fiscaisMl || [] : [];
   const lista = [
     ...tiktok.map((f) => ({ loja: 'TikTok', ...f })),
+    ...mlExt.map((f) => ({ loja: 'Mercado Livre', ...f })),
     ...mlEtiquetas.fiscais().map((f) => ({ loja: 'Mercado Livre', ...f })),
   ];
   // agrupa por produto: o mesmo produto travando vários pedidos vira uma linha só
@@ -170,7 +177,7 @@ const servidor = http.createServer(async (req, res) => {
       const host = (req.headers.host || '').toLowerCase();
       const proprio = [`127.0.0.1:${cfg.porta}`, `localhost:${cfg.porta}`];
       // a extensão do Chrome (ícone de pendências) só pode ler e avisar pendências; o resto é só do painel
-      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso');
+      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso' || rota === '/api/ml/impressos' || rota === '/api/automacao/abertos');
       if (!proprio.includes(host) || (origem && !daExtensao && !proprio.map((x) => `http://${x}`).includes(origem))) {
         res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('acesso negado');
       }
@@ -248,6 +255,11 @@ const servidor = http.createServer(async (req, res) => {
       if (req.method === 'GET' && rota === '/api/saude/detalhe') return json(watchdog.detalhe());
       if (req.method === 'GET' && rota === '/api/pendencias-fiscais') return json(pendenciasFiscais());
       if (req.method === 'GET' && rota === '/api/tiktok/impressos') return json({ rastreios: require('./impressora').rastreiosImpressosTikTok() });
+      if (req.method === 'GET' && rota === '/api/ml/impressos') {
+        // envios do ML já impressos: a lista própria (3 dias) mais o histórico da fila (o que veio antes dela)
+        const hist = estado().pedidos.filter((p) => p.impressoes > 0 && !p.rastreio && /^\d{8,14}$/.test(String(p.id))).map((p) => String(p.id));
+        return json({ envios: [...new Set([...require('./impressora').enviosImpressosMl(), ...hist])] });
+      }
       if (req.method === 'GET' && rota === '/api/ml-etiquetas') return json(mlEtiquetas.estado());
       if (req.method === 'GET' && rota === '/api/ml-etiquetas/autorizar') { try { return json({ url: mlEtiquetas.urlAutorizacao() }); } catch (e) { return json({ erro: e.message }, 400); } }
       if (req.method === 'GET' && rota === '/api/ml/autorizar') { try { return json({ url: ml.urlAutorizacao() }); } catch (e) { return json({ erro: e.message }, 400); } }
@@ -286,6 +298,16 @@ const servidor = http.createServer(async (req, res) => {
           // pulso da extensão a cada minuto: prova que o caminho Chrome -> ponte funciona; leva o estado
           // da automação do TikTok e os pedidos travados por dado fiscal. A resposta devolve o que a
           // pessoa escolheu nas Configurações (o mais recente vence: app ou quadrinho).
+          // pedidos ainda em aberto em cada loja (lidos pela extensão): a separação solta o que já saiu
+          if (rota === '/api/automacao/abertos') {
+            const b = JSON.parse(txt || '{}');
+            if (!['mercadoLivre', 'tiktok'].includes(b.loja) || !Array.isArray(b.pedidos)) return json({ erro: 'loja ou pedidos inválidos' }, 400);
+            const pedidos = b.pedidos.map(String).filter((x) => /^\d{6,25}$/.test(x)).slice(0, 2000);
+            const r = await separacao.repassar('POST', 'sincronizar', JSON.stringify({ loja: b.loja, pedidos, completo: b.completo === true }));
+            const res2 = JSON.parse(r.corpo || '{}');
+            if (res2.liberados) log(`separação: ${res2.liberados} pedido(s) do ${b.loja === 'tiktok' ? 'TikTok' : 'Mercado Livre'} saíram da fila e foram liberados${res2.zerado ? '; lote zerado' : ''}`);
+            return json(res2, r.status);
+          }
           if (rota === '/api/pulso') {
             const b = JSON.parse(txt || '{}');
             const a = automacao();
@@ -297,9 +319,10 @@ const servidor = http.createServer(async (req, res) => {
             pulsoExt = {
               quando: Date.now(), versao: String(b.versao || '').slice(0, 20),
               fiscais: (Array.isArray(b.fiscais) ? b.fiscais : []).slice(0, 50).map(limparFiscal).filter(Boolean),
+              fiscaisMl: (Array.isArray(b.fiscaisMl) ? b.fiscaisMl : []).slice(0, 50).map(limparFiscal).filter(Boolean),
             };
             watchdog.receberPulso({ automacao: b.automacao === true, sinalAba: Number(b.sinalAba) || 0, conferencia: String(b.conferencia || '').slice(0, 20), versao: pulsoExt.versao });
-            return json({ automacao: { tiktok: lojaAtiva('tiktok'), em: a.alteradoEm || 0 } });
+            return json({ automacao: { tiktok: lojaAtiva('tiktok'), mercadoLivre: lojaAtiva('mercadoLivre'), em: a.alteradoEm || 0 } });
           }
           // ---------- loja virtual (WooCommerce) ----------
           if (rota === '/api/loja/config') { loja.salvarConfig(JSON.parse(txt || '{}')); salvarConfig({}); return json(loja.estadoLoja()); }

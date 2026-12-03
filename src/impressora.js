@@ -631,7 +631,7 @@ async function imprimirPedido(jid) {
     p.estado = 'impresso'; p.erro = ''; p.impressoes++;
     p.conferido = false; delete p.suspeita; p.impressaEm = new Date().toISOString();
     evento(p, 'impressa', p.impressoes > 1 ? `${p.impressoes}ª vez` : '');
-    if (p.rastreio) marcarImpressoTikTok(p.rastreio);
+    if (p.rastreio) marcarImpressoTikTok(p.rastreio); else marcarImpressoMl(p.id);
     apagarSeImprimiu(p.arquivo);
     // fica no histórico (cfg.historicoDias) para reimprimir depois de um papel travado
   } catch (e) {
@@ -662,6 +662,19 @@ function marcarImpressoTikTok(rastreio) {
   try { fs.writeFileSync(ARQ_IMPRESSOS_TT, JSON.stringify(impressosTikTok)); } catch (_) { /* fica na memória */ }
 }
 const rastreiosImpressosTikTok = () => Object.keys(impressosTikTok);
+// Mercado Livre: envios (id numérico do ZPL) já impressos, 3 dias. A automação da extensão consulta antes
+// de clicar em "Imprimir etiqueta", para nunca mandar o mesmo envio duas vezes.
+const ARQ_IMPRESSOS_ML = path.join(DADOS, 'logs', 'ml-impressos.json');
+let impressosMl = {};
+try { impressosMl = JSON.parse(fs.readFileSync(ARQ_IMPRESSOS_ML, 'utf8')); } catch (_) { /* primeira vez */ }
+function marcarImpressoMl(envio) {
+  if (!/^\d{8,14}$/.test(String(envio || ''))) return;
+  const lim = Date.now() - 3 * 864e5;
+  for (const k of Object.keys(impressosMl)) if (impressosMl[k] < lim) delete impressosMl[k];
+  impressosMl[envio] = Date.now();
+  try { fs.writeFileSync(ARQ_IMPRESSOS_ML, JSON.stringify(impressosMl)); } catch (_) { /* fica na memória */ }
+}
+const enviosImpressosMl = () => Object.keys(impressosMl);
 
 // Uma fila de impressão para tudo (Mercado Livre, Shopee, TikTok, Downloads): as etiquetas saem na
 // ordem em que ficaram prontas, uma atrás da outra, enquanto as seguintes ainda estão sendo montadas.
@@ -1071,4 +1084,4 @@ async function receberArquivosTikTok(arquivos) {
   return { arquivos: lista.length, etiquetas: n };
 }
 
-module.exports = { automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };
+module.exports = { automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };

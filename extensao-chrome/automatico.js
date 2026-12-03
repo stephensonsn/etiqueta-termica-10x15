@@ -573,6 +573,8 @@
         return;
       }
       if (!(await listaCarregada())) throw new Error('a lista de pedidos não carregou');
+      // pedidos ainda em Para enviar: com a lista inteira na tela, a ponte solta da Separação o que já saiu
+      { const n = contador(), todos = linhasDePedido().map((i) => i.pedido); if (n !== null && todos.length === n) pedir({ tipo: 'abertos', loja: 'tiktok', pedidos: todos, completo: true }); }
       // 0b) "Aguardando coleta" de hoje/ontem que não saiu na térmica (etiqueta criada à mão ou por
       //     outro caminho): entra na conferência e é impresso na próxima rodada (até 3 tentativas)
       let conferirLogo = false;

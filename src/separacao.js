@@ -13,7 +13,7 @@ const { spawn, execFileSync } = require('child_process');
 let ctx = { log: console.log, RAIZ: path.join(__dirname, '..') };
 let filho = null, porta = 0, iniciando = null;
 const TOKEN = crypto.randomBytes(32).toString('base64url');
-const ROTAS = new Set(['state', 'import', 'match', 'reset', 'pdf']);
+const ROTAS = new Set(['state', 'import', 'match', 'reset', 'pdf', 'sincronizar']);
 
 function iniciar(c) { ctx = { ...ctx, ...c }; }
 

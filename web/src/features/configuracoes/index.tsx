@@ -229,8 +229,8 @@ function SecaoHistorico({ c, total, maisAntiga }: { c: Config; total: number; ma
 // Impressão automática: chave geral + uma caixa por loja. Vale também para a extensão do TikTok
 // (ela recebe a escolha no pulso de cada minuto). Desligada aqui = nenhuma loja imprime sozinha.
 const LOJAS: { valor: Loja; rotulo: string; detalhe: string }[] = [
-  { valor: 'mercadoLivre', rotulo: 'Mercado Livre', detalhe: 'pela ponte, com as contas abaixo' },
-  { valor: 'tiktok', rotulo: 'TikTok', detalhe: 'pela extensão do Chrome, na aba fixada' },
+  { valor: 'mercadoLivre', rotulo: 'Mercado Livre', detalhe: 'pela extensão do Chrome, na conta logada' },
+  { valor: 'tiktok', rotulo: 'TikTok', detalhe: 'pela extensão do Chrome, no grupo Automação' },
 ]
 function CartaoAutomacao({ automacao, semContasMl, contasMl }: { automacao?: Automacao; semContasMl: boolean; contasMl: number }) {
   const salvar = useSalvar()
@@ -261,7 +261,7 @@ function CartaoAutomacao({ automacao, semContasMl, contasMl }: { automacao?: Aut
               <span className='min-w-0'>
                 <span className='block text-sm font-medium'>{l.rotulo}</span>
                 <span className='block text-xs text-muted-foreground'>
-                  {l.valor === 'mercadoLivre' && semContasMl ? 'Conecte uma conta abaixo para imprimir' : l.valor === 'mercadoLivre' ? plural(contasMl, 'conta conectada', 'contas conectadas') : l.detalhe}
+                  {l.valor === 'mercadoLivre' && !semContasMl ? `${l.detalhe} e ${plural(contasMl, 'conta conectada', 'contas conectadas')}` : l.detalhe}
                 </span>
               </span>
             </label>

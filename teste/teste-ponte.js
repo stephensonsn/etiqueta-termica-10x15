@@ -21,8 +21,20 @@ const EXT = 'chrome-extension://gnlbmakkaeblkpldbimblkgjoldhnjkl';
     assert.equal((await p.pedir('GET', '/api/estado', undefined, { origin: 'https://site-qualquer.com' })).status, 403, 'site de fora não lê o painel');
     assert.equal((await p.pedir('GET', '/api/estado', undefined, { origin: EXT })).status, 403, 'extensão não lê o painel inteiro');
     assert.equal((await p.pedir('GET', '/api/tiktok/impressos', undefined, { origin: EXT })).status, 200, 'extensão confere os impressos');
+    let cr;
+    // Mercado Livre pela extensão (02/12): envios já impressos e pedidos em aberto (só a extensão)
+    const mi = await p.pedir('GET', '/api/ml/impressos', undefined, { origin: EXT });
+    assert.equal(mi.status, 200, 'extensão confere os envios do ML já impressos');
+    assert.ok(Array.isArray(mi.json.envios));
+    assert.equal((await p.pedir('GET', '/api/ml/impressos', undefined, { origin: 'https://site-qualquer.com' })).status, 403, 'site de fora não lê os envios');
+    assert.equal((await p.pedir('POST', '/api/automacao/abertos', { loja: 'mercadoLivre', pedidos: [] }, { origin: 'https://site-qualquer.com' })).status, 403, 'site de fora não mexe na separação');
+    assert.equal((await p.pedir('POST', '/api/automacao/abertos', { loja: 'shopee', pedidos: [] }, { origin: EXT })).status, 400, 'loja desconhecida recusada');
+    cr = await p.pedir('OPTIONS', '/api/automacao/abertos', undefined, { origin: EXT, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' });
+    assert.equal(cr.status, 204, 'preflight dos pedidos em aberto aceito');
+    const pu = await p.pedir('POST', '/api/pulso', { versao: 't' }, { origin: EXT });
+    assert.equal(typeof pu.json.automacao.mercadoLivre, 'boolean', 'pulso devolve a chave do Mercado Livre');
     // acesso da extensão a 127.0.0.1 retido no Chrome (02/12): o background precisa de CORS
-    let cr = await p.pedir('OPTIONS', '/api/tiktok/arquivos', undefined, { origin: EXT, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' });
+    cr = await p.pedir('OPTIONS', '/api/tiktok/arquivos', undefined, { origin: EXT, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' });
     assert.equal(cr.status, 204, 'preflight da extensão aceito');
     assert.equal(cr.cab['access-control-allow-origin'], EXT);
     assert.match(cr.cab['access-control-allow-headers'] || '', /Content-Type/i);

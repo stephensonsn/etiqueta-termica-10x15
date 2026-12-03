@@ -1,0 +1,212 @@
+// Mercado Livre: impressão automática pela extensão, como o TikTok (02/12/2026). Roda só na aba própria
+// da automação (grupo "Automação", aberta pelo background) e na conta que estiver logada nela.
+//
+// A cada rodada lê "Envios de hoje" e "Próximos dias" (Vendas > lista) e, cartão por cartão:
+//   - "Pronta para emitir NF-e"  -> abre a revisão da nota e clica "Emitir NF-e" (emissor do próprio ML);
+//   - "Etiqueta pronta para impressão" ainda não impressa na ponte -> "Imprimir etiqueta" -> "Imprimir"
+//     na janela "Termica 10x15 (ponte local)" (a ponte responde como Zebra Browser Print);
+//   - "Anúncio sem dados fiscais" -> pendência com "Resolver" (link do próprio cartão);
+//   - "Para enviar no dia X" -> espera.
+// Depois manda à ponte os pedidos que continuam em aberto (a Separação solta o que já saiu).
+// Só age quando a quantidade de cartões lidos bate com o número da aba: se o ML mudar a tela, para e avisa.
+(() => {
+  'use strict';
+  const NA_LISTA = /\/vendas\/omni\/lista/.test(location.pathname);
+  const NA_NOTA = /\/invoices\/order\//.test(location.pathname);
+  if (!globalThis.__TESTE__ && !NA_LISTA && !NA_NOTA) return;
+
+  const ABAS = ['TAB_TODAY', 'TAB_NEXT_DAYS'];
+  const urlAba = (aba) => `https://vendedores.mercadolivre.com.br/vendas/omni/lista?filters=${aba}&subFilters=&search=&limit=50&offset=0&startPeriod=`;
+  const INTERVALO = 60 * 1000;
+  const MAX_IMPRIMIR = 10;
+  const TRAVA_NFE = 15 * 60 * 1000;   // nota pedida: não clica de novo na mesma venda por 15 min
+  const MAX_TENTATIVAS_NFE = 3;       // depois disso vira pendência e espera a pessoa
+  const CH = 'etiqueta-termica-ml';
+
+  const texto = (el) => (el && (el.innerText || el.textContent) || '').trim();
+  const pedir = (msg) => new Promise((ok) => { try { chrome.runtime.sendMessage(msg, (r) => { void (chrome.runtime && chrome.runtime.lastError); ok(r); }); } catch (_) { ok(undefined); } });
+  const esperar = async (ms) => { if ((await pedir({ tipo: 'dormir', ms })) === true) return; await new Promise((ok) => setTimeout(ok, ms)); };
+  const ler = (k, d) => { try { return JSON.parse(sessionStorage.getItem(CH + k) || 'null') ?? d; } catch (_) { return d; } };
+  const gravar = (k, v) => { try { sessionStorage.setItem(CH + k, JSON.stringify(v)); } catch (_) { /* nada */ } };
+  const lerL = (k, d) => { try { return JSON.parse(localStorage.getItem(CH + k) || 'null') ?? d; } catch (_) { return d; } };
+  const gravarL = (k, v) => { try { localStorage.setItem(CH + k, JSON.stringify(v)); } catch (_) { /* nada */ } };
+  const digitos = (s) => String(s || '').replace(/\D/g, '');
+
+  // ---------- leitura da lista ----------
+  function situacao(t) {
+    if (/venda cancelada|cancelad[ao]\. n[ãa]o envi/i.test(t)) return 'cancelada';
+    if (/devolu[çc][ãa]o/i.test(t) && !/pronta|imprimir/i.test(t)) return 'devolucao';
+    if (/sem dados fiscais/i.test(t)) return 'fiscal';
+    if (/pronta para emitir NF-e/i.test(t)) return 'emitir';
+    if (/etiqueta pronta para impress[ãa]o/i.test(t)) return 'imprimir';
+    return 'esperar';
+  }
+  function lerCartao(row) {
+    const t = texto(row);
+    const venda = (t.match(/#(2\d{12,18})/) || [])[1] || '';
+    const envio = (t.match(/Identificador do envio:\s*#?(\d{8,14})/i) || [])[1] || '';
+    const links = [...row.querySelectorAll('a')].map((a) => a.href || a.getAttribute && a.getAttribute('href') || '').filter(Boolean);
+    const pedidosLink = links.map((h) => (h.match(/\/order\/(\d{10,20})/) || [])[1]).filter(Boolean);
+    const botao = (rotulo) => [...row.querySelectorAll('a, button')].find((b) => texto(b) === rotulo && !/disabled/.test(String(b.className || '')) && !b.disabled);
+    const emitir = botao('Emitir NF-e');
+    const fiscal = botao('Adicionar dados fiscais');
+    const titulo = (t.split('\n').map((x) => x.trim()).find((x) => /^(Kit|Mini|Squishy|Pacote|[A-ZÁ-Ú][a-zá-ú]+ )/.test(x) && x.length > 15 && !/^(Etiqueta|Pronta|Anúncio|Para enviar|Você|Identificador|Não afeta|Iniciar|Logo|Adicione|O comprador)/.test(x)) || '').slice(0, 120);
+    return {
+      venda, envio, situacao: situacao(t), titulo,
+      ids: [...new Set([venda, envio, ...pedidosLink].map(digitos).filter(Boolean))],
+      urlEmitir: emitir ? (emitir.href || '') : '', urlFiscal: fiscal ? (fiscal.href || '') : '',
+      botaoImprimir: botao('Imprimir etiqueta') || null,
+    };
+  }
+  const cartoes = () => [...document.querySelectorAll('.sc-row')].map(lerCartao);
+  // número da aba (o ML escreve "9" antes de "Próximos dias"); sem número = 0
+  function contagemAba(aba) {
+    const inp = document.querySelector(`input[id$="-segment-input-${aba}"]`);
+    const rot = inp && (inp.closest('label') || (inp.id && document.querySelector(`label[for="${inp.id}"]`)) || inp.parentElement);
+    if (!rot) return null;
+    const n = (texto(rot).match(/^\s*(\d+)/) || [])[1];
+    return n ? Number(n) : 0;
+  }
+  const abaAtual = () => (location.search.match(/filters=(TAB_[A-Z_]+)/) || [])[1] || 'TAB_TODAY';
+
+  // ---------- decisão (pura, testada) ----------
+  function decidir(lista, impressos, travas, agora) {
+    const imp = new Set(impressos.map(String));
+    const imprimir = lista.filter((c) => c.situacao === 'imprimir' && c.envio && !imp.has(c.envio)).slice(0, MAX_IMPRIMIR);
+    const emitir = lista.filter((c) => {
+      if (c.situacao !== 'emitir' || !/^https:\/\/[a-z]+\.mercadolivre\.com\.br\//.test(c.urlEmitir)) return false;
+      const tr = travas[c.venda];
+      return !tr || (tr.n < MAX_TENTATIVAS_NFE && agora - tr.quando > TRAVA_NFE);
+    });
+    const parados = lista.filter((c) => c.situacao === 'emitir' && (travas[c.venda] || {}).n >= MAX_TENTATIVAS_NFE);
+    const fiscais = lista.filter((c) => c.situacao === 'fiscal').map((c) => ({
+      pedido: c.venda, motivo: 'Anúncio sem dados fiscais: adicione NCM e origem para emitir a NF-e', quando: agora,
+      produtos: [{ id: 'ml-' + c.venda, nome: c.titulo || `Venda ${c.venda}`, url: c.urlFiscal }],
+    }));
+    const abertos = lista.filter((c) => c.situacao !== 'cancelada' && c.situacao !== 'devolucao').flatMap((c) => c.ids);
+    return { imprimir, emitir, parados, fiscais, abertos };
+  }
+
+  // ---------- quadrinho ----------
+  let quadro = null;
+  function mostrar(msg, ruim = false) {
+    if (globalThis.__TESTE__) return;
+    if (!quadro) {
+      quadro = document.createElement('div');
+      quadro.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;max-width:340px;padding:8px 12px;border-radius:8px;font:12px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.18);color:#fff';
+      document.body.appendChild(quadro);
+    }
+    quadro.style.background = ruim ? '#B91C1C' : '#166534';
+    const h = new Date().toTimeString().slice(0, 5);
+    quadro.textContent = `Automação Mercado Livre (${h}): ${msg}`;
+  }
+  const pendencia = (txt) => pedir({ tipo: 'pendencia', fonte: 'Mercado Livre', texto: txt || null });
+
+  // ---------- página da nota: clica Emitir NF-e uma vez ----------
+  async function naNota() {
+    const em = ler('-emitindo', null);
+    if (!em || Date.now() - em.quando > 5 * 60 * 1000) return; // não fomos nós que abrimos esta página
+    const voltar = () => { gravar('-emitindo', null); location.href = urlAba(em.aba || 'TAB_TODAY'); };
+    if (!em.clicado) {
+      let bt = null;
+      for (let i = 0; i < 40 && !bt; i++) { bt = [...document.querySelectorAll('main button')].reverse().find((b) => texto(b) === 'Emitir NF-e' && !b.disabled); if (!bt) await esperar(500); }
+      if (!bt) { mostrar(`venda ${em.venda}: a página da nota não abriu o botão Emitir NF-e`, true); await pendencia(`Venda ${em.venda}: não consegui emitir a NF-e (página mudou ou pediu dado). Emita à mão.`); await esperar(3000); return voltar(); }
+      gravar('-emitindo', { ...em, clicado: Date.now() });
+      mostrar(`emitindo a NF-e da venda ${em.venda}…`);
+      bt.click();
+    }
+    // espera o ML confirmar (sai da revisão) ou mostrar erro; até 60 s
+    for (let i = 0; i < 60; i++) {
+      await esperar(1000);
+      if (!/\/review/.test(location.pathname)) break;
+      const t = texto(document.querySelector('main') || document.body);
+      if (/n[ãa]o foi poss[íi]vel|ocorreu um erro|tente novamente/i.test(t)) { await pendencia(`Venda ${em.venda}: o Mercado Livre recusou a NF-e. Confira a venda.`); break; }
+    }
+    voltar();
+  }
+
+  // ---------- rodada na lista ----------
+  async function naLista() {
+    const { mlAuto } = await chrome.storage.local.get('mlAuto');
+    if (!mlAuto || !mlAuto.dono) return;
+    const aba = abaAtual();
+    // espera a lista carregar (cartões estáveis e o número da aba)
+    let lista = [], n = null;
+    for (let i = 0; i < 30; i++) {
+      await esperar(1000);
+      n = contagemAba(aba);
+      const agora = cartoes();
+      if (n !== null && agora.length === lista.length && (agora.length === Math.min(n, 50))) { lista = agora; break; }
+      lista = agora;
+    }
+    const sinal = () => chrome.storage.local.set({ mlSinal: Date.now() });
+    await sinal();
+    const completo = n !== null && n <= 50 && lista.length === n;
+    if (!completo) {
+      mostrar(n === null ? 'não reconheci a tela de vendas (login ou página mudou)' : `li ${lista.length} de ${n} vendas; não vou agir às cegas`, true);
+      await chrome.storage.local.set({ mlConferencia: { res: 'sem-ml', quando: Date.now() } });
+      await esperar(INTERVALO);
+      location.href = urlAba(ABAS[0]);
+      return;
+    }
+    const r = await pedir({ tipo: 'mlImpressos' });
+    const travas = lerL('-travas', {});
+    const d = decidir(lista, (r && r.envios) || [], travas, Date.now());
+    let feitas = 0;
+    if (r && r.ok) {
+      for (const c of d.imprimir) {
+        // a lista pode ter sido redesenhada depois da etiqueta anterior: acha o cartão de novo pelo envio
+        const row = [...document.querySelectorAll('.sc-row')].find((x) => texto(x).includes(c.envio));
+        const btImp = row && lerCartao(row).botaoImprimir;
+        if (!btImp) continue;
+        btImp.click();
+        let janela = null;
+        for (let i = 0; i < 20 && !janela; i++) { await esperar(500); janela = [...document.querySelectorAll('.browser_print_container, .andes-modal')].find((m) => /Imprimir/i.test(texto(m)) && m.getClientRects().length); }
+        if (!janela || !/ponte local/i.test(texto(janela))) {
+          mostrar('a impressora "Termica 10x15 (ponte local)" não apareceu na janela do Mercado Livre', true);
+          await pendencia('Mercado Livre não mostra a impressora da ponte. Confira Preferências de venda > impressão (Impressora térmica, ZPL, imprimir pelo navegador).');
+          const fechar = janela && janela.querySelector('button[aria-label="Fechar"]'); if (fechar) fechar.click();
+          break;
+        }
+        const bt = [...janela.querySelectorAll('button')].find((b) => texto(b) === 'Imprimir');
+        if (bt) { bt.click(); feitas++; }
+        await esperar(4000);
+      }
+    }
+    // pendências de dado fiscal e notas que não saíram
+    await chrome.storage.local.set({ mlFiscais: d.fiscais, mlConferencia: { res: r && r.ok ? 'ok' : 'sem-ponte', quando: Date.now() } });
+    if (d.parados.length) await pendencia(`${d.parados.length} venda(s) sem NF-e depois de ${MAX_TENTATIVAS_NFE} tentativas: ${d.parados.map((c) => c.venda).join(', ')}`);
+    else await pendencia(null);
+    // pedidos em aberto desta aba; com as duas abas lidas há pouco, a ponte solta da separação o que saiu
+    const leituras = ler('-abertos', {});
+    leituras[aba] = { pedidos: d.abertos, quando: Date.now() };
+    gravar('-abertos', leituras);
+    if (ABAS.every((a) => leituras[a] && Date.now() - leituras[a].quando < 5 * 60 * 1000)) {
+      const pedidos = [...new Set(ABAS.flatMap((a) => leituras[a].pedidos))];
+      await pedir({ tipo: 'abertos', loja: 'mercadoLivre', pedidos, completo: true });
+    }
+    mostrar(`${lista.length} venda(s) em ${aba === 'TAB_TODAY' ? 'Envios de hoje' : 'Próximos dias'}${feitas ? `, ${feitas} etiqueta(s) impressa(s)` : ''}${d.fiscais.length ? `, ${d.fiscais.length} sem dados fiscais` : ''}`);
+    // uma NF-e por vez: abre a revisão nesta aba; volta para a lista depois
+    const c = d.emitir[0];
+    if (c) {
+      travas[c.venda] = { n: ((travas[c.venda] || {}).n || 0) + 1, quando: Date.now() };
+      gravarL('-travas', travas);
+      gravar('-emitindo', { venda: c.venda, aba, quando: Date.now() });
+      location.href = c.urlEmitir;
+      return;
+    }
+    await sinal();
+    const proxima = aba === ABAS[0] ? ABAS[1] : ABAS[0];
+    await esperar(proxima === ABAS[1] ? 3000 : INTERVALO);
+    location.href = urlAba(proxima);
+  }
+
+  async function iniciar() {
+    const r = await pedir({ tipo: 'souAuto', loja: 'mercadoLivre' });
+    if (!r || !r.sou) return;
+    if (NA_NOTA) return naNota();
+    if (NA_LISTA) return naLista();
+  }
+  if (globalThis.__TESTE__) globalThis.__teste = { situacao, lerCartao, decidir, contagemAba, urlAba, MAX_TENTATIVAS_NFE, TRAVA_NFE };
+  else iniciar().catch((e) => mostrar(`parou: ${e.message}`, true));
+})();

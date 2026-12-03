@@ -9,10 +9,11 @@ const vm = require('vm');
 
 const codigo = fs.readFileSync(path.join(__dirname, '..', 'extensao-chrome', 'background.js'), 'utf8');
 
-function montar({ agora, ttAuto, abaExiste = true, sessao: sess = { ttAba: 7 }, abas: abasIni }) {
-  const local = { ttAuto };
+function montar({ agora, ttAuto, mlAuto, abaExiste = true, sessao: sess = { ttAba: 7 }, abas: abasIni }) {
+  const local = { ttAuto, mlAuto };
   const sessao = { ...sess };
-  const chamadas = { update: [], create: [], remove: [], group: [] };
+  const chamadas = { update: [], create: [], remove: [], group: [], ungroup: [] };
+  let proxId = 99;
   // abas abertas: por padrão a 7 (dona) já no grupo
   const abas = new Map((abasIni || (abaExiste ? [{ id: 7, groupId: 1 }] : [])).map((a) => [a.id, { url: 'https://seller-br.tiktok.com/order', pinned: false, groupId: -1, windowId: 1, ...a }]));
   const grupos = new Map([[1, { id: 1, title: 'Automação TikTok', windowId: 1 }]]);
@@ -28,7 +29,8 @@ function montar({ agora, ttAuto, abaExiste = true, sessao: sess = { ttAba: 7 }, 
     tabs: {
       get: async (id) => { const t = abas.get(id); if (!t) throw new Error('sem aba'); return { ...t }; },
       update: async (id, o) => { if (o.url) chamadas.update.push([id, o.url]); Object.assign(abas.get(id), o); },
-      create: async (o) => { chamadas.create.push(o.url); const t = { id: 99, url: o.url, pinned: !!o.pinned, groupId: -1, windowId: 1 }; abas.set(99, t); return { ...t }; },
+      create: async (o) => { chamadas.create.push(o.url); const t = { id: proxId++, url: o.url, pinned: !!o.pinned, groupId: -1, windowId: 1 }; abas.set(t.id, t); return { ...t }; },
+      ungroup: async (ids) => { for (const i of [].concat(ids)) { chamadas.ungroup.push(i); abas.get(i).groupId = -1; } },
       query: async (q) => {
         const casa = (u) => [].concat(q.url).some((p) => new RegExp('^' + p.replace(/[.?]/g, '\\$&').replace(/\*/g, '.*') + '$').test(u));
         return [...abas.values()].filter((t) => (q.groupId === undefined || t.groupId === q.groupId) && (q.pinned === undefined || t.pinned === q.pinned) && (!q.url || casa(t.url))).map((t) => ({ ...t }));
@@ -94,7 +96,8 @@ function montar({ agora, ttAuto, abaExiste = true, sessao: sess = { ttAba: 7 }, 
   assert.strictEqual(m.chamadas.create.length, 0, 'não abre aba nova quando já existe uma');
   assert.deepStrictEqual(m.chamadas.remove.sort(), [2, 3, 4], 'fecha as fixadas sobrando');
   assert.strictEqual(m.sessao.ttAba, 1, 'adota a que já existe');
-  assert.ok(!m.abas.get(1).pinned && m.abas.get(1).groupId === 1, 'aba vai para o grupo Automação TikTok');
+  assert.ok(!m.abas.get(1).pinned && m.abas.get(1).groupId === 1, 'aba vai para o grupo da automação');
+  assert.strictEqual(m.grupos.get(1).title, 'Automação', 'grupo antigo "Automação TikTok" renomeado');
   // de novo, várias rodadas: continua uma só
   for (let i = 0; i < 5; i++) { agora.t += 60_000; await m.tique(); }
   assert.deepStrictEqual([m.abas.size, m.chamadas.create.length], [1, 0], 'continua uma aba só');
@@ -123,8 +126,32 @@ function montar({ agora, ttAuto, abaExiste = true, sessao: sess = { ttAba: 7 }, 
   m.grupos.set(50, { id: 50, title: 'Meu grupo', windowId: 1 });
   await m.tique();
   const titulo = (id) => (m.grupos.get(m.abas.get(id).groupId) || {}).title;
-  assert.deepStrictEqual([titulo(20), titulo(21), titulo(22), titulo(23), titulo(7), m.abas.get(24).groupId], ['Mercado Livre', 'Mercado Livre', 'TikTok Shop', 'Meu grupo', 'Automação TikTok', -1], 'cada loja no seu grupo');
+  assert.deepStrictEqual([titulo(20), titulo(21), titulo(22), titulo(23), titulo(7), m.abas.get(24).groupId], ['Mercado Livre', 'Mercado Livre', 'TikTok Shop', 'Meu grupo', 'Automação', -1], 'cada loja no seu grupo');
   assert.deepStrictEqual(m.chamadas.remove, [], 'agrupar não fecha nada');
 
-  console.log('ok aba da automação: recarrega quando trava, sem loop, uma aba só no grupo');
+  // 02/12: Mercado Livre ligado no app: abre a aba dele no MESMO grupo da do TikTok
+  m = montar({ agora, ttAuto: { dono: 'aba-1', quando: agora.t }, mlAuto: { dono: 'app', quando: agora.t } });
+  await m.tique();
+  assert.strictEqual(m.chamadas.create.length, 1, 'abre a aba do Mercado Livre');
+  assert.ok(/vendedores\.mercadolivre\.com\.br\/vendas\/omni\/lista/.test(m.chamadas.create[0]));
+  assert.strictEqual(m.abas.get(99).groupId, 1, 'aba do ML no grupo Automação, junto com a do TikTok');
+  assert.strictEqual(m.sessao.mlAba, 99);
+  // rodadas seguintes: continua uma aba de cada loja
+  for (let i = 0; i < 3; i++) { agora.t += 60_000; await m.tique(); }
+  assert.deepStrictEqual([m.abas.size, m.chamadas.create.length], [2, 1], 'uma aba de cada loja');
+  // aba que a pessoa abriu a partir do grupo (o Chrome põe no mesmo grupo): sai do grupo, nunca é fechada
+  m.abas.set(60, { id: 60, url: 'https://www.mercadolivre.com.br/anuncios/MLB1/modificar', pinned: false, groupId: 1, windowId: 1 });
+  agora.t += 60_000; await m.tique();
+  assert.deepStrictEqual([m.abas.has(60), m.chamadas.ungroup, (m.grupos.get(m.abas.get(60).groupId) || {}).title, m.chamadas.remove], [true, [60], 'Mercado Livre', []], 'aba da pessoa sai da Automação e vai para o grupo da loja, nunca é fechada');
+  // cópia da lista de vendas no grupo (extensão recarregada): fecha a sobra
+  m.abas.set(61, { id: 61, url: 'https://vendedores.mercadolivre.com.br/vendas/omni/lista?filters=TAB_NEXT_DAYS', pinned: false, groupId: 1, windowId: 1 });
+  agora.t += 60_000; await m.tique();
+  assert.deepStrictEqual(m.chamadas.remove, [61], 'cópia da automação do ML fechada');
+  // ML desligado no app: fecha só a aba dele; a do TikTok continua
+  m = montar({ agora, ttAuto: { dono: 'aba-1', quando: agora.t }, mlAuto: { dono: null }, sessao: { ttAba: 7, mlAba: 8 },
+    abas: [{ id: 7, groupId: 1 }, { id: 8, groupId: 1, url: 'https://vendedores.mercadolivre.com.br/vendas/omni/lista?filters=TAB_TODAY' }] });
+  await m.tique();
+  assert.deepStrictEqual([m.chamadas.remove, m.abas.has(7), m.chamadas.create.length], [[8], true, 0], 'ML desligado fecha só a aba dele');
+
+  console.log('ok aba da automação: recarrega quando trava, sem loop, uma aba por loja no grupo Automação');
 })().catch((e) => { console.error(e); process.exit(1); });
