@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pedidos import (ErroImportacao, chave_item, finais_unicos, liberar_pelas_etiquetas, nome_proprio, ordenar_separacao, secoes_separacao, extrair_xlsx, importar_documento, mesclar,
-                     pacotes_parciais, quantidade, selecionar_codigo)
+                     pacotes_parciais, quantidade, selecionar_codigo, grades)
 from pdf_checklist import gerar_pdf
 
 
@@ -300,6 +300,26 @@ class TestPedidos(unittest.TestCase):
             self.assertTrue(gerar_pdf(lista).startswith(b'%PDF-'))
         with self.assertRaises(ValueError):
             gerar_pdf([])
+
+
+    def test_ler_xlsx_sem_docling(self):
+        # 03/12/2026: o pacote vai para computadores sem Docling; o XLSX é lido só com o Python
+        import io, zipfile as zf
+        from pedidos import ler_xlsx
+        ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        buf = io.BytesIO()
+        with zf.ZipFile(buf, 'w') as z:
+            z.writestr('[Content_Types].xml', '<Types/>')
+            z.writestr('xl/workbook.xml', f'<workbook {ns} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets></workbook>')
+            z.writestr('xl/_rels/workbook.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>')
+            z.writestr('xl/sharedStrings.xml', f'<sst {ns}><si><t>Order ID</t></si><si><r><t>Prod</t></r><r><t>uct Name</t></r></si></sst>')
+            z.writestr('xl/worksheets/sheet1.xml', f'<worksheet {ns}><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c></row>'
+                       '<row r="2"><c r="A2"><v>587350241776600631</v></c><c r="B2"><v>2.0</v></c><c r="C2" t="inlineStr"><is><t>Kit</t></is></c></row></sheetData></worksheet>')
+        doc = ler_xlsx(buf.getvalue())
+        grade = next(grades(doc))
+        self.assertEqual(grade, [['Order ID', '', 'Product Name'], ['587350241776600631', '2', 'Kit']])
+        with self.assertRaises(ErroImportacao):
+            ler_xlsx(b'nao e zip')
 
     @unittest.skipUnless(os.getenv('SEPARACAO_TESTAR_ARQUIVOS') == '1', 'Integração real opcional via Docling')
     def test_planilhas_reais_via_docling(self):

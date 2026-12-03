@@ -19,7 +19,8 @@ function iniciar(c) { ctx = { ...ctx, ...c }; }
 
 // Mesmo critério do "Abrir Separação.command": um Python que tenha ReportLab.
 function acharPython(pasta) {
-  const candidatos = [process.env.SEPARACAO_PYTHON, path.join(pasta, '.venv/bin/python3'),
+  // runtime/python: o Python com ReportLab que vem no instalador (03/12/2026)
+  const candidatos = [process.env.SEPARACAO_PYTHON, path.join(pasta, '..', 'runtime', 'python', 'bin', 'python3'), path.join(pasta, '.venv/bin/python3'),
     path.join(os.homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3'),
     '/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3'];
   for (const c of candidatos) {

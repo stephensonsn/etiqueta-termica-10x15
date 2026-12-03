@@ -9,7 +9,15 @@ ETIQUETA TÉRMICA 10x15 — instalação no macOS
    - Bluetooth: abra o painel no Google Chrome e clique em "Escolher impressora".
 3. No Mercado Livre: Preferências de venda > Impressora térmica, formato ZPL, e ligue
    "Imprimir pelo navegador". Depois é só clicar em Imprimir etiquetas.
-4. Na Shopee: gere a etiqueta "Térmica ZPL". O arquivo baixado imprime sozinho.
+4. Impressão automática do TikTok Shop e do Mercado Livre (emite a NF-e e imprime sozinho):
+   no Google Chrome, abra chrome://extensions, ligue "Modo do desenvolvedor", clique em
+   "Carregar sem compactação" e escolha a pasta
+   ~/Library/Application Support/EtiquetaTermica/extensao-chrome
+   Em Detalhes > Acesso ao site, escolha "Em todos os sites". Depois ligue as lojas em
+   Configurações > Impressão automática no app. A extensão se atualiza sozinha a cada versão nova.
+5. Separação do dia (checklist A4): no app, menu Separação, importe as planilhas do Mercado Livre
+   e do TikTok. Já vem pronta; não precisa instalar nada.
+6. Na Shopee: gere a etiqueta "Térmica ZPL". O arquivo baixado imprime sozinho.
 
 Painel: http://127.0.0.1:9100/painel
 Para remover: dois cliques em "Desinstalar.command".

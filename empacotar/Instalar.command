@@ -42,7 +42,26 @@ xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
 # conector Bluetooth pronto só serve se for da arquitetura deste Mac; senão o instalador tenta compilar
 lipo -archs "$DEST/conector-bluetooth/conector-bluetooth" 2>/dev/null | grep -qw "$(uname -m)" || rm -f "$DEST/conector-bluetooth/conector-bluetooth"
 chmod +x "$DEST/instalar.sh" "$DEST/runtime/node" "$DEST/conector-bluetooth/conector-bluetooth" 2>/dev/null || true
+# Python com ReportLab da separação (checklist A4): vem pronto no instalador, um por arquitetura
+if [ -f "$AQUI/python/python-$ARQ.tar.gz" ]; then
+  rm -rf "$DEST/runtime/python" && tar -xzf "$AQUI/python/python-$ARQ.tar.gz" -C "$DEST/runtime" \
+    && xattr -dr com.apple.quarantine "$DEST/runtime/python" 2>/dev/null || true
+  "$DEST/runtime/python/bin/python3" -c 'import reportlab' 2>/dev/null && echo "  [ok]    Separação (checklist A4) pronta" \
+    || echo "  [falta] O Python da separação não abriu; a impressão funciona, o checklist A4 não"
+fi
 NODE="$DEST/runtime/node" bash "$DEST/instalar.sh"
+# extensão do Chrome: automação do TikTok e do Mercado Livre (emite a NF-e e imprime sozinho)
+EXT="$DEST/extensao-chrome"
+if [ -d "/Applications/Google Chrome.app" ] && [ -f "$EXT/manifest.json" ]; then
+  echo
+  echo "Falta um passo no Chrome (uma vez só), para a impressão automática do TikTok e do Mercado Livre:"
+  echo "  1. Na página que abriu, ligue 'Modo do desenvolvedor' (canto superior direito)."
+  echo "  2. Clique em 'Carregar sem compactação' e escolha a pasta que abriu no Finder (extensao-chrome)."
+  echo "  3. Em Detalhes da extensão > Acesso ao site, escolha 'Em todos os sites'."
+  echo "  Depois disso ela se atualiza sozinha a cada nova versão."
+  open -R "$EXT/manifest.json" 2>/dev/null || true
+  open -a "Google Chrome" "chrome://extensions" 2>/dev/null || true
+fi
 echo
 echo "Pronto. O painel abre no navegador: escolha a conexão e imprima a etiqueta de teste."
 echo "Pode fechar esta janela."

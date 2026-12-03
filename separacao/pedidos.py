@@ -100,7 +100,7 @@ def comando_docling():
     raise ErroImportacao('Docling não encontrado. Configure DOCLING_CLI com o caminho do executável local.')
 
 
-def extrair_xlsx(conteudo):
+def extrair_xlsx_docling(conteudo):
     if len(conteudo) > 12 * 1024 * 1024:
         raise ErroImportacao('Cada planilha pode ter no máximo 12 MB.')
     with tempfile.TemporaryDirectory(prefix='separacao-docling-') as pasta:
@@ -123,6 +123,105 @@ def extrair_xlsx(conteudo):
         if resultado.returncode or not caminho.exists():
             raise ErroImportacao('O Docling não conseguiu ler a planilha. Verifique se o XLSX abre normalmente e não tem senha.')
         return json.loads(caminho.read_text())
+
+# ---------- leitura do XLSX só com o Python (03/12/2026) ----------
+# A separação lia a planilha pelo Docling instalado só neste Mac; no pacote para outros computadores não
+# há Docling. O XLSX é um zip de XML: cada aba vira uma grade no mesmo formato que o Docling devolvia
+# ({'tables': [{'data': {num_rows, num_cols, table_cells}}]}), e o resto do código não muda.
+_NS = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+_NS_REL = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
+
+
+def _coluna(ref):
+    n = 0
+    for letra in re.match(r'[A-Z]+', ref).group(0):
+        n = n * 26 + ord(letra) - 64
+    return n - 1
+
+
+def _texto_rico(no):
+    return ''.join(t.text or '' for t in no.iter(_NS + 't'))
+
+
+def _numero(valor):
+    try:
+        d = Decimal(valor)
+    except InvalidOperation:
+        return valor
+    if d == d.to_integral_value():
+        return str(int(d))
+    return format(d.normalize(), 'f')
+
+
+def ler_xlsx(conteudo):
+    import io
+    import xml.etree.ElementTree as ET
+    if len(conteudo) > 12 * 1024 * 1024:
+        raise ErroImportacao('Cada planilha pode ter no máximo 12 MB.')
+    try:
+        arquivo = zipfile.ZipFile(io.BytesIO(conteudo))
+    except zipfile.BadZipFile as exc:
+        raise ErroImportacao('XLSX inválido ou corrompido. Exporte novamente a planilha.') from exc
+    with arquivo:
+        nomes = set(arquivo.namelist())
+        if '[Content_Types].xml' not in nomes or 'xl/workbook.xml' not in nomes:
+            raise ErroImportacao('O arquivo não é uma planilha XLSX válida.')
+        if sum(z.file_size for z in arquivo.infolist()) > 120 * 1024 * 1024:
+            raise ErroImportacao('Planilha expandida muito grande. Exporte um lote menor.')
+        try:
+            compartilhados = []
+            if 'xl/sharedStrings.xml' in nomes:
+                raiz = ET.fromstring(arquivo.read('xl/sharedStrings.xml'))
+                compartilhados = [_texto_rico(si) for si in raiz.iter(_NS + 'si')]
+            alvos = {}
+            if 'xl/_rels/workbook.xml.rels' in nomes:
+                for r in ET.fromstring(arquivo.read('xl/_rels/workbook.xml.rels')):
+                    alvo = r.get('Target', '').lstrip('/')
+                    alvos[r.get('Id')] = alvo if alvo.startswith('xl/') else 'xl/' + alvo
+            livro = ET.fromstring(arquivo.read('xl/workbook.xml'))
+            abas = [alvos.get(a.get(_NS_REL + 'id')) for a in livro.iter(_NS + 'sheet')]
+            tabelas = []
+            for aba in abas:
+                if not aba or aba not in nomes:
+                    continue
+                celulas = {}
+                for c in ET.fromstring(arquivo.read(aba)).iter(_NS + 'c'):
+                    ref, tipo = c.get('r'), c.get('t')
+                    if not ref:
+                        continue
+                    v = c.find(_NS + 'v')
+                    if tipo == 's' and v is not None:
+                        texto = compartilhados[int(v.text)]
+                    elif tipo == 'inlineStr':
+                        texto = _texto_rico(c)
+                    elif v is None or v.text is None:
+                        continue
+                    elif tipo in ('str', 'e'):
+                        texto = v.text
+                    elif tipo == 'b':
+                        texto = 'TRUE' if v.text == '1' else 'FALSE'
+                    else:
+                        texto = _numero(v.text)
+                    linha = int(re.search(r'\d+', ref).group(0)) - 1
+                    celulas[(linha, _coluna(ref))] = texto
+                if not celulas:
+                    continue
+                num_rows = max(l for l, _ in celulas) + 1
+                num_cols = max(c for _, c in celulas) + 1
+                if num_rows * num_cols > 2_000_000:
+                    raise ErroImportacao('Planilha muito grande. Exporte um lote menor de pedidos.')
+                tabelas.append({'data': {'num_rows': num_rows, 'num_cols': num_cols, 'table_cells': [
+                    {'start_row_offset_idx': l, 'start_col_offset_idx': c, 'text': t} for (l, c), t in celulas.items()]}})
+        except (ET.ParseError, KeyError, ValueError, IndexError) as exc:
+            raise ErroImportacao('Não consegui ler a planilha. Verifique se o XLSX abre normalmente e não tem senha.') from exc
+    return {'tables': tabelas, 'texts': []}
+
+
+def extrair_xlsx(conteudo):
+    # Docling só se for pedido (SEPARACAO_DOCLING=1); o padrão é a leitura própria, que vai em qualquer computador
+    if os.environ.get('SEPARACAO_DOCLING') == '1':
+        return extrair_xlsx_docling(conteudo)
+    return ler_xlsx(conteudo)
 
 
 def quantidade(valor):

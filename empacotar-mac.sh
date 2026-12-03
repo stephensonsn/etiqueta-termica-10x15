@@ -2,12 +2,15 @@
 # Monta o instalador do macOS (.dmg): programa, dependências e o conector Bluetooth já compilado
 # (Apple Silicon e Intel). O Node.js oficial é baixado pelo instalador na hora (baixar-node.sh),
 # o que deixa o .dmg com poucos MB. Com NODE_EMBUTIDO=1 ele vai dentro, para instalar sem internet.
+# Leva também um Python com ReportLab para a separação (Apple Silicon e Intel) e a extensão do Chrome.
 # Uso: ./empacotar-mac.sh        Saída: dist/EtiquetaTermica-<versão>.dmg
 # Idempotente: reaproveita o que já foi baixado em build/cache.
 set -euo pipefail
 RAIZ="$(cd "$(dirname "$0")" && pwd)"
 VERSAO="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$RAIZ/package.json" | head -1)"
 NODE_V="v22.21.1"
+PY_V="3.12.16"; PY_TAG="20261110"; REPORTLAB_V="4.4.9"
+PY_BASE="https://github.com/astral-sh/python-build-standalone/releases/download/$PY_TAG"
 CACHE="$RAIZ/build/cache"; PALCO="$RAIZ/build/dmg/Etiqueta Termica 10x15"
 REG="$RAIZ/build/empacotar.log"
 mkdir -p "$CACHE" "$RAIZ/dist"; : > "$REG"
@@ -44,6 +47,31 @@ if [ "${NODE_EMBUTIDO:-0}" = 1 ]; then
 fi
 ( cd "$RAIZ" && git ls-files -z | grep -zv -E '^(empacotar|docs|teste|web)/|^empacotar-mac\.sh$|^\.gitignore$' | xargs -0 -I{} rsync -R {} "$PALCO/app/" )
 ( cd "$PALCO/app" && "$(command -v npm)" ci --omit=dev --no-audit --no-fund >>"$REG" 2>&1 )
+
+passo "Python $PY_V com ReportLab para a separação (Apple Silicon e Intel)"
+# A separação (checklist A4) é Python. O Mac não traz Python com ReportLab: vai um Python independente
+# (python-build-standalone, conferido pela soma SHA-256) com o ReportLab já instalado, um por arquitetura.
+baixar "$PY_BASE/SHA256SUMS" "$CACHE/SHA256SUMS-py-$PY_TAG"
+mkdir -p "$PALCO/python"
+for a in aarch64:arm64:macosx_11_0_arm64 x86_64:x64:macosx_10_13_x86_64; do
+  IFS=: read -r pa na plat <<<"$a"
+  arq="cpython-$PY_V+$PY_TAG-$pa-apple-darwin-install_only.tar.gz"
+  baixar "$PY_BASE/${arq//+/%2B}" "$CACHE/$arq"
+  esperado="$(awk -v f="$arq" '$2==f{print $1}' "$CACHE/SHA256SUMS-py-$PY_TAG")"
+  obtido="$(shasum -a 256 "$CACHE/$arq" | cut -d' ' -f1)"
+  [ -n "$esperado" ] && [ "$esperado" = "$obtido" ] || { passo "ERRO: soma de verificação não confere para $arq"; rm -f "$CACHE/$arq"; exit 1; }
+  rm -rf "$RAIZ/build/py-$na"; mkdir -p "$RAIZ/build/py-$na"
+  tar -xzf "$CACHE/$arq" -C "$RAIZ/build/py-$na"
+done
+# o pip do Python Apple Silicon instala o ReportLab (e o Pillow, que é binário) para cada arquitetura
+for a in arm64:macosx_11_0_arm64 x64:macosx_10_13_x86_64; do
+  IFS=: read -r na plat <<<"$a"
+  "$RAIZ/build/py-arm64/python/bin/python3" -m pip install --quiet --disable-pip-version-check --only-binary=:all: \
+    --platform "$plat" --python-version 3.12 --implementation cp --target "$RAIZ/build/py-$na/python/lib/python3.12/site-packages" \
+    "reportlab==$REPORTLAB_V" >>"$REG" 2>&1 || { passo "ERRO: não instalei o ReportLab para $na"; exit 1; }
+  ( cd "$RAIZ/build/py-$na" && tar -czf "$PALCO/python/python-$na.tar.gz" python )
+done
+"$RAIZ/build/py-arm64/python/bin/python3" -c 'import reportlab; from zoneinfo import ZoneInfo' >>"$REG" 2>&1 || { passo "ERRO: o Python embutido não abre o ReportLab"; exit 1; }
 
 passo "conector Bluetooth universal (Apple Silicon + Intel)"
 BT="$PALCO/app/conector-bluetooth"
