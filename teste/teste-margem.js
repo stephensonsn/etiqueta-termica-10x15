@@ -57,5 +57,30 @@ function doTspl(buf) {
   // margem desligada (margemSeguraMm: 0) imprime como veio
   assert.deepStrictEqual(bordas(doTspl(e.paraTsplCompacto(et.img, { margemSeguraMm: 0 }))), antes, 'margem 0 = como veio');
 
+  // 02/12 (TikTok/iMile, pedido da Eliane): moldura de borda a borda atravessando a faixa das barras e
+  // texto grande ("8997") ao lado das barras começando no meio da altura. Antes: a moldura era
+  // recolocada fora do lugar e a parte de baixo das barras saía desalinhada (código ilegível).
+  const cod0 = lerCodigos(et.img)[0];
+  const yRef = Math.round((cod0.y0 + cod0.y1) / 2);
+  const linhaBarras = et.img.bits.slice(yRef * 800, yRef * 800 + 800);
+  let bx0 = 800, bx1 = -1; for (let x = 0; x < 800; x++) if (linhaBarras[x]) { if (x < bx0) bx0 = x; bx1 = x; }
+  const t = { l: 800, a: 1200, bits: new Uint8Array(800 * 1200) };
+  const pinta = (xa, ya, xb, yb) => { for (let y = ya; y <= yb; y++) t.bits.fill(1, y * 800 + xa, y * 800 + xb + 1); };
+  pinta(40, 60, 760, 62); pinta(40, 1140, 760, 1142); pinta(40, 60, 42, 1142); pinta(758, 60, 760, 1142); // moldura
+  for (let y = 700; y < 800; y++) for (let x = bx0; x <= bx1; x++) t.bits[y * 800 + x - bx0 + 70] = linhaBarras[x]; // barras
+  pinta(560, 750, 720, 840); // "8997" ao lado, começa no meio das barras
+  const tp = e.protegerMargem(t);
+  assert.ok(bordas(tp).esq >= 56 && bordas(tp).dir >= 56, 'moldura também dentro da margem');
+  // as barras saem com a largura original, iguais ponto a ponto, em todas as linhas da faixa reduzida
+  const alvo = Array.from(linhaBarras.slice(bx0, bx1 + 1)).join('');
+  const linha = (y) => Array.from(tp.bits.slice(y * 800, y * 800 + 800)).join('');
+  let linhasBoas = 0, xs = new Set();
+  for (let y = 680; y < 820; y++) { const i = linha(y).indexOf(alvo); if (i >= 0) { linhasBoas++; xs.add(i); } }
+  assert.ok(linhasBoas >= 85, `barras inteiras na altura toda (${linhasBoas} linhas)`);
+  assert.strictEqual(xs.size, 1, 'todas as linhas das barras no mesmo lugar (sem degrau)');
+  // nenhuma linha vertical da moldura sobrando fora do lugar reduzido
+  let sobra = 0; for (let y = 700; y < 800; y++) for (let x = 0; x < 56; x++) sobra += tp.bits[y * 800 + x];
+  assert.strictEqual(sobra, 0, 'moldura não reaparece na margem');
+
   console.log('ok margem de segurança: 7 mm de cada lado, códigos de barras intactos');
 })().catch((err) => { console.error(err); process.exit(1); });

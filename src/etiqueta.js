@@ -275,23 +275,38 @@ function deslocar(img, dx, dy) {
 // falharia): cada faixa de barras é recolocada inteira, no centro do lugar reduzido.
 // Idempotente: imagem já dentro da margem volta igual. Arte de borda a borda (régua) fica como está.
 const MARGEM_SEGURA_MM = 7;
+// Faixas de código de barras: só as colunas das barras (o grupo denso de transições; linhas da
+// moldura e textos ao lado ficam de fora) e todas as linhas em que essas colunas se repetem, mesmo
+// que ao lado comece um texto (02/12: o "8997" grande da iMile ao lado das barras cortava a faixa
+// pela metade e a parte de baixo das barras saía desalinhada; a moldura entrava na faixa e era
+// recolocada fora do lugar).
+function colunasDeBarras(b, L, y) {
+  const trans = [];
+  for (let x = 1; x < L; x++) if (b[y * L + x] !== b[y * L + x - 1]) trans.push(x);
+  if (trans.length < 40) return null;
+  // grupos de transições com vãos de até 18 pontos (barra mais larga do Code128 = 4 módulos) (zona de silêncio separa a barra da moldura)
+  let melhor = null, ini = 0;
+  for (let i = 1; i <= trans.length; i++) {
+    if (i === trans.length || trans[i] - trans[i - 1] > 18) {
+      if (i - ini >= 40 && (!melhor || i - ini > melhor.n)) melhor = { n: i - ini, x0: trans[ini], x1: trans[i - 1] - 1 };
+      ini = i;
+    }
+  }
+  return melhor;
+}
 function faixasDeBarras(img) {
   const { l: L, a: A, bits: b } = img;
   const faixas = [];
-  let ini = -1;
-  const igualAnterior = (y) => { for (let x = 0; x < L; x++) if (b[y * L + x] !== b[(y - 1) * L + x]) return false; return true; };
-  const transicoes = (y) => { let n = 0; for (let x = 1; x < L; x++) if (b[y * L + x] !== b[y * L + x - 1]) n++; return n; };
-  for (let y = 1; y <= A; y++) {
-    const ok = y < A && transicoes(y) >= 40 && igualAnterior(y);
-    if (ok && ini < 0) ini = y - 1;
-    if (!ok && ini >= 0) {
-      if (y - ini >= 25) {
-        let x0 = L, x1 = -1;
-        for (let x = 0; x < L; x++) if (b[ini * L + x]) { if (x < x0) x0 = x; x1 = x; }
-        faixas.push({ y0: ini, y1: y - 1, x0, x1 });
-      }
-      ini = -1;
-    }
+  const igual = (y, x0, x1) => { for (let x = x0; x <= x1; x++) if (b[y * L + x] !== b[(y - 1) * L + x]) return false; return true; };
+  let y = 1;
+  while (y < A) {
+    const c = colunasDeBarras(b, L, y);
+    if (!c || !igual(y, c.x0, c.x1)) { y++; continue; }
+    let y0 = y - 1, y1 = y;
+    while (y0 > 0 && igual(y0, c.x0, c.x1)) y0--;
+    while (y1 + 1 < A && igual(y1 + 1, c.x0, c.x1)) y1++;
+    if (y1 - y0 + 1 >= 25) faixas.push({ y0, y1, x0: c.x0, x1: c.x1 });
+    y = y1 + 1;
   }
   return faixas;
 }
@@ -315,14 +330,18 @@ function protegerMargem(img, mm = MARGEM_SEGURA_MM) {
       if (sx >= 0 && sx < L && b[sy * L + sx]) out[ny * L + nx] = 1;
     }
   }
+  // barras: largura original (o leitor depende da largura de cada barra), altura reduzida como o
+  // resto (repetir linha iguais não muda a leitura) e centradas no lugar reduzido. Só as colunas
+  // das barras, com 4 pontos de zona de silêncio de cada lado, são apagadas e redesenhadas.
   for (const z of faixasDeBarras(img)) {
-    const w = z.x1 - z.x0 + 1, h = z.y1 - z.y0 + 1;
+    const w = z.x1 - z.x0 + 1;
     const dx = Math.round(((z.x0 + z.x1) / 2 - cx) * f + ncx - (w - 1) / 2);
-    const dy = Math.round(((z.y0 + z.y1) / 2 - cy) * f + cy - (h - 1) / 2);
-    if (dx < 0 || dx + w > L || dy < 0 || dy + h > A) continue;
-    for (let y = 0; y < h; y++) {
-      out.fill(0, (dy + y) * L + dx, (dy + y) * L + dx + w);
-      for (let x = 0; x < w; x++) if (b[(z.y0 + y) * L + z.x0 + x]) out[(dy + y) * L + dx + x] = 1;
+    if (dx < 0 || dx + w > L) continue;
+    const ny0 = Math.ceil((z.y0 - cy) * f + cy), ny1 = Math.floor((z.y1 - cy) * f + cy);
+    const a0 = Math.max(0, dx - 4), a1 = Math.min(L, dx + w + 4);
+    for (let ny = Math.max(0, ny0); ny <= Math.min(A - 1, ny1); ny++) {
+      out.fill(0, ny * L + a0, ny * L + a1);
+      for (let x = 0; x < w; x++) if (b[z.y0 * L + z.x0 + x]) out[ny * L + dx + x] = 1;
     }
   }
   return { l: L, a: A, bits: out };
