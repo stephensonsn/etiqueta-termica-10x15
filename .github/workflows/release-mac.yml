@@ -72,28 +72,6 @@ jobs:
         run: |
           python -m pip install --quiet "reportlab==4.4.9" "tzdata==2026.6" pytest
           echo "SEPARACAO_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
-          # Mac recém-ligado: a 1ª importação do ReportLab (compila .pyc, confere binários) passa de 30 s
-          # e estoura o tempo dos testes. Aquece antes, medindo.
-          time python -m compileall -q "$(python -c 'import os, reportlab; print(os.path.dirname(reportlab.__file__))')"
-          time python -c 'import reportlab.pdfgen.canvas, reportlab.platypus; from zoneinfo import ZoneInfo; ZoneInfo("America/Sao_Paulo")'
-          time python separacao/app.py --help >/dev/null 2>&1 || true
-
-      - name: Diagnóstico da separação no runner
-        continue-on-error: true
-        run: |
-          npm ci --no-audit --no-fund >/dev/null
-          cd separacao
-          time python -c 'import app'
-          python -X importtime -c 'import app' 2>&1 | sort -t'|' -k2 -n | tail -8
-          time python -c 'from urllib.request import urlopen
-          try: urlopen("http://127.0.0.1:9555/api/health", timeout=2)
-          except Exception as e: print(type(e).__name__, e)'
-          time python -c 'import urllib.request; print(urllib.request.getproxies())'
-          cd ..
-          SEPARACAO_TOKEN=x python separacao/app.py --port 9555 --no-browser > "$RUNNER_TEMP/sep.txt" 2>&1 &
-          for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; curl -sS -m 3 -H 'X-Session-Token: x' http://127.0.0.1:9555/api/health && break; done; echo
-          cat "$RUNNER_TEMP/sep.txt"; kill %1 || true
-          time node teste/teste-folha.js
 
       - name: Testes da ponte (Node)
         run: |

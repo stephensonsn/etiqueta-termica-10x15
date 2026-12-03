@@ -10,6 +10,7 @@ import os
 import re
 from pathlib import Path
 import secrets
+import socketserver
 import subprocess
 import threading
 import time
@@ -284,6 +285,18 @@ def vigiar_pai(pai):
             os._exit(0)
 
 
+class Servidor(ThreadingHTTPServer):
+    """ThreadingHTTPServer sem a consulta de DNS do nome da máquina (socket.getfqdn) ao abrir a porta.
+
+    03/12/2026: no Mac do GitHub essa consulta levou ~35 s, e a porta só passa a escutar depois dela;
+    em Mac com DNS lento a separação demorava o mesmo para abrir. Só escutamos em 127.0.0.1.
+    """
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def main():
     parser = argparse.ArgumentParser(description='Checklist de separação local')
     parser.add_argument('--port', type=int, default=9175)
@@ -301,7 +314,7 @@ def main():
             webbrowser.open(url)
         return
     try:
-        server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
+        server = Servidor(('127.0.0.1', args.port), Handler)
     except OSError:
         print(f'A porta {args.port} está ocupada por outro programa. Execute com --port 9176.')
         raise SystemExit(1)

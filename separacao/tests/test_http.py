@@ -16,7 +16,7 @@ from pedidos import importar_documento
 class TestHTTP(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = app.ThreadingHTTPServer(('127.0.0.1', 0), app.Handler)
+        cls.server = app.Servidor(('127.0.0.1', 0), app.Handler)
         cls.port = cls.server.server_port
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
@@ -88,6 +88,19 @@ class TestHTTP(unittest.TestCase):
             self.assertEqual((status, second['duplicates'], second['added']), (200, 1, 0))
         self.assertEqual(self.call('/api/reset', {})[0], 200)
         self.assertEqual(app.STATE['items'], [])
+
+
+
+class TestServidorSemDNS(unittest.TestCase):
+    def test_abre_a_porta_sem_consultar_o_dns(self):
+        # 03/12/2026: getfqdn levou ~35 s no Mac do GitHub e a separação não respondia a tempo
+        with patch('socket.getfqdn', side_effect=AssertionError('consultou o DNS')):
+            srv = app.Servidor(('127.0.0.1', 0), app.Handler)
+        try:
+            self.assertEqual(srv.server_name, '127.0.0.1')
+            self.assertGreater(srv.server_port, 0)
+        finally:
+            srv.server_close()
 
 
 if __name__ == '__main__':
