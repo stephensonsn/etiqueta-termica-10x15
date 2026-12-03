@@ -63,15 +63,17 @@ for a in aarch64:arm64:macosx_11_0_arm64 x86_64:x64:macosx_10_13_x86_64; do
   rm -rf "$RAIZ/build/py-$na"; mkdir -p "$RAIZ/build/py-$na"
   tar -xzf "$CACHE/$arq" -C "$RAIZ/build/py-$na"
 done
-# o pip do Python Apple Silicon instala o ReportLab (e o Pillow, que é binário) para cada arquitetura
+# o pip do Python da arquitetura desta máquina instala o ReportLab (e o Pillow, que é binário) para as duas
+# (03/12/2026: no GitHub o Mac Apple Silicon pode faltar; o Intel gera o mesmo .dmg)
+HOSTPY="$RAIZ/build/py-$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)/python/bin/python3"
 for a in arm64:macosx_11_0_arm64 x64:macosx_10_13_x86_64; do
   IFS=: read -r na plat <<<"$a"
-  "$RAIZ/build/py-arm64/python/bin/python3" -m pip install --quiet --disable-pip-version-check --only-binary=:all: \
+  "$HOSTPY" -m pip install --quiet --disable-pip-version-check --only-binary=:all: \
     --platform "$plat" --python-version 3.12 --implementation cp --target "$RAIZ/build/py-$na/python/lib/python3.12/site-packages" \
     "reportlab==$REPORTLAB_V" >>"$REG" 2>&1 || { passo "ERRO: não instalei o ReportLab para $na"; exit 1; }
   ( cd "$RAIZ/build/py-$na" && tar -czf "$PALCO/python/python-$na.tar.gz" python )
 done
-"$RAIZ/build/py-arm64/python/bin/python3" -c 'import reportlab; from zoneinfo import ZoneInfo' >>"$REG" 2>&1 || { passo "ERRO: o Python embutido não abre o ReportLab"; exit 1; }
+"$HOSTPY" -c 'import reportlab; from zoneinfo import ZoneInfo' >>"$REG" 2>&1 || { passo "ERRO: o Python embutido não abre o ReportLab"; exit 1; }
 
 passo "conector Bluetooth universal (Apple Silicon + Intel)"
 BT="$PALCO/app/conector-bluetooth"

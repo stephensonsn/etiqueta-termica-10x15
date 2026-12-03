@@ -27,6 +27,11 @@ on:
         description: "Anexar à release no GitHub?"
         type: boolean
         default: false
+      maquina:
+        description: "Mac do GitHub"
+        type: choice
+        options: [macos-latest, macos-15-intel]
+        default: macos-latest
 
 permissions:
   contents: write
@@ -37,7 +42,9 @@ concurrency:
 
 jobs:
   mac:
-    runs-on: macos-latest
+    # Apple Silicon (macos-latest) por padrão; com o pool cheio o job nem começa (03/12/2026), então
+    # dá para escolher o Intel no Run workflow. O .dmg sai igual (arm64 + Intel) nos dois.
+    runs-on: ${{ inputs.maquina || 'macos-latest' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -110,7 +117,8 @@ jobs:
             echo "$b: $(lipo -archs "$p/app/$b")"
             lipo -archs "$p/app/$b" | grep -q arm64 || { echo "$b sem Apple Silicon"; exit 1; }
           done
-          tmp="$(mktemp -d)"; tar -xzf "$p/python/python-arm64.tar.gz" -C "$tmp"
+          arq="$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)"
+          tmp="$(mktemp -d)"; tar -xzf "$p/python/python-$arq.tar.gz" -C "$tmp"
           "$tmp/python/bin/python3" -c 'import reportlab; from zoneinfo import ZoneInfo; print("ReportLab", reportlab.Version)'
           node -e 'const m=require(process.argv[1]); console.log("extensão", m.version)' "$p/app/extensao-chrome/manifest.json"
           echo "conteúdo do .dmg: ok"
