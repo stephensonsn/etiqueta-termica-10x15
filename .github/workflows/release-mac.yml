@@ -1,0 +1,156 @@
+# Instalador do macOS (.dmg) da Etiqueta Térmica 10x15.
+#
+# Gerado no Mac do GitHub para não depender do envio pela internet de quem publica (03/12/2026: o
+# DMG de 80 MB não subia, a conexão local mandava ~30 KB/s e o GitHub cortava por inatividade).
+#
+# Dispara com uma tag vX.Y.Z (anexa o .dmg à release, junto do .exe do Windows) ou à mão em
+# Actions → Instalador Mac → Run workflow (versão + "publicar"). Sem "publicar", só gera o arquivo
+# para baixar dos artefatos do Actions (teste). A release pode estar em rascunho: o .dmg é anexado
+# a ela sem publicar.
+#
+# Num Mac do GitHub (Apple Silicon):
+#   1. testes: npm test e testes da separação (Python)
+#   2. empacotar-mac.sh monta o .dmg (Python + ReportLab arm64/Intel, conectores universais, extensão)
+#   3. prova: monta o .dmg, confere o que vai dentro e abre o ReportLab do Python embutido
+#   4. anexa EtiquetaTermica-<versão>.dmg, conector-bluetooth e SHA256-mac.txt à release
+name: Instalador Mac
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: "Versão (ex.: 0.5.0)"
+        required: true
+      publicar:
+        description: "Anexar à release no GitHub?"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-mac
+  cancel-in-progress: false
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versão
+        id: v
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then v="${GITHUB_REF_NAME#v}"; pub=true
+          else v="${{ inputs.versao }}"; pub="${{ inputs.publicar }}"; fi
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "versão inválida: $v"; exit 1; }
+          pkg="$(node -p 'require("./package.json").version')"
+          [ "$pkg" = "$v" ] || { echo "package.json está em $pkg, não em $v"; exit 1; }
+          echo "versao=$v" >> "$GITHUB_OUTPUT"
+          echo "publicar=$pub" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.21.1"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python da separação (ReportLab) para os testes
+        run: |
+          python -m pip install --quiet "reportlab==4.4.9" "tzdata==2026.6" pytest
+          echo "SEPARACAO_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
+
+      - name: Testes da ponte (Node)
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
+      - name: Testes da separação (Python)
+        run: python -m pytest -q separacao/tests
+
+      - name: Gera o .dmg
+        run: |
+          # hdiutil no runner às vezes acusa "Resource busy": até 3 tentativas com espera crescente
+          for t in 1 2 3; do
+            ./empacotar-mac.sh && break
+            [ "$t" = 3 ] && { tail -60 build/empacotar.log; exit 1; }
+            echo "empacotar falhou (tentativa $t); de novo em $((t * 20))s"; sleep $((t * 20))
+          done
+          cd dist
+          shasum -a 256 "EtiquetaTermica-${{ steps.v.outputs.versao }}.dmg" conector-bluetooth | tee SHA256-mac.txt
+          du -h "EtiquetaTermica-${{ steps.v.outputs.versao }}.dmg"
+
+      - name: Prova (monta o .dmg e confere o conteúdo)
+        run: |
+          dmg="dist/EtiquetaTermica-${{ steps.v.outputs.versao }}.dmg"
+          ponto="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$ponto" "$dmg" >/dev/null
+          trap 'hdiutil detach "$ponto" -force >/dev/null || true' EXIT
+          p="$ponto/Etiqueta Termica 10x15"
+          for f in Instalar.command Desinstalar.command LEIA-ME.txt app/instalar.sh app/package.json \
+                   app/src/servidor.js app/extensao-chrome/manifest.json app/separacao/app.py \
+                   app/conector-bluetooth/conector-bluetooth app/conector-usb/conector-usb \
+                   app/leitor-texto/leitor-texto python/python-arm64.tar.gz python/python-x64.tar.gz; do
+            [ -e "$p/$f" ] || { echo "falta no .dmg: $f"; exit 1; }
+          done
+          [ -x "$p/Instalar.command" ] || { echo "Instalar.command sem permissão de execução"; exit 1; }
+          [ -d "$p/app/node_modules" ] || { echo "app sem node_modules"; exit 1; }
+          for b in conector-bluetooth/conector-bluetooth conector-usb/conector-usb leitor-texto/leitor-texto; do
+            echo "$b: $(lipo -archs "$p/app/$b")"
+            lipo -archs "$p/app/$b" | grep -q arm64 || { echo "$b sem Apple Silicon"; exit 1; }
+          done
+          tmp="$(mktemp -d)"; tar -xzf "$p/python/python-arm64.tar.gz" -C "$tmp"
+          "$tmp/python/bin/python3" -c 'import reportlab; from zoneinfo import ZoneInfo; print("ReportLab", reportlab.Version)'
+          node -e 'const m=require(process.argv[1]); console.log("extensão", m.version)' "$p/app/extensao-chrome/manifest.json"
+          echo "conteúdo do .dmg: ok"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EtiquetaTermica-${{ steps.v.outputs.versao }}-mac
+          path: |
+            dist/EtiquetaTermica-${{ steps.v.outputs.versao }}.dmg
+            dist/conector-bluetooth
+            dist/SHA256-mac.txt
+          retention-days: 14
+
+      - name: Anexa à release no GitHub
+        if: steps.v.outputs.publicar == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v${{ steps.v.outputs.versao }}"; repo="${{ github.repository }}"
+          # acha a release pela tag, inclusive rascunho (gh release view não enxerga rascunho sem tag criada)
+          id="$(gh api "repos/$repo/releases" --paginate --jq ".[] | select(.tag_name==\"$tag\") | .id" | head -1)"
+          if [ -z "$id" ]; then
+            gh release create "$tag" --draft --title "Etiqueta Térmica 10x15 ${{ steps.v.outputs.versao }}" \
+              --notes "Instaladores do macOS e do Windows." --target "${{ github.sha }}"
+            id="$(gh api "repos/$repo/releases" --paginate --jq ".[] | select(.tag_name==\"$tag\") | .id" | head -1)"
+          fi
+          for f in "dist/EtiquetaTermica-${{ steps.v.outputs.versao }}.dmg" dist/conector-bluetooth dist/SHA256-mac.txt; do
+            nome="$(basename "$f")"
+            # substitui o que já estiver lá com o mesmo nome (idempotente)
+            for a in $(gh api "repos/$repo/releases/$id/assets" --paginate --jq ".[] | select(.name==\"$nome\") | .id"); do
+              gh api -X DELETE "repos/$repo/releases/assets/$a"
+            done
+            for t in 1 2 3 4; do
+              cod="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Content-Type: application/octet-stream" --max-time 900 -T "$f" \
+                "https://uploads.github.com/repos/$repo/releases/$id/assets?name=$nome")"
+              [ "$cod" = 201 ] && { echo "$nome anexado"; break; }
+              echo "$nome: HTTP $cod (tentativa $t)"
+              for a in $(gh api "repos/$repo/releases/$id/assets" --paginate --jq ".[] | select(.name==\"$nome\") | .id"); do
+                gh api -X DELETE "repos/$repo/releases/assets/$a"
+              done
+              [ "$t" = 4 ] && exit 1; sleep $((t * 15))
+            done
+          done
+
+      - name: Log do empacotamento (se falhou)
+        if: failure()
+        run: tail -80 build/empacotar.log || true
