@@ -14,6 +14,7 @@ assert.deepEqual(ordenar(['Etiqueta_Termica'], 'Etiqueta_Termica'), []);
 let p; let q;
 // falha: mostra o fim dos logs da ponte de teste (03/12: no Mac do GitHub ficou 30 s sem resposta)
 const mostrarLogs = () => {
+  for (const x of [p, q]) if (x) console.error('---- saída da ponte\n' + x.saidaProcesso().slice(-4000));
   try {
     const d = path.join(p.dados, 'logs');
     for (const f of fs.readdirSync(d).filter((x) => /\.log$/.test(x))) console.error(`---- ${f}\n` + fs.readFileSync(path.join(d, f), 'utf8').split('\n').slice(-30).join('\n'));

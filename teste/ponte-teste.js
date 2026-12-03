@@ -43,6 +43,7 @@ async function subir(config = {}, opcoes = {}) {
   }
   const p = {
     base, porta, portaDriver, dados, downloads, saida,
+    saidaProcesso: () => saidaProc, // o que a ponte escreveu (diagnóstico de falha)
     pedir: (m, r, c, cab) => pedir(porta, m, r, c, cab),
     estado: async () => (await pedir(porta, 'GET', '/api/estado')).json,
     impressos: () => fs.readdirSync(saida).sort(),
