@@ -2,6 +2,7 @@
 from collections import Counter
 from datetime import datetime
 from io import BytesIO
+import os
 from pathlib import Path
 from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo
@@ -29,12 +30,18 @@ MUTED = colors.HexColor('#465D67')
 LINE = colors.HexColor('#CCD5D9')
 
 
+# Arial do sistema: Mac e Windows (nomes de arquivo diferentes); sem ela, a Helvetica embutida no ReportLab.
+ARIAL = [(Path('/System/Library/Fonts/Supplemental/Arial.ttf'), Path('/System/Library/Fonts/Supplemental/Arial Bold.ttf')),
+         (Path(os.environ.get('WINDIR', 'C:/Windows')) / 'Fonts' / 'arial.ttf', Path(os.environ.get('WINDIR', 'C:/Windows')) / 'Fonts' / 'arialbd.ttf')]
+
+
 def fontes():
-    pasta = Path('/System/Library/Fonts/Supplemental')
-    if (pasta / 'Arial.ttf').exists():
+    for normal, negrito in ARIAL:
+        if not (normal.exists() and negrito.exists()):
+            continue
         if 'Checklist' not in pdfmetrics.getRegisteredFontNames():
-            pdfmetrics.registerFont(TTFont('Checklist', str(pasta / 'Arial.ttf')))
-            pdfmetrics.registerFont(TTFont('Checklist-Bold', str(pasta / 'Arial Bold.ttf')))
+            pdfmetrics.registerFont(TTFont('Checklist', str(normal)))
+            pdfmetrics.registerFont(TTFont('Checklist-Bold', str(negrito)))
             pdfmetrics.registerFontFamily('Checklist', normal='Checklist', bold='Checklist-Bold')
         return 'Checklist', 'Checklist-Bold'
     return 'Helvetica', 'Helvetica-Bold'

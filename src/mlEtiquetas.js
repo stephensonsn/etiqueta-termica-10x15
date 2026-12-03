@@ -17,7 +17,6 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
 
 const API = 'https://api.mercadolibre.com';
 const TIPOS = new Set(['drop_off', 'xd_drop_off', 'cross_docking']); // agência e coleta
@@ -106,10 +105,7 @@ async function chamar(conta, caminho, { bruto = false, metodo = 'GET', corpo, te
 // a etiqueta em zpl2 pode vir como texto ou como .zip com o .txt dentro
 function zplDaResposta(buf) {
   if (buf[0] === 0x50 && buf[1] === 0x4b) {
-    const tmp = path.join(os.tmpdir(), `ml-etq-${process.pid}-${Date.now()}.zip`);
-    fs.writeFileSync(tmp, buf);
-    try { return execFileSync('/usr/bin/unzip', ['-p', tmp], { timeout: 30000, maxBuffer: 64 * 1024 * 1024 }).toString('utf8'); }
-    finally { fs.rmSync(tmp, { force: true }); }
+    return require('./zip').extrair(buf).toString('utf8');
   }
   return buf.toString('utf8');
 }

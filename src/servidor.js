@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const net = require('net');
+const plataforma = require('./plataforma');
 let siteVisto = 0; // última vez que o site do Mercado Livre procurou a impressora
 const { automacao, lojaAtiva, bleSaude, conferirPapel, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ, DADOS } = require('./impressora');
 const loja = require('./loja');
@@ -36,7 +37,7 @@ let pulsoExt = null; // último pulso da extensão (pendências fiscais do TikTo
 const watchdog = criarWatchdog({
   notificar: notificadorMac({ ativo: !emTeste }),
   registrar: registradorArquivo(path.join(DADOS, 'logs'), log),
-  reiniciarConector: () => { if (!emTeste) require('child_process').execFile('/bin/launchctl', ['kickstart', '-k', `gui/${process.getuid()}/${LABEL_CONECTOR}`], () => {}); },
+  reiniciarConector: () => { if (!emTeste) plataforma.reiniciarConector(LABEL_CONECTOR); },
   ler: () => {
     const e = estado();
     const usaBluetooth = e.conector.instalado && (cfg.conexao.tipo === 'ble' || (cfg.conexao.tipo === 'usb' && !require('./impressora').usbEscolhida(e.conexoes.usb)));
@@ -370,17 +371,12 @@ const servidor = http.createServer(async (req, res) => {
           if (rota === '/api/teste') return json(await diagnostico(JSON.parse(txt || '{}').tipo));
           if (rota === '/api/abrir-ajustes') {
             // abre a tela certa dos Ajustes do Sistema para a pessoa liberar a permissão
-            const telas = {
-              bluetooth: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth',
-              arquivos: 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders',
-              impressoras: 'x-apple.systempreferences:com.apple.Print-Scan-Settings.extension',
-              bluetoothLigar: 'x-apple.systempreferences:com.apple.BluetoothSettings',
-            };
-            const alvo = telas[JSON.parse(txt || '{}').qual];
+            const alvo = plataforma.TELAS[JSON.parse(txt || '{}').qual];
             if (!alvo) return json({ erro: 'tela desconhecida' }, 400);
-            require('child_process').execFile('/usr/bin/open', [alvo], () => {});
+            plataforma.abrir(alvo);
             return json({ ok: true });
           }
+          if ((rota === '/api/instalar-driver' || rota === '/api/driver-fabricante') && plataforma.WINDOWS) return json({ erro: 'o driver de sistema por enquanto existe só no Mac' }, 400);
           if (rota === '/api/instalar-driver') {
             // driver de sistema: o próprio macOS pede a senha de administrador, na janela padrão dele
             const script = path.join(RAIZ, 'driver-mac', 'instalar-driver.sh');
@@ -426,7 +422,7 @@ const servidor = http.createServer(async (req, res) => {
     if (origem && ORIGENS.test(origem)) siteVisto = Date.now(); // o site do marketplace já enxerga a ponte
     if (req.method === 'GET' && rota === '/default') { res.writeHead(200, h); return res.end(JSON.stringify(DISPOSITIVO)); }
     if (req.method === 'GET' && rota === '/available') { res.writeHead(200, h); return res.end(JSON.stringify({ printer: [DISPOSITIVO] })); }
-    if (req.method === 'GET' && rota === '/config') { res.writeHead(200, h); return res.end(JSON.stringify({ application: { version: '1.3.2.489', build_number: 489, api_level: 5, platform: 'macos', supportedConversions: {} } })); }
+    if (req.method === 'GET' && rota === '/config') { res.writeHead(200, h); return res.end(JSON.stringify({ application: { version: '1.3.2.489', build_number: 489, api_level: 5, platform: plataforma.WINDOWS ? 'windows' : 'macos', supportedConversions: {} } })); }
     if (req.method === 'GET' && rota === '/saude') { res.writeHead(200, h); return res.end('ok'); }
 
     if (req.method === 'POST' && rota === '/write') {

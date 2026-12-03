@@ -4,7 +4,7 @@
 //   --cheio   envio e DACE em etiquetas separadas, tamanho cheio
 'use strict';
 const fs = require('fs');
-const { execFileSync } = require('child_process');
+const zip = require('./zip');
 const { receberZpl, log } = require('./impressora');
 
 (async () => {
@@ -18,7 +18,7 @@ const { receberZpl, log } = require('./impressora');
   for (const arq of arquivos) {
     try {
       const zpl = arq.toLowerCase().endsWith('.zip')
-        ? execFileSync('/usr/bin/unzip', ['-p', arq], { maxBuffer: 64 * 1024 * 1024 }).toString('utf8')
+        ? zip.extrair(arq).toString('utf8')
         : fs.readFileSync(arq, 'utf8');
       await receberZpl(zpl, {
         origem: 'arquivo',

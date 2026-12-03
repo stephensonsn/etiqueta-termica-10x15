@@ -19,13 +19,10 @@ function iniciar(c) { ctx = { ...ctx, ...c }; }
 
 // Mesmo critério do "Abrir Separação.command": um Python que tenha ReportLab.
 function acharPython(pasta) {
-  // runtime/python: o Python com ReportLab que vem no instalador (03/12/2026)
-  const candidatos = [process.env.SEPARACAO_PYTHON, path.join(pasta, '..', 'runtime', 'python', 'bin', 'python3'), path.join(pasta, '.venv/bin/python3'),
-    path.join(os.homedir(), '.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3'),
-    '/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3'];
+  const candidatos = require('./plataforma').pythons(pasta);
   for (const c of candidatos) {
     if (!c || !fs.existsSync(c)) continue;
-    try { execFileSync(c, ['-c', 'import reportlab; from zoneinfo import ZoneInfo'], { timeout: 20000, stdio: 'ignore' }); return c; } catch (_) { /* tenta o próximo */ }
+    try { execFileSync(c, ['-c', 'import reportlab; from zoneinfo import ZoneInfo; ZoneInfo("America/Sao_Paulo")'], { timeout: 20000, stdio: 'ignore', windowsHide: true }); return c; } catch (_) { /* tenta o próximo */ }
   }
   return null;
 }
@@ -61,7 +58,7 @@ async function garantir() {
     if (!py) throw new Error('não achei um Python com ReportLab para a separação; veja separacao/README.md');
     porta = await portaLivre();
     filho = spawn(py, [path.join(pasta, 'app.py'), '--port', String(porta), '--no-browser'], {
-      cwd: pasta, env: { ...process.env, SEPARACAO_TOKEN: TOKEN }, stdio: ['ignore', 'ignore', 'pipe'] });
+      cwd: pasta, windowsHide: true, env: { ...process.env, SEPARACAO_TOKEN: TOKEN }, stdio: ['ignore', 'ignore', 'pipe'] });
     filho.stderr.on('data', (d) => ctx.log(`separação: ${String(d).trim().slice(0, 300)}`));
     filho.on('exit', (cod) => { ctx.log(`separação: processo saiu (${cod})`); filho = null; porta = 0; });
     // espera a saúde responder (até 15 s, crescendo a espera)

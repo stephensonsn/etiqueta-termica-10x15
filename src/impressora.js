@@ -5,6 +5,8 @@ const path = require('path');
 const crypto = require('crypto');
 const net = require('net');
 const { execFile, execFileSync, spawn } = require('child_process');
+const plataforma = require('./plataforma');
+const zip = require('./zip');
 const { montar, separarEnvios, paraPng, paraTspl, paraTsplCompacto, paraTsplZlib, etiquetaRegua, PREAMBULO } = require('./etiqueta');
 
 const RAIZ = path.join(__dirname, '..'); // código (conectores, driver, config.exemplo)
@@ -144,11 +146,12 @@ async function lp(arquivo, tempoMs, fila = cfg.fila) {
 // fica com o cabo aberto e recebe quadros [tamanho][dados]; cada etiqueta sai ~0,2 ms depois da
 // anterior ser aceita (a USB segura sozinha quando o buffer da impressora enche). Antes de cada
 // etiqueta ele confere o estado (sem papel / erro / fora de linha) e recusa sem mandar.
-const CONECTOR_USB = path.join(RAIZ, 'conector-usb', 'conector-usb');
+const USB = plataforma.programa('usb');
+const CONECTOR_USB = USB.cmd;
 const usbDireto = { proc: null, pronto: null, esperando: [], resto: '' };
 function abrirUsbDireto() {
   if (usbDireto.proc) return usbDireto.pronto;
-  const proc = spawn(CONECTOR_USB, ['--servidor'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const proc = spawn(CONECTOR_USB, [...USB.args, '--servidor'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   usbDireto.proc = proc; usbDireto.resto = '';
   usbDireto.pronto = new Promise((ok, erro) => {
     const t = setTimeout(() => erro(new Error('o conector USB não abriu em 5 s')), 5000);
@@ -196,7 +199,7 @@ async function escreverUsbDireto(bytes, tempoMs) {
 // Nunca uma impressora de escritório (jato de tinta/laser): ela não entende TSPL e imprimiria páginas de lixo.
 const ESCRITORIO = /\b(brother|hp|hewlett|epson|canon|samsung|lexmark|ricoh|kyocera|xerox|oki|sharp|konica|minolta|pantum|dell|fuji)\b|^(dcp|mfc|hl|deskjet|officejet|laserjet|envy|pixma|ecotank|l\d{3,4})[-_ ]/i;
 const ehTermica = (u) => !ESCRITORIO.test(`${u.nome || ''} ${decodeURIComponent(u.uri || '')}`);
-const usbEscolhida = (lista) => lista.find((u) => u.ligada && ehTermica(u) && (cfg.fila ? u.fila === cfg.fila : true));
+const usbEscolhida = (lista) => lista.find((u) => u.ligada && ehTermica(u) && (cfg.fila && !plataforma.WINDOWS ? u.fila === cfg.fila : true));
 
 // Impressoras que o Mac enxerga agora, por tipo de conexão.
 let cxCache = { quando: 0, valor: null };
@@ -206,6 +209,7 @@ function listarConexoes() {
   return cxCache.valor;
 }
 function listarConexoesAgora() {
+  if (plataforma.WINDOWS) return listarConexoesWindows();
   const env = { ...process.env, LANG: 'C', LC_ALL: 'C' };
   let usb = [];
   try {
@@ -235,6 +239,17 @@ function listarConexoesAgora() {
       .map((n) => ({ dispositivo: `/dev/${n}`, nome: n.slice(3) }));
   } catch (_) { /* sem /dev */ }
   return { usb: usb.filter(ehTermica), bluetooth }; // impressora de escritório não aparece nem é usada
+}
+
+// Windows: a térmica no cabo aparece pela interface de impressora USB do próprio Windows (usbprint.sys),
+// sem fila e sem driver do fabricante. O etiqueta-nativo lista em JSON: [{ nome, uri, serie }].
+function listarConexoesWindows() {
+  let usb = [];
+  try {
+    const saida = execFileSync(CONECTOR_USB, [...USB.args, '--listar'], { timeout: 5000, windowsHide: true }).toString();
+    usb = JSON.parse(saida || '[]').map((u) => ({ fila: '', nome: String(u.nome || 'Impressora USB'), uri: String(u.uri || ''), serie: String(u.serie || ''), ligada: true, semFila: true }));
+  } catch (_) { /* sem o programa nativo ou sem impressora */ }
+  return { usb: usb.filter(ehTermica), bluetooth: [] };
 }
 
 // Escreve numa porta serial Bluetooth (criada pelo macOS quando a impressora é pareada).
@@ -480,7 +495,7 @@ function situacaoPreferida() {
     filaCache = { quando: Date.now(), valor };
     return valor;
   }
-  if (!cfg.fila) {
+  if (!cfg.fila || plataforma.WINDOWS) {
     valor = { ok: true, texto: 'Impressora pronta (cabo direto)' };
     filaCache = { quando: Date.now(), valor };
     return valor;
@@ -791,10 +806,11 @@ function lerZplDeArquivo(caminho) {
     return /\^XA/.test(t) ? t : '';
   }
   // zip: junta todos os .txt que tiverem ZPL (o PDF da declaração fica de fora)
-  const nomes = execFileSync('/usr/bin/unzip', ['-Z1', caminho], { timeout: 15000 }).toString().split('\n').filter((n) => /\.(txt|zpl)$/i.test(n));
+  const buf = fs.readFileSync(caminho);
+  const nomes = zip.nomes(buf).filter((n) => /\.(txt|zpl)$/i.test(n));
   let zpl = '';
   for (const n of nomes) {
-    const t = execFileSync('/usr/bin/unzip', ['-p', caminho, n.replace(/[\[\]*?]/g, '\\$&')], { timeout: 30000, maxBuffer: 64 * 1024 * 1024 }).toString('utf8');
+    const t = zip.extrair(buf, n).toString('utf8');
     if (/\^XA/.test(t)) zpl += t + '\n';
   }
   return zpl;
@@ -815,7 +831,7 @@ function apagarSeImprimiu(arquivo) {
 
 // Vigia a pasta Downloads: etiqueta baixada do Mercado Livre ou da Shopee entra sozinha.
 // Idempotente: cada arquivo (nome + tamanho + data) é processado uma vez só, mesmo após reiniciar.
-const PASTA = process.env.ETIQUETA_DOWNLOADS ? path.resolve(process.env.ETIQUETA_DOWNLOADS) : path.join(require('os').homedir(), 'Downloads');
+const PASTA = plataforma.pastaDownloads();
 const lotesTikTok = new Map(); // "<data>" do nome do arquivo -> { etiqueta, nfe }
 function descartarNfeTikTok(caminho, nome) {
   log(`TikTok: ${nome} não imprime separado; o DANFE simplificado vai junto na etiqueta de envio`);
@@ -1045,7 +1061,7 @@ function driverProprio() {
 
 function estado() {
   const config = { ...cfg, loja: cfg.loja ? { url: cfg.loja.url, temChave: !!(cfg.loja.chave && cfg.loja.segredo) } : undefined, ml: cfg.ml ? { appId: cfg.ml.appId, conectado: !!(cfg.ml.tokens && cfg.ml.tokens.refresh) } : undefined, mlEtiquetas: cfg.mlEtiquetas ? { ligado: !!cfg.mlEtiquetas.ligado, contas: (cfg.mlEtiquetas.contas || []).map((c) => c.apelido) } : undefined };
-  return { config, limites: LIMITES, bleVivo: bleVivo(), bt: Date.now() - bleInfo.quando < 8000 ? bleInfo.bt : undefined, conector: { instalado: fs.existsSync(path.join(RAIZ, 'conector-bluetooth', 'conector-bluetooth')), rodando: Date.now() - bleInfo.quando < 20000 }, driver: driverDoFabricante(), driverProprio: driverProprio(), vigia, fila: situacaoFila(), conexoes: listarConexoes(), pedidos: pedidos.map((p) => ({ ...p, ...vendas.doEnvio(p) })), log: ultimasLinhas.slice(-25).reverse() };
+  return { config, limites: LIMITES, bleVivo: bleVivo(), bt: Date.now() - bleInfo.quando < 8000 ? bleInfo.bt : undefined, sistema: plataforma.WINDOWS ? 'windows' : 'mac', conector: { instalado: plataforma.existe('bluetooth'), rodando: Date.now() - bleInfo.quando < 20000 }, driver: driverDoFabricante(), driverProprio: driverProprio(), vigia, fila: situacaoFila(), conexoes: listarConexoes(), pedidos: pedidos.map((p) => ({ ...p, ...vendas.doEnvio(p) })), log: ultimasLinhas.slice(-25).reverse() };
 }
 
 // TikTok sem baixar: a extensão lê os arquivos da janela "Imprimir resultado" direto da página e manda

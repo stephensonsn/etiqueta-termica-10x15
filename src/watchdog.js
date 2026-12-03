@@ -120,8 +120,7 @@ function notificadorMac({ ativo }) {
     if (!ativo) return;
     const h = new Date().getHours();
     const som = ruim && h >= 7 && h < 22 ? ' sound name "Basso"' : '';
-    const q = (x) => JSON.stringify(String(x).slice(0, 200));
-    require('child_process').execFile('/usr/bin/osascript', ['-e', `display notification ${q(texto)} with title "Etiqueta Térmica" subtitle ${q(titulo)}${som}`], () => {});
+    require('./plataforma').notificar(titulo, texto, !!som);
   };
 }
 function registradorArquivo(pasta, logGeral) {

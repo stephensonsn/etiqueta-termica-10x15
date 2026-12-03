@@ -5,10 +5,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
+const plataforma = require('./plataforma');
 
 const SAIDA_TESTE = process.env.ETIQUETA_SAIDA_TESTE; // teste: grava o PDF e não imprime nada
 const TERMICA = /etiqueta|label|t[eé]rmica|thermal|zebra|oia|argox|elgin|tsc|9x20|100x150|10x15/i;
-const rodar = (bin, args, ms = 15000) => new Promise((ok, erro) => execFile(bin, args, { timeout: ms, env: { ...process.env, LANG: 'C', LC_ALL: 'C' } },
+const rodar = (bin, args, ms = 15000) => new Promise((ok, erro) => execFile(bin, args, { timeout: ms, windowsHide: true, env: { ...process.env, LANG: 'C', LC_ALL: 'C' } },
   (e, so, se) => (e ? erro(new Error(String(se || e.message).trim().split('\n')[0].slice(0, 200))) : ok(String(so)))));
 
 // filas do macOS que são impressora de folha; a ordem põe a Brother e a padrão na frente
@@ -18,26 +19,43 @@ function ordenar(filas, padrao = '') {
 }
 async function impressoras(escolhida = '') {
   if (SAIDA_TESTE) return { filas: ['Brother_Teste', 'HP_Teste'], escolhida: escolhida || 'Brother_Teste' };
-  const filas = (await rodar('/usr/bin/lpstat', ['-e']).catch(() => '')).split('\n').map((l) => l.trim());
-  const padrao = ((await rodar('/usr/bin/lpstat', ['-d']).catch(() => '')).match(/:\s*(\S+)\s*$/) || [])[1] || '';
+  let filas, padrao;
+  if (plataforma.WINDOWS) {
+    // impressoras do Windows pelo etiqueta-nativo: { filas: [...], padrao }
+    const p = plataforma.programa('impressoras');
+    const r = JSON.parse(await rodar(p.cmd, p.args).catch(() => '{}') || '{}');
+    filas = Array.isArray(r.filas) ? r.filas.map(String) : []; padrao = String(r.padrao || '');
+  } else {
+    filas = (await rodar('/usr/bin/lpstat', ['-e']).catch(() => '')).split('\n').map((l) => l.trim());
+    padrao = ((await rodar('/usr/bin/lpstat', ['-d']).catch(() => '')).match(/:\s*(\S+)\s*$/) || [])[1] || '';
+  }
   const lista = ordenar(filas, padrao);
   return { filas: lista, escolhida: lista.includes(escolhida) ? escolhida : lista[0] || '' };
 }
 
 // Padrão: frente e verso virando pelo lado maior (como folha de livro); a tela pode trocar a cada impressão.
 const LADOS = { longo: 'two-sided-long-edge', curto: 'two-sided-short-edge', frente: 'one-sided' };
+// Windows: SumatraPDF portátil imprime o PDF sem abrir janela, em A4, sem escala e com o lado pedido
+const SUMATRA = require('path').join(__dirname, '..', 'runtime', 'sumatra', 'SumatraPDF.exe');
+const LADOS_WIN = { longo: 'duplexlong', curto: 'duplexshort', frente: 'simplex' };
+const argsSumatra = (fila, arq, lados = 'longo') => ['-print-to', fila, '-print-settings', `${LADOS_WIN[lados] || LADOS_WIN.longo},paper=A4,noscale`, '-silent', '-exit-when-done', arq];
 const argsLp = (fila, arq, lados = 'longo') => ['-d', fila, '-t', 'Separação do dia', '-o', 'media=A4', '-o', `sides=${LADOS[lados] || LADOS.longo}`, '-o', 'print-scaling=none', arq];
 
 // Devolve { fila, trabalho, situacao }: "impresso" quando o macOS terminou de mandar; "fila" se ainda espera.
 async function imprimirPdf(pdf, fila, lados = 'longo') {
   if (pdf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error('o checklist não veio em PDF');
   const { filas } = await impressoras();
-  if (!filas.includes(fila)) throw new Error('escolha uma impressora de folha instalada neste Mac');
+  if (!filas.includes(fila)) throw new Error(`escolha uma impressora de folha instalada neste ${plataforma.WINDOWS ? 'computador' : 'Mac'}`);
   if (SAIDA_TESTE) { fs.writeFileSync(path.join(SAIDA_TESTE, `folha-${fila}-${Date.now()}.pdf`), pdf); return { fila, trabalho: `${fila}-1`, situacao: 'impresso', args: argsLp(fila, 'x.pdf', lados) }; }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'separacao-'));
   const arq = path.join(dir, 'Separacao.pdf');
   try {
     fs.writeFileSync(arq, pdf, { mode: 0o600 });
+    if (plataforma.WINDOWS) {
+      // o SumatraPDF só sai depois de entregar o trabalho ao spooler do Windows
+      await rodar(SUMATRA, argsSumatra(fila, arq, lados), 120000);
+      return { fila, trabalho: '', situacao: 'impresso' };
+    }
     const saida = await rodar('/usr/bin/lp', argsLp(fila, arq, lados), 30000);
     const trabalho = (saida.match(/\b(\S+-\d+)\b/) || [])[1] || '';
     for (let i = 0; i < 20 && trabalho; i++) {
@@ -49,4 +67,4 @@ async function imprimirPdf(pdf, fila, lados = 'longo') {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-module.exports = { impressoras, imprimirPdf, ordenar, argsLp, LADOS };
+module.exports = { impressoras, imprimirPdf, ordenar, argsLp, argsSumatra, LADOS };
