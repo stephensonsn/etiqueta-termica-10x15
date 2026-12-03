@@ -615,7 +615,11 @@ function evento(p, tipo, detalhe = '') {
   if (!Array.isArray(p.eventos)) p.eventos = [];
   p.eventos.push({ quando: new Date().toISOString(), tipo, detalhe: String(detalhe).slice(0, 200) });
   if (p.eventos.length > 30) p.eventos.splice(1, p.eventos.length - 30);
+  // Windows: parar a ponte (supervisor, Gerenciador de Tarefas) encerra o processo sem aviso, e a
+  // gravação de 3 em 3 s perderia o último evento. Grava logo depois desta mudança terminar.
+  if (plataforma.WINDOWS && !gravacaoAgendada) { gravacaoAgendada = true; setImmediate(() => { gravacaoAgendada = false; gravarHistorico(); }); }
 }
+let gravacaoAgendada = false;
 
 function registrar(id, tipo, origem, img) {
   const jid = `${carimbo()}-${++seq}`;
@@ -1059,6 +1063,13 @@ function driverProprio() {
   try { return fs.existsSync('/Library/Printers/EtiquetaTermica/rastertotspl'); } catch (_) { return false; }
 }
 
+// nome de quem recebe (lido da etiqueta) por envio/rastreio: a Separação mostra quando difere do comprador
+function nomeDoEnvio(codigo) {
+  const c = String(codigo || '');
+  if (!c) return '';
+  const p = pedidos.find((x) => x.nome && (x.id === c || x.rastreio === c));
+  return p ? p.nome : '';
+}
 function estado() {
   const config = { ...cfg, loja: cfg.loja ? { url: cfg.loja.url, temChave: !!(cfg.loja.chave && cfg.loja.segredo) } : undefined, ml: cfg.ml ? { appId: cfg.ml.appId, conectado: !!(cfg.ml.tokens && cfg.ml.tokens.refresh) } : undefined, mlEtiquetas: cfg.mlEtiquetas ? { ligado: !!cfg.mlEtiquetas.ligado, contas: (cfg.mlEtiquetas.contas || []).map((c) => c.apelido) } : undefined };
   return { config, limites: LIMITES, bleVivo: bleVivo(), bt: Date.now() - bleInfo.quando < 8000 ? bleInfo.bt : undefined, sistema: plataforma.WINDOWS ? 'windows' : 'mac', conector: { instalado: plataforma.existe('bluetooth'), rodando: Date.now() - bleInfo.quando < 20000 }, driver: driverDoFabricante(), driverProprio: driverProprio(), vigia, fila: situacaoFila(), conexoes: listarConexoes(), pedidos: pedidos.map((p) => ({ ...p, ...vendas.doEnvio(p) })), log: ultimasLinhas.slice(-25).reverse() };
@@ -1100,4 +1111,4 @@ async function receberArquivosTikTok(arquivos) {
   return { arquivos: lista.length, etiquetas: n };
 }
 
-module.exports = { automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };
+module.exports = { nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };
