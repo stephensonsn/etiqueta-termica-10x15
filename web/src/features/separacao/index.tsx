@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FileDown, FileSpreadsheet, LoaderCircle, Printer, RotateCcw, ScanLine, Search, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
-import { nomeProprio, numero, plural } from '@/lib/formato'
+import { nomeProprio, nomesDiferentes, numero, plural } from '@/lib/formato'
 import { api, ErroPonte, type EstadoSeparacao, type ItemSeparacao, useSeparacao, nomeImpressora, useFolha } from '@/lib/ponte'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -18,6 +18,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Pagina } from '@/components/layout/pagina'
 import { gruposDoDia, prazo } from './prazo'
+
+// Comprador e quem recebe são pessoas diferentes (nenhuma palavra do nome em comum): observação embaixo do
+// nome, para não se perder na hora de achar a etiqueta (03/12/2026). Mercado Livre: a planilha traz o
+// comprador e a etiqueta impressa traz quem recebe. TikTok: a planilha traz os dois.
+function outraPessoa(i: ItemSeparacao) {
+  const partes: string[] = []
+  if (i.comprador && nomesDiferentes(i.buyer, i.comprador)) partes.push(`Comprador: ${nomeProprio(i.comprador)}${i.nick ? ` (${i.nick})` : ''}`)
+  if (i.recebe && nomesDiferentes(i.buyer, i.recebe) && nomesDiferentes(i.comprador || '', i.recebe)) partes.push(`Recebe: ${nomeProprio(i.recebe)}`)
+  return partes.join(' · ')
+}
 
 const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
 
@@ -69,7 +79,7 @@ export function Separacao() {
     return itens.filter((i) =>
       (canal === 'todas' || i.channel === canal) &&
       (despacho === 'todos' || (despacho === 'dia') === doDia.has(i.group)) &&
-      (!q || [i.title, i.sku, i.variation, i.buyer, i.code, i.order, i.package, i.tracking].join(' ').toLowerCase().includes(q)))
+      (!q || [i.title, i.sku, i.variation, i.buyer, i.comprador, i.nick, i.recebe, i.code, i.order, i.package, i.tracking].join(' ').toLowerCase().includes(q)))
   }, [itens, busca, canal, despacho, doDia])
 
   const escolhidos = itens.filter((i) => selecao.has(i.id))
@@ -279,6 +289,7 @@ export function Separacao() {
                 </TableCell>
                 <TableCell className='max-w-48'>
                   <div className='truncate font-medium'>{nomeProprio(i.buyer) || 'Não informado'}</div>
+                  {outraPessoa(i) && <div className='truncate text-xs text-muted-foreground' title={outraPessoa(i)}>{outraPessoa(i)}</div>}
                   <div className='text-xs text-muted-foreground tabular-nums'>Pedido {i.order}</div>
                 </TableCell>
                 <TableCell className='min-w-56 max-w-md'>

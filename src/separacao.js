@@ -89,6 +89,16 @@ async function repassar(metodo, rota, corpo) {
     try { const { sales, ...resto } = JSON.parse(r.corpo); vendas.ligar(sales); r.corpo = Buffer.from(JSON.stringify(resto)); delete r.headers['content-length']; }
     catch (e) { ctx.log(`separação: não guardei o número dos pedidos (${e.message})`); }
   }
+  // quem recebe (nome da etiqueta impressa), por envio: a tela mostra quando não é o comprador (03/12/2026)
+  if (r.status === 200 && ctx.nomeDoEnvio && /json/.test(r.headers['content-type'] || '')) {
+    try {
+      const j = JSON.parse(r.corpo);
+      if (Array.isArray(j.items)) {
+        for (const i of j.items) { const n = ctx.nomeDoEnvio(i.code) || ctx.nomeDoEnvio(i.tracking); if (n) i.recebe = n; }
+        r.corpo = Buffer.from(JSON.stringify(j)); delete r.headers['content-length'];
+      }
+    } catch (_) { /* resposta não é JSON de lote: repassa como veio */ }
+  }
   return r;
 }
 

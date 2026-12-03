@@ -54,8 +54,15 @@
     const emitir = botao('Emitir NF-e');
     const fiscal = botao('Adicionar dados fiscais');
     const titulo = (t.split('\n').map((x) => x.trim()).find((x) => /^(Kit|Mini|Squishy|Pacote|[A-ZÁ-Ú][a-zá-ú]+ )/.test(x) && x.length > 15 && !/^(Etiqueta|Pronta|Anúncio|Para enviar|Você|Identificador|Não afeta|Iniciar|Logo|Adicione|O comprador)/.test(x)) || '').slice(0, 120);
+    // comprador do cartão: o ML escreve apelido, nome e apelido de novo (03/12/2026: a etiqueta sai no nome de
+    // quem recebe, que pode ser outra pessoa; a busca da Fila acha pelo comprador ou pelo apelido)
+    const ls = t.split('\n').map((x) => x.trim()).filter(Boolean);
+    let nick = '', comprador = '';
+    for (let i = 0; i + 2 < ls.length; i++) {
+      if (ls[i] === ls[i + 2] && /^[A-Za-z0-9._-]{4,40}$/.test(ls[i]) && /[A-Za-zÀ-ú]{2,}/.test(ls[i + 1]) && ls[i + 1] !== ls[i] && !/^#/.test(ls[i + 1])) { nick = ls[i]; comprador = ls[i + 1].slice(0, 80); break; }
+    }
     return {
-      venda, envio, situacao: situacao(t), titulo,
+      venda, envio, situacao: situacao(t), titulo, nick, comprador,
       ids: [...new Set([venda, envio, ...pedidosLink].map(digitos).filter(Boolean))],
       urlEmitir: emitir ? (emitir.href || '') : '', urlFiscal: fiscal ? (fiscal.href || '') : '',
       botaoImprimir: botao('Imprimir etiqueta') || null,
@@ -188,6 +195,9 @@
     await chrome.storage.local.set({ mlFiscais: d.fiscais, mlConferencia: { res: r && r.ok ? 'ok' : 'sem-ponte', quando: Date.now() } });
     if (d.parados.length) await pendencia(`${d.parados.length} venda(s) sem NF-e depois de ${MAX_TENTATIVAS_NFE} tentativas: ${d.parados.map((c) => c.venda).join(', ')}`);
     else await pendencia(null);
+    // comprador e apelido de cada envio: a busca da Fila acha a etiqueta por eles
+    const compradores = lista.filter((c) => c.envio && (c.comprador || c.nick)).map((c) => ({ envio: c.envio, venda: c.venda, comprador: c.comprador, nick: c.nick }));
+    if (compradores.length) pedir({ tipo: 'compradores', compradores });
     // pedidos em aberto desta aba; com as duas abas lidas há pouco, a ponte solta da separação o que saiu
     const leituras = ler('-abertos', {});
     leituras[aba] = { pedidos: d.abertos, quando: Date.now() };

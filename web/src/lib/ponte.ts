@@ -21,6 +21,8 @@ export type Pedido = {
   suspeita?: string // sinal de problema logo depois do envio
   nome?: string // destinatário
   vendas?: string[] // números do pedido no marketplace
+  comprador?: string // quem comprou (planilha da Separação ou lista de vendas do ML); a etiqueta traz quem recebe
+  nick?: string // apelido do comprador no marketplace
   chaves?: string[] // pacote e rastreio da transportadora
   arquivo?: string
   repetir?: boolean
@@ -116,6 +118,9 @@ export type ItemSeparacao = {
   order: string
   package: string
   buyer: string
+  comprador?: string // quem comprou; buyer é o nome da planilha (no TikTok, quem recebe)
+  nick?: string
+  recebe?: string // nome de quem recebe, lido da etiqueta impressa
   code: string
   tracking: string
   title: string

@@ -29,3 +29,14 @@ export function nomeProprio(texto?: string) {
     return min.replace(/(^|[-'’])(\p{L})/gu, (_, a: string, b: string) => a + b.toLocaleUpperCase('pt-BR'))
   }).join(' ')
 }
+
+// Comprador e quem recebe são pessoas diferentes quando os nomes não têm nenhuma palavra em comum
+// (03/12/2026: Lucas Rezende comprou, a etiqueta saiu para Maria Beatriz). Partículas e iniciais não contam.
+const palavrasDoNome = (t?: string) => new Set(String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .split(/[^a-z0-9]+/).filter((p) => p.length >= 3 && !PARTICULAS.has(p)))
+export function nomesDiferentes(a?: string, b?: string) {
+  const x = palavrasDoNome(a), y = palavrasDoNome(b)
+  if (!x.size || !y.size) return false
+  for (const p of x) if (y.has(p)) return false
+  return true
+}

@@ -48,6 +48,11 @@ chrome.runtime.onMessage.addListener((msg, _de, responder) => {
     .catch(() => responder({ ok: false, envios: [] }));
   return true; // resposta assíncrona
 });
+// comprador e apelido de cada envio do Mercado Livre (lidos na lista de vendas): a busca da Fila usa
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg || msg.tipo !== 'compradores' || !Array.isArray(msg.compradores)) return;
+  fetch(`${PONTE}/api/ml/compradores`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ compradores: msg.compradores.slice(0, 200) }) }).catch(() => {});
+});
 // pedidos ainda em aberto numa loja: a ponte solta da Separação o que já saiu da fila
 chrome.runtime.onMessage.addListener((msg, _de, responder) => {
   if (!msg || msg.tipo !== 'abertos' || !['mercadoLivre', 'tiktok'].includes(msg.loja) || !Array.isArray(msg.pedidos)) return;

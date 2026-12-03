@@ -17,8 +17,9 @@ const ml = require('./ml');
 ml.iniciar({ cfg, log, RAIZ: DADOS, loja });
 ml.aoSalvarConfig(() => salvarConfig({}));
 const separacao = require('./separacao');
+const vendas = require('./vendas');
 const folha = require('./folha');
-separacao.iniciar({ log, RAIZ });
+separacao.iniciar({ log, RAIZ, nomeDoEnvio: (c) => require('./impressora').nomeDoEnvio(c) });
 const mlEtiquetas = require('./mlEtiquetas');
 mlEtiquetas.iniciar({ cfg, log, RAIZ: DADOS, receberZpl, salvarConfig: () => salvarConfig({}) });
 // o Mercado Livre segue a chave geral + a caixa da loja (Configurações > Impressão automática). A caixa liga a
@@ -181,7 +182,7 @@ const servidor = http.createServer(async (req, res) => {
       const host = (req.headers.host || '').toLowerCase();
       const proprio = [`127.0.0.1:${cfg.porta}`, `localhost:${cfg.porta}`];
       // a extensão do Chrome (ícone de pendências) só pode ler e avisar pendências; o resto é só do painel
-      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso' || rota === '/api/ml/impressos' || rota === '/api/automacao/abertos');
+      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso' || rota === '/api/ml/impressos' || rota === '/api/automacao/abertos' || rota === '/api/ml/compradores');
       if (!proprio.includes(host) || (origem && !daExtensao && !proprio.map((x) => `http://${x}`).includes(origem))) {
         res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('acesso negado');
       }
@@ -303,6 +304,17 @@ const servidor = http.createServer(async (req, res) => {
           // da automação do TikTok e os pedidos travados por dado fiscal. A resposta devolve o que a
           // pessoa escolheu nas Configurações (o mais recente vence: app ou quadrinho).
           // pedidos ainda em aberto em cada loja (lidos pela extensão): a separação solta o que já saiu
+          // comprador e apelido de cada envio do ML (a etiqueta traz só quem recebe): para a busca da Fila
+          if (rota === '/api/ml/compradores') {
+            const b = JSON.parse(txt || '{}');
+            const lista = (Array.isArray(b.compradores) ? b.compradores : []).slice(0, 200).map((c) => ({
+              code: /^\d{8,14}$/.test(String(c && c.envio)) ? String(c.envio) : '',
+              order: /^\d{10,20}$/.test(String(c && c.venda)) ? String(c.venda) : '',
+              comprador: String((c && c.comprador) || '').slice(0, 80), nick: String((c && c.nick) || '').slice(0, 40),
+            })).filter((c) => c.code);
+            vendas.ligar(lista);
+            return json({ ok: true, recebidos: lista.length });
+          }
           if (rota === '/api/automacao/abertos') {
             const b = JSON.parse(txt || '{}');
             if (!['mercadoLivre', 'tiktok'].includes(b.loja) || !Array.isArray(b.pedidos)) return json({ erro: 'loja ou pedidos inválidos' }, 400);

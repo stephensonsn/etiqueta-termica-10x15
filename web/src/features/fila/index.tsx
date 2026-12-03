@@ -18,7 +18,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Pagina } from '@/components/layout/pagina'
 import { aConferir, type Aba, agruparPorDia, combina, FILTRO, finalUnico, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
 import { ConferenciaPapel } from './conferencia'
-import { DetalheEtiqueta, numeroDoEnvio, PreviaEtiqueta, tituloDoEnvio } from './detalhe'
+import { compradorOutro, DetalheEtiqueta, numeroDoEnvio, PreviaEtiqueta, tituloDoEnvio } from './detalhe'
 import { origemLegivel, SeloEstado } from './estado'
 import { FaixaSaude } from '@/features/saude'
 
@@ -190,7 +190,7 @@ export function Fila() {
         </Tabs>
         <div className='relative w-full sm:w-72'>
           <Search className='absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground' aria-hidden='true' />
-          <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder='Nome, final, pedido ou envio' className='ps-8' aria-label='Buscar na fila' />
+          <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder='Nome, comprador, final, pedido ou envio' className='ps-8' aria-label='Buscar na fila' />
         </div>
       </div>
 
@@ -231,6 +231,7 @@ export function Fila() {
                             {vezes > 1 && <Badge variant='secondary' className='px-1.5 tabular-nums' title={`Impressa ${vezes} vezes`}>{vezes}x</Badge>}
                           </span>
                           <span className='block truncate text-xs text-muted-foreground'>{hora(p.hora)} · {origemLegivel(p)} · {p.nome ? numeroDoEnvio(p) : p.tipo}</span>
+                          {compradorOutro(p) && <span className='block truncate text-xs text-muted-foreground'>{compradorOutro(p)}</span>}
                           {p.erro && <span className='block truncate text-xs text-destructive'>{p.erro}</span>}
                         </span>
                         <span className={cn(p.estado === 'impresso' && 'hidden sm:inline')}><SeloEstado estado={p.estado} /></span>

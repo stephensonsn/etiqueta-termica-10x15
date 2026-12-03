@@ -1,7 +1,8 @@
-import { nomeProprio } from '@/lib/formato'
+import { nomeProprio, nomesDiferentes } from '@/lib/formato'
 import casos from '../../../../teste/nomes-casos.json'
 import { describe, expect, it } from 'vitest'
 import { type Pedido } from '@/lib/ponte'
+import { compradorOutro } from './detalhe'
 import { aConferir, agruparPorDia, combina, FILTRO, finalUnico, ordemDeImpressao, resumoLote, vezesImpresso } from './agrupar'
 
 const p = (x: Partial<Pedido>): Pedido => ({ jid: '1-1', id: '', tipo: '', origem: '', hora: '2026-11-26T13:00:00Z', estado: 'aguardando', ...x })
@@ -73,4 +74,18 @@ describe('Busca da Fila', () => {
   const x = p({ id: '48687243152', nome: 'Stella Régis', vendas: ['2000019900420286'], chaves: ['2000011112222333', 'MEL48687243152FMDOF01'] })
   it.each(['2000019900420286', '#2000019900420286', ' 2000 0199 0042 0286 ', '48687243152', '#48687243152', '43152', 'mel48687243152', '2000011112222333', 'stella regis', 'Régis'])('acha por %s', (q) => expect(combina(x, q)).toBe(true))
   it.each(['2000019900420287', '48687243153', 'larissa'])('não acha por %s', (q) => expect(combina(x, q)).toBe(false))
+})
+
+// 03/12/2026: Lucas Rezende (LR20260505155210) comprou, a etiqueta saiu para Maria Beatriz
+describe('Fila: comprador diferente de quem recebe', () => {
+  const m = p({ id: '48704413876', nome: 'Maria Beatriz', comprador: 'Lucas Rezende', nick: 'LR20260505155210', vendas: ['2000019936947040'] })
+  it.each(['Lucas Rezende', 'lucas', 'rezende', 'LR2026050515', 'lr20260505155210', 'Maria Beatriz'])('acha por %s', (q) => expect(combina(m, q)).toBe(true))
+  it('observação só quando nenhuma palavra do nome coincide', () => {
+    expect(compradorOutro(m)).toBe('Comprador: Lucas Rezende (LR20260505155210)')
+    expect(compradorOutro(p({ nome: 'Maria Beatriz Souza', comprador: 'MARIA BEATRIZ' }))).toBe('')
+    expect(compradorOutro(p({ nome: 'Ana Souza', comprador: 'José da Souza' }))).toBe('')
+    expect(compradorOutro(p({ nome: 'Ana Souza' }))).toBe('')
+    expect(nomesDiferentes('João de Deus', 'Pedro de Assis')).toBe(true)
+    expect(nomesDiferentes('', 'Pedro')).toBe(false)
+  })
 })

@@ -373,6 +373,7 @@ def importar_documento(documento, origem, canceladas=None, pendentes=None, venda
                             buyer=comprador, code=codigo or rastreio, tracking=rastreio, title=titulo,
                             sku=obter('SKU'), product_id=obter('# de anúncio'), variation=obter('Variação'),
                             quantity=quantidade(obter('Unidades')), status=estado)
+                item.update(comprador=comprador, nick='')
                 item['ship_text'] = obter('Descrição do status')
                 item['ship_date'], item['ship_late'] = prazo_despacho(item['ship_text'], base_ml or hoje())
             else:
@@ -386,11 +387,13 @@ def importar_documento(documento, origem, canceladas=None, pendentes=None, venda
                             tracking=obter('Tracking ID'), title=obter('Product Name'),
                             sku=obter('Seller SKU'), product_id=obter('SKU ID'), variation=obter('Variation'),
                             quantity=quantidade(obter('Quantity')), status=obter('Order Status'))
+                # comprador (nome do CPF) e apelido; buyer é quem recebe (03/12/2026)
+                item.update(comprador=obter('CPF Name'), nick=obter('Buyer Username'))
                 # O relatório do TikTok não traz prazo: pedido "A ser enviado" sai no dia.
                 item.update(ship_text='TikTok: a planilha não traz prazo; pedido a ser enviado conta como do dia',
                             ship_date=hoje().isoformat(), ship_late=False)
             if vendas is not None and item['code']:  # até a já despachada: serve para achar a etiqueta na Fila
-                vendas.append({k: item[k] for k in ('code', 'order', 'package', 'tracking')})
+                vendas.append({k: item[k] for k in ('code', 'order', 'package', 'tracking', 'comprador', 'nick')})
             estado_normal = normalizar(item['status'])
             # Exclui status não elegíveis com aviso, nunca como um envio pronto.
             prontos = ['etiqueta impressa', 'pronto para enviar', 'pronto para envio', 'pronto para imprimir',
@@ -507,7 +510,8 @@ def mesclar(atuais, novos, canceladas=()):
         anterior = resultado.get(item['id'])
         if anterior:
             # Prazo e status mudam de um relatório para o outro ("Etiqueta impressa" vira "Está atrasado"): não conta como divergência.
-            variaveis = {'source', 'status', 'ship_text', 'ship_date', 'ship_late', 'final'}  # final: recalculado no lote
+            # comprador/nick (03/12/2026): lote antigo não tinha; não é divergência
+            variaveis = {'source', 'status', 'ship_text', 'ship_date', 'ship_late', 'final', 'comprador', 'nick'}  # final: recalculado no lote
             comparar = lambda x: {k: v for k, v in x.items() if k not in variaveis}
             if comparar(anterior) != comparar(item):
                 raise ErroImportacao(f"Dados divergentes para o pedido {item['order']}. Inicie um novo lote e importe somente o relatório atualizado.")

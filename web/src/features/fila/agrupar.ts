@@ -65,13 +65,13 @@ export function aConferir(pedidos: Pedido[], agora = new Date()) {
     .sort((a, b) => Number(!!b.suspeita) - Number(!!a.suspeita) || (impressaEm(a) > impressaEm(b) ? -1 : 1))
 }
 
-// Busca da Fila: nome, final, envio, rastreio, número do pedido ou do pacote.
+// Busca da Fila: nome, comprador, apelido, final, envio, rastreio, número do pedido ou do pacote.
 // Número colado do site pode vir com "#", espaço, ponto ou hífen.
 const semAcento = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 export function combina(p: Pedido, busca: string, origem = '') {
   const q = semAcento(busca.trim())
   if (!q) return true
-  const alvo = semAcento([p.nome, p.id, p.rastreio, ...(p.vendas ?? []), ...(p.chaves ?? []), p.origem, p.tipo, origem].filter(Boolean).join(' '))
+  const alvo = semAcento([p.nome, p.comprador, p.nick, p.id, p.rastreio, ...(p.vendas ?? []), ...(p.chaves ?? []), p.origem, p.tipo, origem].filter(Boolean).join(' '))
   const numero = q.replace(/[#\s.-]/g, '')
   return alvo.includes(q) || (/^\d{4,}$/.test(numero) && alvo.includes(numero))
 }

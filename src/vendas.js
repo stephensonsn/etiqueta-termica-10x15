@@ -26,7 +26,8 @@ function iniciar(pasta) {
     ligar([...l.state.items, ...l.pendentes]);
   } catch (_) { /* sem lote guardado */ }
 }
-// itens: { code, order, package, tracking }. Repetir é inofensivo: cada número entra uma vez só.
+// itens: { code, order, package, tracking, comprador, nick }. Repetir é inofensivo: cada número entra uma vez
+// só; comprador e apelido (03/12/2026) ficam com o último valor não vazio.
 function ligar(itens) {
   const agora = Date.now();
   for (const i of itens || []) {
@@ -36,14 +37,20 @@ function ligar(itens) {
     v.quando = agora;
     if (texto(i.order) && !v.pedidos.includes(texto(i.order))) v.pedidos.push(texto(i.order));
     for (const o of [texto(i.package), texto(i.tracking)]) if (o && o !== envio && !v.outros.includes(o)) v.outros.push(o);
+    if (texto(i.comprador)) v.comprador = texto(i.comprador).slice(0, 80);
+    if (texto(i.nick)) v.nick = texto(i.nick).slice(0, 40);
   }
   const ordem = Object.entries(dados).filter(([, v]) => agora - v.quando < DIAS * 864e5).sort((a, b) => b[1].quando - a[1].quando);
   dados = Object.fromEntries(ordem.slice(0, MAX));
   gravar();
 }
-// { vendas: números do pedido, chaves: pacote e rastreio } ou nada, quando o envio não é conhecido
+// { vendas: números do pedido, chaves: pacote e rastreio, comprador, nick } ou nada, quando o envio não é conhecido
 function doEnvio(p) {
   const v = dados[p.rastreio] || dados[p.id];
-  return v ? { vendas: v.pedidos, chaves: v.outros } : {};
+  if (!v) return {};
+  const r = { vendas: v.pedidos, chaves: v.outros };
+  if (v.comprador) r.comprador = v.comprador;
+  if (v.nick) r.nick = v.nick;
+  return r;
 }
 module.exports = { iniciar, ligar, doEnvio };

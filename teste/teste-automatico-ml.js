@@ -15,7 +15,7 @@ const f = ctx.__teste;
 const botao = (rotulo, { href = '', desativado = false, tag = 'BUTTON' } = {}) => ({ tagName: tag, innerText: rotulo, href, className: desativado ? 'andes-button andes-button--disabled' : 'andes-button', disabled: false });
 const cartao = (linhas, botoes) => ({ innerText: linhas.join('\n'), querySelectorAll: (sel) => (sel === 'a' ? botoes.filter((b) => b.tagName === 'A') : botoes) });
 
-const pronta = cartao(['#2000019949276368', '#2000019949276368', '#48709990421', 'Identificador do envio: #48709990421', '2 dez 18:26 hs', 'COMPRADORA1', 'Compradora Um',
+const pronta = cartao(['#2000019949276368', '#2000019949276368', '#48709990421', 'Identificador do envio: #48709990421', '2 dez 18:26 hs', 'Não afeta sua reputação', 'COMPRADORA1', 'Compradora Um', 'COMPRADORA1', 'Iniciar conversa',
   'Etiqueta pronta para impressão', 'Você tem até amanhã às 15:30 h para despachar o pacote em uma Agência Mercado Livre e não ter atrasos.', 'Imprimir etiqueta',
   'Mini Squishy Glitter Brilha No Escuro Macio Sensorial Variado', '1 unidade'], [botao('Imprimir etiqueta')]);
 const semFiscal = cartao(['#2000019936947040', 'Identificador do envio: #48704413876', 'Anúncio sem dados fiscais', 'Adicione os dados fiscais para poder emitir a NF-e e entregar o pacote',
@@ -30,6 +30,8 @@ const cancelada = cartao(['#2000016199849621', 'Identificador do envio: #4860025
 const c = [pronta, semFiscal, emitir, futuro, cancelada].map(f.lerCartao);
 assert.deepStrictEqual(c.map((x) => x.situacao), ['imprimir', 'fiscal', 'emitir', 'esperar', 'cancelada']);
 assert.deepStrictEqual([c[0].venda, c[0].envio], ['2000019949276368', '48709990421']);
+assert.deepStrictEqual([c[0].nick, c[0].comprador], ['COMPRADORA1', 'Compradora Um'], 'comprador e apelido do cartão (03/12)');
+assert.deepStrictEqual([c[1].nick, c[1].comprador], ['', ''], 'cartão sem apelido repetido: não inventa comprador');
 assert.ok(c[0].botaoImprimir, 'botão Imprimir etiqueta ativo');
 assert.ok(!c[3].botaoImprimir, 'botão desativado (etiqueta só no dia 7) não conta');
 assert.ok(c[2].ids.includes('2000019926998666'), 'pedido do link de emissão entra nos números do pacote');

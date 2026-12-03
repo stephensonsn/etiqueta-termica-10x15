@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, Inbox, Printer, RotateCcw, Trash2 } from 'lucide-react'
-import { dataHora, hora, nomeProprio } from '@/lib/formato'
+import { dataHora, hora, nomeProprio, nomesDiferentes } from '@/lib/formato'
 import { type Calib, type EventoPedido, type Pedido } from '@/lib/ponte'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -17,6 +17,9 @@ const EVENTO: Record<EventoPedido['tipo'], { rotulo: string; icone: React.Elemen
 export const numeroDoEnvio = (p: Pedido) => p.id.replace(new RegExp(`^${origemLegivel(p)}\\s+`, 'i'), '') || 'Sem número'
 
 // Nome e final iguais aos do checklist. Etiqueta de antes desta versão não tem nome: mostra o número.
+// observação quando quem comprou não é quem recebe: 'Comprador: Lucas Rezende (LR2026…)'
+export const compradorOutro = (p: Pedido) => (p.comprador && p.nome && nomesDiferentes(p.nome, p.comprador)
+  ? `Comprador: ${nomeProprio(p.comprador)}${p.nick ? ` (${p.nick})` : ''}` : '')
 export const tituloDoEnvio = (p: Pedido) => (p.nome ? nomeProprio(p.nome) : numeroDoEnvio(p))
 
 // Prévia 10x15 com o deslocamento da calibração (mesma conta do painel antigo: x em %, y em %/1,5).
@@ -55,6 +58,7 @@ export function DetalheEtiqueta({ p, vezes, calib, ocupado, onImprimir, onDescar
           <p className='text-xs text-muted-foreground'>{origemLegivel(p)} · {p.tipo}</p>
           <h2 className='text-lg leading-tight font-semibold'>{tituloDoEnvio(p)}</h2>
           {p.nome && <p className='text-xs text-muted-foreground tabular-nums'>{numeroDoEnvio(p)}</p>}
+          {compradorOutro(p) && <p className='text-xs text-muted-foreground'>{compradorOutro(p)}</p>}
         </div>
         <SeloEstado estado={p.estado} />
       </div>
