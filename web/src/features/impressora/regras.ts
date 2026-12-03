@@ -10,6 +10,10 @@ export type CartaoConexao = {
   usar?: Conexao // corpo de /api/config {conexao} quando dá para usar esta
 }
 
+// No Windows não há Ajustes do Mac, driver de sistema nem driver do fabricante (v1): a tela esconde
+// esses passos e troca os textos.
+export const ehWindows = (e: Estado) => e.sistema === 'windows'
+
 export function conexoes(e: Estado, hostDigitado?: string): CartaoConexao[] {
   const tipo = e.config.conexao.tipo
   const usb = e.conexoes.usb.find((u) => u.ligada) ?? e.conexoes.usb[0]
@@ -33,7 +37,7 @@ export function conexoes(e: Estado, hostDigitado?: string): CartaoConexao[] {
   if (bt || tipo === 'bluetooth') {
     lista.push({
       chave: 'bluetooth', titulo: 'Bluetooth pareado',
-      detalhe: bt ? `${bt.nome || bt.dispositivo} (porta serial do Mac)` : 'A porta sumiu: pareie de novo nos Ajustes do Sistema',
+      detalhe: bt ? `${bt.nome || bt.dispositivo} (porta serial)` : 'A porta sumiu: pareie de novo nos Ajustes do Sistema',
       emUso: tipo === 'bluetooth',
       usar: tipo !== 'bluetooth' && bt ? { tipo: 'bluetooth', dispositivo: bt.dispositivo } : undefined,
     })
@@ -62,13 +66,17 @@ export type Checagem = {
 export function diagnostico(e: Estado, { agora = Date.now(), metodo }: { agora?: number; metodo?: string | null } = {}): Checagem[] {
   const lista: Checagem[] = []
   const ble = (metodo ?? e.config.conexao.tipo) === 'ble'
+  const win = ehWindows(e)
+  const pc = win ? 'do computador' : 'do Mac'
   if (ble) {
     if (e.conector?.instalado === false) lista.push({ chave: 'conector', titulo: 'Conector Bluetooth', detalhe: 'Não foi instalado: reinstale a ponte pelo instalador', ok: false })
     else if (!e.conector?.rodando && e.bt === undefined) lista.push({ chave: 'conector', titulo: 'Conector Bluetooth', detalhe: 'Instalado, mas não está rodando', ok: false })
     else {
       lista.push({
-        chave: 'bt', titulo: 'Bluetooth do Mac', ok: e.bt === 5,
-        detalhe: e.bt === 5 ? 'Ligado e liberado para a impressora' : e.bt === 3 ? 'O macOS bloqueou: libere "conector-bluetooth" em Privacidade e Segurança' : e.bt === 4 ? 'Desligado: ligue o Bluetooth do Mac' : 'Esperando o conector responder…',
+        chave: 'bt', titulo: `Bluetooth ${pc}`, ok: e.bt === 5,
+        detalhe: e.bt === 5 ? 'Ligado e liberado para a impressora'
+          : e.bt === 3 ? (win ? 'O Windows bloqueou: em Privacidade, deixe os aplicativos usarem o Bluetooth' : 'O macOS bloqueou: libere "conector-bluetooth" em Privacidade e Segurança')
+          : e.bt === 4 ? `Desligado: ligue o Bluetooth ${pc}` : 'Esperando o conector responder…',
         acao: e.bt === 3 ? { rotulo: 'Abrir a liberação', rota: '/api/abrir-ajustes', corpo: { qual: 'bluetooth' } }
           : e.bt === 4 ? { rotulo: 'Abrir Bluetooth', rota: '/api/abrir-ajustes', corpo: { qual: 'bluetoothLigar' } } : undefined,
       })
@@ -77,10 +85,12 @@ export function diagnostico(e: Estado, { agora = Date.now(), metodo }: { agora?:
   lista.push({
     chave: 'downloads', titulo: 'Pasta Downloads', ok: !!e.vigia?.ativo,
     detalhe: e.vigia?.ativo ? 'A ponte pega sozinha as etiquetas baixadas' : e.vigia?.texto || 'Parada',
-    acao: e.vigia?.ativo || e.vigia?.texto === 'Desligado' ? undefined : { rotulo: 'Abrir a liberação', rota: '/api/abrir-ajustes', corpo: { qual: 'arquivos' } },
+    // no Windows a pasta Downloads não pede liberação: parada é outro motivo (o texto do vigia diz qual)
+    acao: win || e.vigia?.ativo || e.vigia?.texto === 'Desligado' ? undefined : { rotulo: 'Abrir a liberação', rota: '/api/abrir-ajustes', corpo: { qual: 'arquivos' } },
   })
   const viu = e.siteVisto && agora - e.siteVisto < 15 * 60000
   lista.push({ chave: 'ml', titulo: 'Mercado Livre achou a ponte', ok: !!viu, opcional: true, detalhe: viu ? 'O botão Imprimir do Mercado Livre já fala com esta ponte' : 'Abra Vendas no Mercado Livre e clique em Imprimir etiqueta uma vez' })
+  if (win) return lista
   lista.push({
     chave: 'driver-proprio', titulo: 'Imprimir de outros programas', ok: !!e.driverProprio, opcional: true,
     detalhe: e.driverProprio ? 'PDF ou arquivo de etiqueta impresso pelo Mac sai na térmica' : 'Instale para imprimir na térmica pelo menu Imprimir do Mac',

@@ -35,7 +35,7 @@ export function Impressora() {
   })
   const acao = useMutation({
     mutationFn: ({ rota, corpo }: { rota: string; corpo: Record<string, unknown> }) => api(rota, corpo),
-    onSuccess: () => { atualizar(); toast.success('Feito. Siga o que aparecer na tela do Mac.') },
+    onSuccess: () => { atualizar(); toast.success('Feito. Siga o que aparecer na tela.') },
   })
   const procurar = useMutation({ mutationFn: escolherImpressora, onSuccess: atualizar })
 

@@ -62,6 +62,7 @@ export type Estado = {
   limites: Record<string, [number, number]>
   bleVivo?: boolean
   bt?: number
+  sistema?: 'windows' | 'mac' // ponte antiga não manda: trata como Mac
   conector?: { instalado: boolean; rodando: boolean }
   driver?: { instalado: boolean; modelos?: string[] }
   driverProprio?: boolean

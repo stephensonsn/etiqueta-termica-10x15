@@ -53,3 +53,16 @@ describe('Impressora: diagnóstico e assistente', () => {
     expect(etapaPronta(5, { e: base(), metodo: 'usb', testeOk: true, semMl: true })).toBe(true)
   })
 })
+
+describe('Impressora: Windows', () => {
+  it('sem driver do Mac, sem liberação da Downloads e textos do computador', () => {
+    const e = base({ sistema: 'windows', bt: 4, conector: { instalado: true, rodando: true }, vigia: { ativo: false, texto: 'Pasta não encontrada' } }, { tipo: 'ble' })
+    const d = diagnostico(e)
+    expect(d.map((c) => c.chave)).toEqual(['bt', 'downloads', 'ml'])
+    expect(d[0]).toMatchObject({ titulo: 'Bluetooth do computador', detalhe: 'Desligado: ligue o Bluetooth do computador' })
+    expect(d[1].acao).toBeUndefined()
+  })
+  it('Mac continua com os drivers', () => {
+    expect(diagnostico(base()).map((c) => c.chave)).toContain('driver-proprio')
+  })
+})

@@ -23,7 +23,7 @@ const METODOS: { v: Metodo; t: string; d: string; icone: React.ElementType }[] =
 ]
 const PASSOS: Record<Metodo, string[]> = {
   usb: ['Ligue a impressora na tomada e no USB do computador.', 'Espere ela aparecer abaixo (leva alguns segundos).', 'Clique em Usar esta impressora.'],
-  ble: ['Ligue a impressora e deixe perto do computador.', 'Confira o nome Bluetooth dela (sai na etiqueta de autoteste; na OIA-8370-B é OIA-8370-B) e clique em Usar.', 'Não precisa parear nos Ajustes do Sistema nem digitar código.'],
+  ble: ['Ligue a impressora e deixe perto do computador.', 'Confira o nome Bluetooth dela (sai na etiqueta de autoteste; na OIA-8370-B é OIA-8370-B) e clique em Usar.', 'Não precisa parear nas configurações de Bluetooth nem digitar código.'],
   rede: ['Ligue a impressora na mesma rede deste computador.', 'Descubra o endereço IP dela (na etiqueta de autoteste ou no roteador).', 'Digite o endereço e clique em Usar este endereço.'],
 }
 
@@ -74,7 +74,7 @@ export function ConfigurarImpressora() {
           <CardTitle>{etapa}. {ETAPAS[etapa - 1]}</CardTitle>
           <CardDescription>
             {etapa === 1 && 'Como a impressora está ligada neste computador?'}
-            {etapa === 2 && 'Permissões que o macOS precisa dar para a ponte.'}
+            {etapa === 2 && `Permissões que o ${e.sistema === 'windows' ? 'Windows' : 'macOS'} precisa dar para a ponte.`}
             {etapa === 3 && met && PASSOS[met].join(' ')}
             {etapa === 4 && 'Imprima uma régua e confira se saiu inteira.'}
             {etapa === 5 && 'O botão Imprimir do Mercado Livre precisa achar a ponte uma vez.'}
