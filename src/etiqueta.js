@@ -284,10 +284,15 @@ function colunasDeBarras(b, L, y) {
   const trans = [];
   for (let x = 1; x < L; x++) if (b[y * L + x] !== b[y * L + x - 1]) trans.push(x);
   if (trans.length < 40) return null;
-  // grupos de transições com vãos de até 18 pontos (barra mais larga do Code128 = 4 módulos) (zona de silêncio separa a barra da moldura)
+  // grupos de transições com vão de até 4,6 módulos (a barra mais larga do Code128 tem 4); a zona de
+  // silêncio (10 módulos) separa a barra da moldura e do texto. Módulo = vão típico mais fino (02/12:
+  // o código de cima da iMile tem barras grossas e um limite fixo de 18 pontos o partia em pedaços).
+  const vaos = trans.slice(1).map((x, i) => x - trans[i]).sort((p, q) => p - q);
+  const modulo = vaos[Math.floor(vaos.length * 0.1)] || 1;
+  const limite = Math.max(12, Math.ceil(modulo * 4.6));
   let melhor = null, ini = 0;
   for (let i = 1; i <= trans.length; i++) {
-    if (i === trans.length || trans[i] - trans[i - 1] > 18) {
+    if (i === trans.length || trans[i] - trans[i - 1] > limite) {
       if (i - ini >= 40 && (!melhor || i - ini > melhor.n)) melhor = { n: i - ini, x0: trans[ini], x1: trans[i - 1] - 1 };
       ini = i;
     }

@@ -82,5 +82,21 @@ function doTspl(buf) {
   let sobra = 0; for (let y = 700; y < 800; y++) for (let x = 0; x < 56; x++) sobra += tp.bits[y * 800 + x];
   assert.strictEqual(sobra, 0, 'moldura não reaparece na margem');
 
+  // barras grossas (código de cima da iMile): módulo dobrado, barra mais larga passa de 18 pontos
+  const grossa = { l: 800, a: 1200, bits: new Uint8Array(800 * 1200) };
+  const pg = (xa, ya, xb, yb) => { for (let y = ya; y <= yb; y++) grossa.bits.fill(1, y * 800 + xa, y * 800 + xb + 1); };
+  pg(30, 60, 770, 62); pg(30, 60, 32, 1142); pg(768, 60, 770, 1142); pg(30, 1140, 770, 1142);
+  const larga = []; for (let x = bx0; x <= Math.min(bx1, bx0 + 299); x++) larga.push(linhaBarras[x], linhaBarras[x]);
+  let maior = 0, corr = 0; for (let i = 0; i < larga.length; i++) { corr = i && larga[i] === larga[i - 1] ? corr + 1 : 1; maior = Math.max(maior, corr); }
+  assert.ok(maior > 18, `caso tem barra/espaço com mais de 18 pontos (${maior})`);
+  const gx = 768 - 14 - larga.length; // barras terminam a 14 pontos da moldura, como na iMile
+  for (let y = 120; y < 230; y++) larga.forEach((v, i) => { grossa.bits[y * 800 + gx + i] = v; });
+  const zs = e.faixasDeBarras(grossa);
+  assert.ok(zs.some((z) => z.y0 <= 120 && z.y1 >= 229 && z.x0 <= gx && z.x1 >= gx + larga.length - 2), 'faixa de barras grossas detectada inteira');
+  const gp = e.protegerMargem(grossa);
+  const alvoG = larga.join('');
+  let boasG = 0; for (let y = 100; y < 250; y++) if (Array.from(gp.bits.slice(y * 800, y * 800 + 800)).join('').includes(alvoG)) boasG++;
+  assert.ok(boasG >= 95, `barras grossas com a largura original (${boasG} linhas)`);
+
   console.log('ok margem de segurança: 7 mm de cada lado, códigos de barras intactos');
 })().catch((err) => { console.error(err); process.exit(1); });
