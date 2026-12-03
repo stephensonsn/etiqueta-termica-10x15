@@ -161,8 +161,37 @@ chrome.runtime.onMessage.addListener((msg) => {
   chrome.storage.local.set({ ttTentarJa: Date.now() });
 });
 
+// ---------- grupos das lojas (02/12/2026) ----------
+// Abas do Mercado Livre (vendedor) e do TikTok Shop ficam cada uma no seu grupo, recolhível. Só mexe
+// em aba solta (fora de grupo e não fixada): grupo montado pela pessoa fica como está, e nenhuma aba é
+// fechada. A aba da automação do TikTok continua no grupo próprio "Automação TikTok".
+const GRUPOS_LOJA = [
+  { titulo: 'Mercado Livre', cor: 'yellow', url: ['https://*.mercadolivre.com.br/*', 'https://*.mercadolibre.com/*'] },
+  { titulo: 'TikTok Shop', cor: 'grey', url: ['https://seller-br.tiktok.com/*'] },
+];
+let agrupando = null;
+function agruparLojas() {
+  if (agrupando) return agrupando;
+  agrupando = (async () => {
+    const { ttAba } = await chrome.storage.session.get('ttAba');
+    for (const g of GRUPOS_LOJA) {
+      const soltas = (await chrome.tabs.query({ url: g.url })).filter((t) => !t.pinned && (t.groupId === -1 || t.groupId === undefined) && t.id !== ttAba);
+      const porJanela = new Map();
+      for (const t of soltas) { if (!porJanela.has(t.windowId)) porJanela.set(t.windowId, []); porJanela.get(t.windowId).push(t.id); }
+      for (const [windowId, ids] of porJanela) {
+        const [existe] = await chrome.tabGroups.query({ title: g.titulo, windowId });
+        const gid = await chrome.tabs.group(existe ? { groupId: existe.id, tabIds: ids } : { tabIds: ids, createProperties: { windowId } });
+        if (!existe) await chrome.tabGroups.update(gid, { title: g.titulo, color: g.cor });
+      }
+    }
+  })().catch(() => {}).finally(() => { agrupando = null; });
+  return agrupando;
+}
+// aba nova ou que mudou de endereço: agrupa assim que carrega (a da automação é agrupada antes, em abaAuto)
+chrome.tabs.onUpdated.addListener((_id, mud) => { if (mud.status === 'complete') abaAuto().then(agruparLojas); });
+
 chrome.alarms.create('pendencias', { periodInMinutes: 1 });
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pendencias') { atualizar(); garantirAbaAuto(); pulso().catch(() => {}); } });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pendencias') { atualizar(); garantirAbaAuto().then(agruparLojas); pulso().catch(() => {}); } });
 chrome.runtime.onStartup.addListener(() => { atualizar(); garantirAbaAuto(); pulso().catch(() => {}); });
 chrome.runtime.onInstalled.addListener(atualizar);
 atualizar();

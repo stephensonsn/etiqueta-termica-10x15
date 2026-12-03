@@ -29,9 +29,13 @@ function montar({ agora, ttAuto, abaExiste = true, sessao: sess = { ttAba: 7 }, 
       get: async (id) => { const t = abas.get(id); if (!t) throw new Error('sem aba'); return { ...t }; },
       update: async (id, o) => { if (o.url) chamadas.update.push([id, o.url]); Object.assign(abas.get(id), o); },
       create: async (o) => { chamadas.create.push(o.url); const t = { id: 99, url: o.url, pinned: !!o.pinned, groupId: -1, windowId: 1 }; abas.set(99, t); return { ...t }; },
-      query: async (q) => [...abas.values()].filter((t) => (q.groupId === undefined || t.groupId === q.groupId) && (q.pinned === undefined || t.pinned === q.pinned) && (!q.url || t.url.startsWith(q.url.replace('*', '')))).map((t) => ({ ...t })),
+      query: async (q) => {
+        const casa = (u) => [].concat(q.url).some((p) => new RegExp('^' + p.replace(/[.?]/g, '\\$&').replace(/\*/g, '.*') + '$').test(u));
+        return [...abas.values()].filter((t) => (q.groupId === undefined || t.groupId === q.groupId) && (q.pinned === undefined || t.pinned === q.pinned) && (!q.url || casa(t.url))).map((t) => ({ ...t }));
+      },
+      onUpdated: evento(),
       remove: async (ids) => { for (const i of [].concat(ids)) { chamadas.remove.push(i); abas.delete(i); } },
-      group: async (o) => { const gid = o.groupId || 2; if (!grupos.has(gid)) grupos.set(gid, { id: gid, title: '', windowId: 1 }); for (const i of o.tabIds) abas.get(i).groupId = gid; chamadas.group.push([gid, o.tabIds]); return gid; },
+      group: async (o) => { const gid = o.groupId || (Math.max(...grupos.keys()) + 1); if (!grupos.has(gid)) grupos.set(gid, { id: gid, title: '', windowId: 1 }); for (const i of o.tabIds) abas.get(i).groupId = gid; chamadas.group.push([gid, o.tabIds]); return gid; },
     },
     tabGroups: {
       query: async (q) => [...grupos.values()].filter((g) => (!q.title || g.title === q.title) && (q.windowId === undefined || g.windowId === q.windowId)),
@@ -105,6 +109,22 @@ function montar({ agora, ttAuto, abaExiste = true, sessao: sess = { ttAba: 7 }, 
   m = montar({ agora, ttAuto: { dono: 'aba-1', quando: agora.t }, abas: [{ id: 7, groupId: 1 }, { id: 50 }] });
   await m.tique();
   assert.deepStrictEqual([m.chamadas.remove, m.abas.has(50)], [[], true], 'aba de trabalho intacta');
+
+  // grupos das lojas: abas soltas do Mercado Livre e do TikTok vão para "Mercado Livre" e "TikTok Shop";
+  // aba já num grupo da pessoa, fixada ou a da automação não mudam e nada é fechado
+  m = montar({ agora, ttAuto: { dono: 'aba-1', quando: agora.t }, abas: [
+    { id: 7, groupId: 1 },
+    { id: 20, url: 'https://vendedores.mercadolivre.com.br/vendas/omni/lista' },
+    { id: 21, url: 'https://www.mercadolivre.com.br/anuncios/MLB1/modificar' },
+    { id: 22, url: 'https://seller-br.tiktok.com/product/manage' },
+    { id: 23, url: 'https://vendedores.mercadolivre.com.br/publicidade', groupId: 50 },
+    { id: 24, url: 'https://www.youtube.com/' },
+  ] });
+  m.grupos.set(50, { id: 50, title: 'Meu grupo', windowId: 1 });
+  await m.tique();
+  const titulo = (id) => (m.grupos.get(m.abas.get(id).groupId) || {}).title;
+  assert.deepStrictEqual([titulo(20), titulo(21), titulo(22), titulo(23), titulo(7), m.abas.get(24).groupId], ['Mercado Livre', 'Mercado Livre', 'TikTok Shop', 'Meu grupo', 'Automação TikTok', -1], 'cada loja no seu grupo');
+  assert.deepStrictEqual(m.chamadas.remove, [], 'agrupar não fecha nada');
 
   console.log('ok aba da automação: recarrega quando trava, sem loop, uma aba só no grupo');
 })().catch((e) => { console.error(e); process.exit(1); });
