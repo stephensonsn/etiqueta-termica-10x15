@@ -11,9 +11,16 @@ assert.deepEqual(ordenar(['HP_Laser', 'Etiqueta_Termica', '_LABEL_9X20', 'OIA_83
 assert(argsLp('B', 'a.pdf').includes('sides=two-sided-long-edge'), 'sempre frente e verso, pelo lado maior');
 assert.deepEqual(ordenar(['Etiqueta_Termica'], 'Etiqueta_Termica'), []);
 
+let p; let q;
+// falha: mostra o fim dos logs da ponte de teste (03/12: no Mac do GitHub ficou 30 s sem resposta)
+const mostrarLogs = () => {
+  try {
+    const d = path.join(p.dados, 'logs');
+    for (const f of fs.readdirSync(d).filter((x) => /\.log$/.test(x))) console.error(`---- ${f}\n` + fs.readFileSync(path.join(d, f), 'utf8').split('\n').slice(-30).join('\n'));
+  } catch (_) { /* sem logs */ }
+};
 (async () => {
-  const p = await subir();
-  let q;
+  p = await subir();
   try {
     const imp = (await p.pedir('GET', '/api/folha/impressoras')).json;
     assert.equal(imp.escolhida, 'Brother_Teste');
@@ -47,6 +54,6 @@ assert.deepEqual(ordenar(['Etiqueta_Termica'], 'Etiqueta_Termica'), []);
     await q.pedir('POST', '/api/folha/separacao', { ids: ['a1'], fila: 'HP_Teste' });
     assert.equal((await q.pedir('GET', '/api/folha/impressoras')).json.escolhida, 'HP_Teste', 'lembra a última impressora');
     console.log('ok: checklist direto na impressora de folha; lote sobrevive a imprimir, baixar e reiniciar');
-  } finally { await (q || p).parar(); }
+  } catch (e) { mostrarLogs(); throw e; } finally { await (q || p).parar(); }
   process.exit(0);
 })().catch((e) => { console.error('FALHOU', e); process.exit(1); });
