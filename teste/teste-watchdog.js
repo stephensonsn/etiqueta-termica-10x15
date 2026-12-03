@@ -16,9 +16,9 @@ function montar(estadoInicial) {
 }
 const ruins = (a) => a.filter((x) => x.ruim);
 
-// 1) térmica desconectada: alerta uma vez depois de 3 min, repete em 15 min, avisa a volta
+// 1) térmica desconectada com etiqueta esperando: alerta depois de 3 min, repete em 15 min, avisa a volta
 {
-  const m = montar({ ble: { quando: 0, conectada: false, manterVivo: true } });
+  const m = montar({ ble: { quando: 0, conectada: false, manterVivo: true }, temTrabalho: true });
   m.passar(2 * MIN);
   assert.strictEqual(ruins(m.avisos).length, 0, 'antes de 3 min não avisa');
   m.passar(2 * MIN);
@@ -30,8 +30,48 @@ const ruins = (a) => a.filter((x) => x.ruim);
   assert.strictEqual(ruins(m.avisos).length, 2, 'repete depois de 15 min');
   m.mudar({ ble: { conectada: true } });
   m.passar(30000);
+  assert.ok(!m.avisos.some((x) => !x.ruim), 'volta ao normal só depois de 2 min estável');
+  m.passar(2 * MIN);
   assert.ok(m.avisos.some((x) => !x.ruim && /normal/i.test(x.titulo)), 'avisa que voltou ao normal');
   assert.ok(m.w.detalhe().ok, 'detalhe volta a ok');
+}
+
+// 03/12/2026: longe de casa (automação ligada, nada esperando): um aviso só, sem repetir a cada 15 min
+{
+  const m = montar({ ble: { quando: 0, conectada: false, manterVivo: true } });
+  m.passar(4 * MIN);
+  assert.strictEqual(ruins(m.avisos).length, 1, 'avisa uma vez que a térmica sumiu');
+  m.passar(3 * 60 * MIN);
+  assert.strictEqual(ruins(m.avisos).length, 1, 'fora de casa por 3 h: não repete');
+  m.mudar({ temTrabalho: true });
+  m.passar(30000);
+  assert.strictEqual(ruins(m.avisos).length, 2, 'chegou etiqueta para imprimir: avisa de novo');
+}
+
+// 03/12/2026: sinal fraco que vai e volta não alterna "desconectada" e "voltou ao normal"
+{
+  const m = montar({ ble: { quando: 0, conectada: false, manterVivo: true } });
+  m.passar(4 * MIN);
+  for (let i = 0; i < 6; i++) { m.mudar({ ble: { conectada: true } }); m.passar(MIN); m.mudar({ ble: { conectada: false } }); m.passar(MIN); }
+  assert.strictEqual(m.avisos.length, 1, `um aviso só em 12 min de vai e volta (teve ${m.avisos.map((a) => a.titulo).join(' | ')})`);
+}
+
+// 03/12/2026: o Mac dormiu (tampa fechada): ao acordar não acusa conector nem extensão parados
+{
+  const m = montar({ ble: { quando: 1_800_000_000_000, conectada: true }, automacaoTikTok: true });
+  m.w.receberPulso({ automacao: true, sinalAba: m.relogio.t, conferencia: 'ok' });
+  m.passar(30000);
+  m.relogio.t += 45 * MIN; // dormindo: nada roda, nada informa
+  m.passar(30000); // 1ª rodada ao acordar: conector e extensão ainda não falaram
+  m.passar(30000);
+  m.mudar({ ble: { manterVivo: true, quando: m.relogio.t } }); // voltam logo depois
+  m.w.receberPulso({ automacao: true, sinalAba: m.relogio.t, conferencia: 'ok' });
+  m.passar(3 * MIN);
+  assert.strictEqual(m.kicks.length, 0, 'não reinicia o conector só porque o Mac dormiu');
+  assert.strictEqual(ruins(m.avisos).length, 0, `nenhum alerta ao acordar (teve ${m.avisos.map((a) => a.titulo).join(' | ')})`);
+  m.mudar({ ble: { manterVivo: false } });
+  m.passar(5 * MIN);
+  assert.ok(m.kicks.length >= 1, 'depois de acordar, conector mudo de verdade ainda é reiniciado');
 }
 
 // impressora desligada sem trabalho e sem automação não é falha
@@ -100,4 +140,4 @@ const ruins = (a) => a.filter((x) => x.ruim);
   assert.strictEqual(m.kicks.length, 2, 'depois de 5 min tenta de novo');
 }
 
-console.log('ok watchdog: alerta, repete, volta ao normal e reinicia o conector com limite');
+console.log('ok watchdog: alerta, repete só com etiqueta esperando, volta estável, ignora o Mac dormindo e reinicia o conector com limite');

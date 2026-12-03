@@ -15,7 +15,12 @@ A regra agora é que nenhuma falha passa mais de alguns minutos sem um alerta co
 
 `src/watchdog.js` roda dentro da ponte a cada 30 s, sem depender do Chrome. Cada check tem nome, limite, alerta e ação.
 
-O alerta funciona com histerese: avisa uma vez ao entrar em falha, repete a cada 15 min enquanto a falha continuar e avisa "voltou ao normal" quando ela resolve.
+O alerta funciona com histerese: avisa uma vez ao entrar em falha, repete a cada 15 min enquanto a falha continuar e avisa "voltou ao normal" depois de 2 min estável (se cair de novo antes, segue a mesma falha, sem novo alerta).
+
+Ajustes de 03/12/2026 (fora de casa a notificação aparecia o tempo todo):
+- Térmica desconectada sem etiqueta esperando avisa uma vez só; volta a avisar quando chega etiqueta para imprimir.
+- Sinal fraco que vai e volta não alterna mais "desconectada" e "voltou ao normal".
+- Mac que dormiu (rodadas paradas por mais de 2 min): as contagens recomeçam ao acordar e o conector e a extensão têm 3 min para voltar antes de qualquer alerta ou reinício.
 
 | Check | Falha quando | Ação automática | O que fazer |
 |---|---|---|---|

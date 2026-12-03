@@ -4,8 +4,12 @@
 // "Tudo em dia" sem conferir, térmica travada) e nenhuma avisou ninguém. Regra: nenhuma falha passa
 // mais de alguns minutos sem alerta com instrução; o que dá para consertar sozinho é consertado.
 //
-// Cada check devolve { ok, texto, instrucao }. A mudança de estado tem histerese: avisa ao entrar
-// em falha, repete a cada 15 min enquanto continuar e avisa quando volta ao normal.
+// Cada check devolve { ok, texto, instrucao, repetir? }. A mudança de estado tem histerese: avisa ao
+// entrar em falha, repete a cada 15 min enquanto continuar (a térmica fora de alcance só repete se houver
+// etiqueta esperando) e avisa a volta só depois de 2 min estável.
+// 03/12/2026: longe de casa a notificação aparecia o tempo todo: repetia a térmica a cada 15 min sem
+// nada para imprimir, o sinal fraco alternava "desconectada"/"voltou ao normal" e, ao acordar o Mac,
+// avisava que o conector e a extensão tinham parado (eles só estavam dormindo junto).
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -21,10 +25,13 @@ const LIMITES = {
   conectorMudo: 60 * 1000,   // conector Bluetooth sem informar
   kickstartIntervalo: 5 * MIN,
   repetir: 15 * MIN,
+  estavel: 2 * MIN,          // tempo bom antes de avisar "voltou ao normal" (sinal que vai e volta)
+  dormiu: 2 * MIN,           // intervalo entre rodadas maior que isto = o Mac dormiu
+  acordando: 3 * MIN,        // depois de acordar, dá tempo do conector e da extensão voltarem
 };
 
 function criarWatchdog({ ler, agora = () => Date.now(), notificar = () => {}, reiniciarConector = () => {}, registrar = () => {} }) {
-  const mem = { desconectadaDesde: null, filaDesde: null, conferenciaDesde: null, inicio: agora(), kickstart: 0 };
+  const mem = { desconectadaDesde: null, filaDesde: null, conferenciaDesde: null, inicio: agora(), kickstart: 0, acordou: 0, ultimaRodada: 0 };
   const estados = new Map(); // nome -> { ok, desde, avisado, texto, instrucao }
   let pulso = null; // último pulso da extensão
 
@@ -35,8 +42,12 @@ function criarWatchdog({ ler, agora = () => Date.now(), notificar = () => {}, re
       mem.desconectadaDesde = mem.desconectadaDesde || t;
       const min = Math.floor((t - mem.desconectadaDesde) / MIN);
       // impressora desligada sem nada para imprimir e sem automação não é falha
-      if (t - mem.desconectadaDesde < LIMITES.desconectada || !(s.temTrabalho || s.automacaoLigada)) return { ok: true };
-      return { ok: false, texto: `Térmica desconectada há ${min} min`, instrucao: 'Confira se a OIA-8370-B está ligada e perto do computador.' };
+      if (!(s.temTrabalho || s.automacaoLigada)) return { ok: true };
+      // sinal que vai e volta: se já estava em falha, caiu de novo não espera outros 3 min
+      const jaFalhando = (estados.get('impressora.conexao') || {}).ok === false;
+      if (!jaFalhando && t - mem.desconectadaDesde < LIMITES.desconectada) return { ok: true };
+      return { ok: false, texto: `Térmica desconectada há ${min} min`, instrucao: 'Confira se a OIA-8370-B está ligada e perto do computador.',
+        repetir: !!s.temTrabalho }; // fora de casa sem etiqueta esperando: avisa uma vez só
     },
     'impressora.travada': (s) => {
       if (!s.usaBluetooth || s.ble.conectada || (s.ble.achadosSemConexao || 0) < LIMITES.travadaAchados) return { ok: true };
@@ -50,9 +61,9 @@ function criarWatchdog({ ler, agora = () => Date.now(), notificar = () => {}, re
     },
     'extensao.pulso': (s, t) => {
       if (!s.automacaoTikTok) return { ok: true };
-      const ultimo = pulso ? pulso.quando : mem.inicio;
+      const ultimo = Math.max(pulso ? pulso.quando : mem.inicio, mem.acordou);
       if (t - ultimo > LIMITES.semPulso) return { ok: false, texto: 'A extensão do Chrome parou de falar com a ponte', instrucao: 'Abra o Chrome; se já estiver aberto, recarregue a extensão em chrome://extensions.' };
-      if (pulso && pulso.automacao && pulso.sinalAba && t - pulso.sinalAba > LIMITES.abaParada) return { ok: false, texto: 'A aba da automação do TikTok está parada', instrucao: 'Confira a aba fixada do TikTok no Chrome (login ou página de erro).' };
+      if (pulso && pulso.automacao && pulso.sinalAba && t - Math.max(pulso.sinalAba, mem.acordou) > LIMITES.abaParada) return { ok: false, texto: 'A aba da automação do TikTok está parada', instrucao: 'Confira a aba fixada do TikTok no Chrome (login ou página de erro).' };
       return { ok: true };
     },
     'tiktok.conferencia': (s, t) => {
@@ -66,18 +77,26 @@ function criarWatchdog({ ler, agora = () => Date.now(), notificar = () => {}, re
       if (!s.usaBluetooth || !s.conectorInstalado) return { ok: true };
       const mudo = t - (s.ble.quando || 0) > LIMITES.conectorMudo;
       if (!mudo) return { ok: true };
+      if (t - mem.acordou < LIMITES.acordando) return { ok: true }; // acabou de acordar: ele volta sozinho
       if (t - mem.kickstart > LIMITES.kickstartIntervalo) {
         mem.kickstart = t;
         registrar('conector Bluetooth sem informar: reiniciando o serviço');
         try { reiniciarConector(); } catch (e) { registrar(`não reiniciou o conector: ${e.message}`); }
       }
-      if (t - (s.ble.quando || mem.inicio) < 3 * MIN) return { ok: true }; // dá tempo de voltar sozinho
+      if (t - Math.max(s.ble.quando || mem.inicio, mem.acordou) < 3 * MIN) return { ok: true }; // dá tempo de voltar sozinho
       return { ok: false, texto: 'O conector Bluetooth parou', instrucao: 'Reinicie o computador se não voltar em alguns minutos.' };
     },
   };
 
   function rodar() {
     const t = agora();
+    // o Mac dormiu (rodadas a cada 30 s; aqui o intervalo foi bem maior): tudo parou junto com ele.
+    // Recomeça as contagens em vez de acusar o conector e a extensão de terem parado.
+    if (mem.ultimaRodada && t - mem.ultimaRodada > LIMITES.dormiu) {
+      mem.acordou = t; mem.desconectadaDesde = null; mem.conferenciaDesde = null;
+      registrar(`o computador ficou ${Math.round((t - mem.ultimaRodada) / MIN)} min sem rodar (dormiu); contagens recomeçadas`);
+    }
+    mem.ultimaRodada = t;
     let s;
     try { s = ler(); } catch (e) { registrar(`watchdog não leu o estado: ${e.message}`); return; }
     for (const [nome, check] of Object.entries(CHECKS)) {
@@ -87,16 +106,21 @@ function criarWatchdog({ ler, agora = () => Date.now(), notificar = () => {}, re
       if (!r.ok) {
         const novo = ant.ok;
         const e = { ok: false, desde: novo ? t : ant.desde, avisado: ant.avisado || 0, texto: r.texto, instrucao: r.instrucao };
-        if (novo || t - e.avisado >= LIMITES.repetir) {
+        if (novo || (r.repetir !== false && t - e.avisado >= LIMITES.repetir)) {
           e.avisado = t;
           registrar(`ALERTA ${nome}: ${r.texto}. ${r.instrucao}`);
           notificar(r.texto, r.instrucao, true);
         }
         estados.set(nome, e);
       } else if (!ant.ok) {
-        registrar(`OK ${nome}: voltou ao normal (${ant.texto})`);
-        notificar('Voltou ao normal', ant.texto, false);
-        estados.set(nome, { ok: true, desde: t });
+        // só avisa a volta depois de um tempo estável; se cair de novo antes, segue a mesma falha, sem
+        // novo alerta (o sinal fraco alternava "desconectada" e "voltou ao normal")
+        const okDesde = ant.okDesde || t;
+        if (t - okDesde >= LIMITES.estavel) {
+          registrar(`OK ${nome}: voltou ao normal (${ant.texto})`);
+          notificar('Voltou ao normal', ant.texto, false);
+          estados.set(nome, { ok: true, desde: t });
+        } else estados.set(nome, { ...ant, okDesde });
       } else if (!estados.has(nome)) estados.set(nome, { ok: true, desde: t });
     }
   }
