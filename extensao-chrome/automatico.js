@@ -3,7 +3,7 @@
 // só ela troca de página. A aba onde a pessoa trabalha (produtos, pedidos à mão) nunca é levada para
 // Pedidos (26/11/2026: a aba de gerenciar produtos ia para Pedidos a cada minuto). A cada 1 minuto
 // (15 s enquanto a NF-e está saindo, para imprimir assim que ela fica pronta):
-//   1) abre Pedidos > Para enviar (Aguardando envio);
+//   1) abre Pedidos > Para enviar, sem filtro (Aguardando envio e Aguardando coleta);
 //   2) nos pedidos "Sem NF-e": abre a NF-e, escolhe "Emitir" e emite pelo emissor do TikTok;
 //   3) nos pedidos com NF-e emitida: marca e clica em "Criar e imprimir etiqueta";
 //      a janela de arquivos é baixada pelo tiktok.js e a ponte local imprime na térmica.
@@ -11,7 +11,16 @@
 // motivo no quadrinho. No máximo 10 pedidos por rodada. Desligado por padrão.
 (() => {
   'use strict';
-  const URL_PEDIDOS = 'https://seller-br.tiktok.com/order?order_status[]=1&selected_sort=1&tab=to_ship';
+  // Para enviar, SEM filtro de status (02/12/2026): mostra "Aguardando envio" e "Aguardando coleta"
+  // juntos. O TikTok guarda o último filtro no navegador (localStorage filter_settings_storage_key) e
+  // o reaplica em TODAS as abas; com o filtro "Aguardando envio" da automação, a pessoa abria Pedidos
+  // e não via o que estava aguardando coleta. Antes de ir para a lista, a automação limpa essa memória.
+  const URL_PEDIDOS = 'https://seller-br.tiktok.com/order?selected_sort=1&tab=to_ship';
+  const FILTRO_TT = 'filter_settings_storage_key';
+  const irPedidos = () => { try { localStorage.setItem(FILTRO_TT, '?selected_sort=1&tab=to_ship'); } catch (_) { /* nada */ } location.href = URL_PEDIDOS; };
+  // linha do pedido pelo status: só "Aguardando envio" recebe NF-e e etiqueta nova
+  const aguardandoColeta = (linha) => /Aguardando coleta/i.test(texto(linha));
+  const recente = (linha) => /\b(Hoje|Ontem)\b/i.test(texto(linha)); // pedido de hoje ou ontem
   const URL_COLETA = 'https://seller-br.tiktok.com/order?order_status[]=2&selected_sort=1&tab=to_ship'; // Aguardando coleta
   const INTERVALO = 60 * 1000;        // pedido novo: confere a cada 1 minuto
   const RAPIDO = 15 * 1000;           // NF-e pedida ou "Processando NF-e": confere a cada 15 s e imprime assim que sair
@@ -542,12 +551,12 @@
       if (!/order_status(%5B%5D|\[\])=2/.test(location.href)) { location.href = URL_COLETA; return; }
       rodando = true;
       try { sessionStorage.removeItem(REIMPRIMIR); desenhar('Reimprimindo o que não chegou na térmica…'); await reimprimir(pend); } catch (e) { log(e.message); }
-      finally { rodando = false; esperar(3000).then(() => { if (ligado()) location.href = URL_PEDIDOS; }); }
+      finally { rodando = false; esperar(3000).then(() => { if (ligado()) irPedidos(); }); }
       return;
     }
-    if (!location.href.startsWith('https://seller-br.tiktok.com/order') || !/tab=to_ship/.test(location.href) || /order_status(%5B%5D|\[\])=2/.test(location.href)) {
+    if (!location.href.startsWith('https://seller-br.tiktok.com/order') || !/tab=to_ship/.test(location.href) || /order_status(%5B%5D|\[\])=/.test(location.href)) {
       desenhar('Indo para Pedidos > Para enviar…');
-      location.href = URL_PEDIDOS;
+      irPedidos();
       return;
     }
     rodando = true;
@@ -564,15 +573,33 @@
         return;
       }
       if (!(await listaCarregada())) throw new Error('a lista de pedidos não carregou');
+      // 0b) "Aguardando coleta" de hoje/ontem que não saiu na térmica (etiqueta criada à mão ou por
+      //     outro caminho): entra na conferência e é impresso na próxima rodada (até 3 tentativas)
+      let conferirLogo = false;
+      const coleta = linhasDePedido().filter((i) => aguardandoColeta(i.linha) && recente(i.linha) && !lerConferir()[i.pedido]).map((i) => i.pedido);
+      if (coleta.length) {
+        const ponte = await impressosNaPonte();
+        let rast = null; try { rast = ponte ? await rastreiosDe(coleta) : null; } catch (_) { rast = null; }
+        if (ponte && rast) {
+          const naoSaiu = coleta.filter((id) => rast[id] && !ponte.has(rast[id]));
+          if (naoSaiu.length) {
+            const m = lerConferir();
+            for (const id of naoSaiu) m[id] = { quando: Date.now() - 3 * 60 * 1000, tentativas: 0 };
+            gravarConferir(m);
+            log(`Aguardando coleta sem etiqueta na térmica: ${naoSaiu.map((i) => 'pedido …' + i.slice(-6)).join(', ')}; imprimindo`);
+            conferirLogo = true;
+          }
+        }
+      }
       // 1) primeiro imprime o que já tem NF-e: um pedido com problema nunca segura os outros
       const ja = feitos();
-      const prontos = linhasDePedido().filter((i) => statusNfe(i.linha) === 'emitida' && !ja[i.pedido]).slice(0, MAX_POR_RODADA);
+      const prontos = linhasDePedido().filter((i) => !aguardandoColeta(i.linha) && statusNfe(i.linha) === 'emitida' && !ja[i.pedido]).slice(0, MAX_POR_RODADA);
       if (!ligado()) throw new Error('desligada no meio da rodada; nada foi feito');
       if (prontos.length) await criarEtiquetas(prontos);
       // 2) depois tenta emitir a NF-e dos pedidos "Sem NF-e", um por um; o que falhar vira pendência
       //    pedido travado por cadastro vai para a lista "Resolver" e é tentado de novo sozinho a cada 5 min
       const trav = travados();
-      const linhas = linhasDePedido();
+      const linhas = linhasDePedido().filter((i) => !aguardandoColeta(i.linha));
       for (const id of Object.keys(trav)) {
         const l = linhas.find((i) => i.pedido === id);
         if (!l || statusNfe(l.linha) !== 'sem') delete trav[id]; // NF-e emitida à mão ou pedido saiu da lista
@@ -616,7 +643,7 @@
       // NF-e acabou de ser pedida ou ainda está processando: próxima conferência em 15 s
       const processando = linhasDePedido().filter((i) => statusNfe(i.linha) === 'processando').length;
       let n = 0; try { n = Number(sessionStorage.getItem(CH_RAPIDO) || 0); } catch (_) { /* nada */ }
-      emitiuAgora = (emitidas > 0 || processando > 0) && n < RAPIDO_MAX;
+      emitiuAgora = ((emitidas > 0 || processando > 0) && n < RAPIDO_MAX) || conferirLogo;
       try { sessionStorage.setItem(CH_RAPIDO, emitidas > 0 ? '1' : emitiuAgora ? String(n + 1) : '0'); } catch (_) { /* nada */ }
       // nada novo não vira linha no histórico (só a frase de estado abaixo): o histórico é só do que aconteceu
       avisarTravados(avisos.length >= 3 ? avisos : null); // lentidão isolada não acende o vermelho
@@ -627,7 +654,7 @@
       desenhar('Parou nesta rodada: ' + e.message + '. Tenta de novo em 1 minuto.');
     } finally {
       rodando = false;
-      esperar(emitiuAgora ? RAPIDO : INTERVALO).then(() => { if (ligado()) location.href = URL_PEDIDOS; });
+      esperar(emitiuAgora ? RAPIDO : INTERVALO).then(() => { if (ligado()) irPedidos(); });
     }
   }
   // estado global: carrega e acompanha (desligar em outra aba ou no ícone para esta na hora)
@@ -669,5 +696,5 @@
     } catch (_) { /* extensão recarregada */ }
   }
   // testes automáticos (teste/ambiente-extensao.js): expõe as funções puras; no Chrome não existe __TESTE__
-  if (globalThis.__TESTE__) globalThis.__teste = { semResolvidos, PELO_ICONE, donaSumiu, ORFA, meuId, listaCarregada, contador, linhasDePedido, statusNfe, emitirNfeApi, faltandoImprimir, produtosDe, publicar, URL_PRODUTO, atualizarTravados, fraseRodada, aConferir, lerConferir, travados, feitos, URL_PEDIDOS, URL_COLETA };
+  if (globalThis.__TESTE__) globalThis.__teste = { semResolvidos, PELO_ICONE, donaSumiu, ORFA, meuId, listaCarregada, contador, linhasDePedido, statusNfe, emitirNfeApi, faltandoImprimir, produtosDe, publicar, URL_PRODUTO, atualizarTravados, fraseRodada, aConferir, lerConferir, travados, feitos, URL_PEDIDOS, URL_COLETA, aguardandoColeta, recente };
 })();

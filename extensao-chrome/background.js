@@ -52,7 +52,7 @@ chrome.runtime.onMessage.addListener((msg) => {
 // A automação troca de página (Pedidos, Aguardando coleta) a cada minuto. Para nunca levar a aba
 // onde a pessoa trabalha (produtos, pedidos à mão), ela roda só numa aba aberta aqui: no grupo
 // "Automação TikTok", recolhido, em segundo plano. O id fica no storage.session (some quando o Chrome fecha; id velho não vale).
-const URL_PEDIDOS = 'https://seller-br.tiktok.com/order?order_status[]=1&selected_sort=1&tab=to_ship';
+const URL_PEDIDOS = 'https://seller-br.tiktok.com/order?selected_sort=1&tab=to_ship';
 // Uma aba só, dentro do grupo "Automação TikTok" (02/12/2026: abriram 4 fixadas). O id em
 // storage.session some quando a extensão é recarregada ou o Chrome reinicia, mas a aba continua lá:
 // sem id, adota a aba que já está no grupo (ou a fixada antiga) em vez de abrir outra, e fecha as
