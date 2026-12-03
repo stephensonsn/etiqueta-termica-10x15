@@ -1,0 +1,165 @@
+# Instalador do Windows da Etiqueta Térmica 10x15.
+#
+# Dispara com uma tag vX.Y.Z (anexa o .exe à release, junto do .dmg do Mac) ou à mão em
+# Actions → Instalador Windows → Run workflow (versão + "publicar"). Sem "publicar", só gera o
+# arquivo para baixar dos artefatos do Actions (teste).
+#
+# Num Windows do GitHub:
+#   1. testes: npm test, testes da separação (Python) e do etiqueta-nativo (Go)
+#   2. windows/empacotar.ps1 monta a pasta (Node, Python + ReportLab, SumatraPDF, etiqueta-nativo)
+#   3. Inno Setup gera EtiquetaTermica-Setup-<versão>.exe + SHA256.txt
+#   4. instala em silêncio no próprio runner, confere /saude, desinstala (prova o instalar.ps1)
+# Sem assinatura digital por enquanto (o Windows mostra o aviso do SmartScreen na 1ª vez).
+name: Instalador Windows
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: "Versão (ex.: 0.5.0)"
+        required: true
+      publicar:
+        description: "Anexar à release no GitHub?"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-windows
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versão
+        id: v
+        run: |
+          if ("${{ github.event_name }}" -eq "push") {
+            $v = "${{ github.ref_name }}" -replace '^v', ''
+            $pub = "true"
+          } else {
+            $v = "${{ inputs.versao }}"
+            $pub = "${{ inputs.publicar }}"
+          }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "versão inválida: $v" }
+          "versao=$v" >> $env:GITHUB_OUTPUT
+          "publicar=$pub" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.21.1"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: windows/nativo/go.mod
+          cache-dependency-path: windows/nativo/go.sum
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Testes da ponte (Node) no Windows
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw "npm test falhou" }
+
+      - name: Testes da separação (Python)
+        run: |
+          python -m pip install --quiet "reportlab==4.4.9" "tzdata==2026.6" pytest
+          python -m pytest -q separacao/tests
+          if ($LASTEXITCODE -ne 0) { throw "testes da separação falharam" }
+
+      - name: Testes do etiqueta-nativo (Go)
+        working-directory: windows/nativo
+        run: |
+          go vet ./...
+          go test ./...
+          if ($LASTEXITCODE -ne 0) { throw "go test falhou" }
+
+      - name: Monta a pasta do instalador
+        run: |
+          ./windows/empacotar.ps1 -Versao "${{ steps.v.outputs.versao }}"
+          if ($LASTEXITCODE -ne 0) { throw "empacotar falhou" }
+
+      - name: Instala o Inno Setup (se a imagem não tiver)
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Gera o instalador
+        working-directory: windows
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersao=${{ steps.v.outputs.versao }}" etiqueta-termica.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC falhou ($LASTEXITCODE)" }
+          $arq = Get-Item "saida/EtiquetaTermica-Setup-${{ steps.v.outputs.versao }}.exe"
+          $sha = (Get-FileHash $arq.FullName -Algorithm SHA256).Hash.ToLower()
+          "$sha  $($arq.Name)" | Tee-Object saida/SHA256-windows.txt
+          "{0:N1} MB" -f ($arq.Length / 1MB)
+
+      - name: Prova no runner (instala em silêncio, confere /saude, desinstala)
+        working-directory: windows
+        run: |
+          $setup = (Resolve-Path "saida/EtiquetaTermica-Setup-${{ steps.v.outputs.versao }}.exe").Path
+          $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:RUNNER_TEMP\setup.log" -Wait -PassThru
+          $inst = Join-Path $env:LOCALAPPDATA 'EtiquetaTermica'
+          Get-Content "$inst\logs\instalar.log" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 40; throw "instalador saiu com $($p.ExitCode)" }
+          $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:9100/saude
+          if ($r.StatusCode -ne 200) { throw "/saude não respondeu" }
+          $c = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:9100/config
+          "config: $($c.Content)"
+          if ($c.Content -notmatch '"platform":"windows"') { throw "a ponte não se apresentou como Windows" }
+          & "$inst\nativo\etiqueta-nativo.exe" impressoras | Out-Host
+          & "$inst\nativo\etiqueta-nativo.exe" usb --listar | Out-Host
+          # reinstalar por cima (atualização) mantém a configuração e sobe de novo
+          $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "reinstalação saiu com $($p.ExitCode)" }
+          if (-not (Get-ChildItem -Directory $inst -Filter 'backup-*')) { throw "a reinstalação não guardou backup" }
+          (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:9100/saude).StatusCode
+          Get-Content "$inst\logs\supervisor.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
+          $u = Get-ChildItem $inst -Filter 'unins*.exe' | Select-Object -First 1
+          $p = Start-Process -FilePath $u.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          Start-Sleep -Seconds 3
+          try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:9100/saude | Out-Null; throw "a ponte continuou no ar depois de desinstalar" } catch { if ($_.Exception.Message -match 'continuou') { throw } }
+          if (Get-ScheduledTask -TaskName 'Etiqueta Termica 10x15' -ErrorAction SilentlyContinue) { throw "a tarefa ficou depois de desinstalar" }
+          "instalar, reinstalar e desinstalar: ok"
+
+      - name: Logs da prova (se falhou)
+        if: failure()
+        run: |
+          $inst = Join-Path $env:LOCALAPPDATA 'EtiquetaTermica'
+          foreach ($f in 'instalar.log', 'supervisor.log', 'servico.log', 'bluetooth.log') { "---- $f"; Get-Content "$inst\logs\$f" -Tail 60 -ErrorAction SilentlyContinue }
+          Get-Content build/windows/empacotar.log -Tail 60 -ErrorAction SilentlyContinue
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EtiquetaTermica-Setup-${{ steps.v.outputs.versao }}
+          path: windows/saida/
+
+      - name: Anexa à release no GitHub
+        if: steps.v.outputs.publicar == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: windows
+        run: |
+          $tag = "v${{ steps.v.outputs.versao }}"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag "saida/EtiquetaTermica-Setup-${{ steps.v.outputs.versao }}.exe" saida/SHA256-windows.txt `
+              --title "Etiqueta Térmica 10x15 ${{ steps.v.outputs.versao }}" --notes-file NOTAS.md --target ${{ github.sha }}
+          } else {
+            gh release upload $tag "saida/EtiquetaTermica-Setup-${{ steps.v.outputs.versao }}.exe" saida/SHA256-windows.txt --clobber
+          }

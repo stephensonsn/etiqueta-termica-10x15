@@ -12,3 +12,6 @@ ferramentas/*.tspl
 conector-usb/conector-usb
 driver-mac/zpldopdf
 leitor-texto/leitor-texto
+
+# instalador do Windows gerado pelo Inno Setup
+windows/saida/
