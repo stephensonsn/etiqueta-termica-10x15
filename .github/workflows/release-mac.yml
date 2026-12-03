@@ -78,6 +78,15 @@ jobs:
           time python -c 'import reportlab.pdfgen.canvas, reportlab.platypus; from zoneinfo import ZoneInfo; ZoneInfo("America/Sao_Paulo")'
           time python separacao/app.py --help >/dev/null 2>&1 || true
 
+      - name: Diagnóstico da separação no runner
+        continue-on-error: true
+        run: |
+          npm ci --no-audit --no-fund >/dev/null
+          SEPARACAO_TOKEN=x python separacao/app.py --port 9555 --no-browser > "$RUNNER_TEMP/sep.txt" 2>&1 &
+          for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; curl -sS -m 3 -H 'X-Session-Token: x' http://127.0.0.1:9555/api/health && break; done; echo
+          cat "$RUNNER_TEMP/sep.txt"; kill %1 || true
+          time node teste/teste-folha.js
+
       - name: Testes da ponte (Node)
         run: |
           npm ci --no-audit --no-fund
