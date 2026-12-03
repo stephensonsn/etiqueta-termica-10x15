@@ -9,7 +9,7 @@ const vm = require('vm');
 
 const codigo = fs.readFileSync(path.join(__dirname, '..', 'extensao-chrome', 'background.js'), 'utf8');
 
-function montar({ agora, ttAuto, mlAuto, abaExiste = true, sessao: sess = { ttAba: 7 }, abas: abasIni }) {
+function montar({ agora, ttAuto, mlAuto, acessoMl = true, abaExiste = true, sessao: sess = { ttAba: 7 }, abas: abasIni }) {
   const local = { ttAuto, mlAuto };
   const sessao = { ...sess };
   const chamadas = { update: [], create: [], remove: [], group: [], ungroup: [] };
@@ -43,6 +43,7 @@ function montar({ agora, ttAuto, mlAuto, abaExiste = true, sessao: sess = { ttAb
       query: async (q) => [...grupos.values()].filter((g) => (!q.title || g.title === q.title) && (q.windowId === undefined || g.windowId === q.windowId)),
       update: async (id, o) => Object.assign(grupos.get(id), o),
     },
+    permissions: { contains: async () => acessoMl },
     alarms: { create() {}, onAlarm: evento(ouvintes.alarme) },
     runtime: { onMessage: evento(), onStartup: evento(), onInstalled: evento() },
     action: { setBadgeText() {}, setBadgeBackgroundColor() {}, setTitle() {} },
@@ -152,6 +153,16 @@ function montar({ agora, ttAuto, mlAuto, abaExiste = true, sessao: sess = { ttAb
     abas: [{ id: 7, groupId: 1 }, { id: 8, groupId: 1, url: 'https://vendedores.mercadolivre.com.br/vendas/omni/lista?filters=TAB_TODAY' }] });
   await m.tique();
   assert.deepStrictEqual([m.chamadas.remove, m.abas.has(7), m.chamadas.create.length], [[8], true, 0], 'ML desligado fecha só a aba dele');
+
+  // 03/12: extensão recarregada (sessão vazia) com as duas abas já no grupo: adota, não abre outra
+  m = montar({ agora, ttAuto: { dono: 'aba-1', quando: agora.t }, mlAuto: { dono: 'app', quando: agora.t }, sessao: {},
+    abas: [{ id: 7, groupId: 1 }, { id: 8, groupId: 1, url: 'https://vendedores.mercadolivre.com.br/vendas/omni/lista?filters=TAB_TODAY' }] });
+  for (let i = 0; i < 3; i++) { agora.t += 60_000; await m.tique(); }
+  assert.deepStrictEqual([m.chamadas.create, m.chamadas.remove, m.sessao.ttAba, m.sessao.mlAba], [[], [], 7, 8], 'já aberto no grupo: não abre de novo');
+  // 03/12: sem acesso ao site do ML (Chrome "em sites específicos"): não abre aba nova a cada rodada
+  m = montar({ agora, ttAuto: { dono: 'aba-1', quando: agora.t }, mlAuto: { dono: 'app', quando: agora.t }, acessoMl: false });
+  for (let i = 0; i < 3; i++) { agora.t += 60_000; await m.tique(); }
+  assert.strictEqual(m.chamadas.create.length, 0, 'sem acesso ao ML não abre aba (só a pendência)');
 
   console.log('ok aba da automação: recarrega quando trava, sem loop, uma aba por loja no grupo Automação');
 })().catch((e) => { console.error(e); process.exit(1); });

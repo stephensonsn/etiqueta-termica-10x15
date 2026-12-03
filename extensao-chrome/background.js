@@ -146,6 +146,9 @@ function garantirAbaAuto() {
         if (loja === 'mercadoLivre' && id) { try { await chrome.tabs.remove(id); } catch (_) { /* já fechada */ } await chrome.storage.session.remove(L.chave); }
         continue;
       }
+      // sem acesso ao site do ML o Chrome esconde o endereço das abas e o script não entra: abrir outra
+      // aba não adianta (03/12/2026: abria uma nova a cada rodada). Fica só a pendência pedindo o acesso.
+      if (!id && loja === 'mercadoLivre' && !(await temAcessoMl())) continue;
       if (id) {
         // a aba existe mas parou de dar sinal (página de erro, loja fora do ar, aba congelada): recarrega
         if (await abaTravada(loja, L.sinal(reg))) await chrome.tabs.update(id, { url: L.url });
@@ -185,6 +188,8 @@ chrome.storage.onChanged.addListener((m, area) => {
   const depois = !!(m.ttAuto.newValue && m.ttAuto.newValue.dono);
   if (antes !== depois) chrome.storage.local.set({ ttAutoEm: Date.now() });
 });
+const ORIGENS_ML = ['https://vendedores.mercadolivre.com.br/*', 'https://myaccount.mercadolivre.com.br/*'];
+async function temAcessoMl() { try { return await chrome.permissions.contains({ origins: ORIGENS_ML }); } catch (_) { return true; } }
 async function pulso() {
   const { ttAuto, ttAutoEm, ttConferencia, ttFiscais, mlAuto, mlFiscais } = await chrome.storage.local.get(['ttAuto', 'ttAutoEm', 'ttConferencia', 'ttFiscais', 'mlAuto', 'mlFiscais']);
   const corpo = {
@@ -192,6 +197,8 @@ async function pulso() {
     conferencia: (ttConferencia && ttConferencia.res) || '', fiscais: Array.isArray(ttFiscais) ? ttFiscais.slice(0, 50) : [],
     fiscaisMl: mlAuto && mlAuto.dono && Array.isArray(mlFiscais) ? mlFiscais.slice(0, 50) : [],
     versao: chrome.runtime.getManifest().version,
+    // Chrome com acesso "em sites específicos": o script do ML não entra na aba e nada acontece (03/12/2026)
+    semAcessoMl: !!(mlAuto && mlAuto.dono) && !(await temAcessoMl()),
   };
   const r = await fetch(`${PONTE}/api/pulso`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
   const j = await r.json();

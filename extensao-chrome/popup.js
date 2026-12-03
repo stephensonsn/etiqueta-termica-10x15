@@ -65,7 +65,7 @@ async function desenharTikTok() {
   }
   const { ttAuto } = await chrome.storage.local.get('ttAuto');
   const lig = !!(ttAuto && ttAuto.dono);
-  est.textContent = lig ? 'Ligada: emite a nota e imprime os pedidos novos, na aba do grupo Automação TikTok.' : 'Desligada: não emite nota nem imprime.';
+  est.textContent = lig ? 'Ligada: emite a nota e imprime os pedidos novos, na aba do grupo Automação.' : 'Desligada: não emite nota nem imprime.';
   bt.textContent = lig ? 'Desligar' : 'Ligar';
   bt.classList.add(lig ? 'desl' : 'prim');
   bt.onclick = async () => {
@@ -89,3 +89,31 @@ document.getElementById('ttMonitor').onclick = async () => {
   } catch (_) { /* sem permissão de abas: o quadrinho já volta nas abas abertas */ }
   window.close();
 };
+
+// ---------- Mercado Livre: liga e desliga pelo app; aqui só o acesso ao site (03/12/2026) ----------
+// Com o acesso da extensão "em sites específicos", o Chrome bloqueia o Mercado Livre e a automação
+// não entra na aba. O botão pede o acesso (precisa do clique da pessoa) e recarrega as abas do ML.
+const ORIGENS_ML = ['https://vendedores.mercadolivre.com.br/*', 'https://myaccount.mercadolivre.com.br/*'];
+async function desenharMl() {
+  const { mlAuto } = await chrome.storage.local.get('mlAuto');
+  const sec = document.getElementById('ml');
+  const lig = !!(mlAuto && mlAuto.dono);
+  sec.hidden = !lig;
+  if (!lig) return;
+  let acesso = true;
+  try { acesso = await chrome.permissions.contains({ origins: ORIGENS_ML }); } catch (_) { /* Chrome antigo */ }
+  sec.classList.toggle('sem-acesso', !acesso);
+  const bt = document.getElementById('mlBotao');
+  bt.hidden = acesso;
+  document.getElementById('mlEstado').textContent = acesso
+    ? 'Ligada: emite a nota e imprime as etiquetas prontas, na aba do grupo Automação.'
+    : 'A extensão está sem acesso ao Mercado Livre: nada é emitido nem impresso.';
+  bt.onclick = async () => {
+    let ok = false;
+    try { ok = await chrome.permissions.request({ origins: ORIGENS_ML }); } catch (_) { /* recusado */ }
+    if (ok) { try { for (const t of await chrome.tabs.query({ url: ORIGENS_ML })) chrome.tabs.reload(t.id); } catch (_) { /* nada */ } }
+    desenharMl();
+  };
+}
+try { chrome.storage.onChanged.addListener((m, a) => { if (a === 'local' && m.mlAuto) desenharMl(); }); } catch (_) { /* nada */ }
+desenharMl();

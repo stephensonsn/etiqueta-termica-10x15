@@ -86,6 +86,14 @@ const EXT = 'chrome-extension://gnlbmakkaeblkpldbimblkgjoldhnjkl';
     // produto corrigido: o pulso seguinte vem sem ele e a linha sai
     await p.pedir('POST', '/api/pulso', { automacao: false, automacaoEm: 3, fiscais: [] }, { origin: EXT });
     assert.equal((await p.pedir('GET', '/api/pendencias-fiscais')).json.itens.length, 0, 'resolvido sai da lista');
+    // 03/12: extensão sem acesso ao site do ML (Chrome "em sites específicos") com o ML ligado: pendência
+    await p.pedir('POST', '/api/ml-etiquetas/config', { ligado: true });
+    await p.pedir('POST', '/api/pulso', { automacao: false, automacaoEm: 3, semAcessoMl: true }, { origin: EXT });
+    const semAcesso = () => p.pedir('GET', '/api/pendencias').then((x) => x.json.pendencias.some((q) => /sem acesso ao site/.test(q.texto)));
+    assert.ok(await semAcesso(), 'sem acesso ao ML vira pendência');
+    await p.pedir('POST', '/api/pulso', { automacao: false, automacaoEm: 3 }, { origin: EXT });
+    assert.ok(!(await semAcesso()), 'acesso liberado: a pendência sai');
+    await p.pedir('POST', '/api/ml-etiquetas/config', { ligado: false });
     // endereço: CEP inválido não entra; válido entra
     let r = await p.pedir('POST', '/api/tiktok/enderecos', { lista: [{ rastreio: '3320100000009', rua: 'Rua X', cidade: 'Y', cep: '123' }] }, { origin: EXT });
     assert.equal(r.json.recebidos, 0);

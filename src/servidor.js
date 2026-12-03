@@ -62,6 +62,9 @@ function pendencias() {
   for (const p of e.pedidos) if (p.estado === 'impresso' && p.suspeita) out.push({ tipo: 'etiqueta', texto: `${p.nome || p.id}: confira o papel, ${p.suspeita}` });
   out.push(...watchdog.falhas());
   out.push(...mlEtiquetas.pendencias());
+  if (pulsoExt && pulsoExt.semAcessoMl && lojaAtiva('mercadoLivre') && Date.now() - pulsoExt.quando < 15 * 60000) {
+    out.push({ tipo: 'automacao', texto: 'Mercado Livre: a extensão do Chrome está sem acesso ao site, por isso não emite nem imprime. Clique no ícone da extensão e em Permitir.' });
+  }
   for (const [fonte, v] of pendenciasExtensao) if (Date.now() - v.quando < 6 * 3600 * 1000) out.push({ tipo: 'automacao', texto: `${fonte}: ${v.texto}` });
   return out;
 }
@@ -320,6 +323,7 @@ const servidor = http.createServer(async (req, res) => {
               quando: Date.now(), versao: String(b.versao || '').slice(0, 20),
               fiscais: (Array.isArray(b.fiscais) ? b.fiscais : []).slice(0, 50).map(limparFiscal).filter(Boolean),
               fiscaisMl: (Array.isArray(b.fiscaisMl) ? b.fiscaisMl : []).slice(0, 50).map(limparFiscal).filter(Boolean),
+              semAcessoMl: b.semAcessoMl === true,
             };
             watchdog.receberPulso({ automacao: b.automacao === true, sinalAba: Number(b.sinalAba) || 0, conferencia: String(b.conferencia || '').slice(0, 20), versao: pulsoExt.versao });
             return json({ automacao: { tiktok: lojaAtiva('tiktok'), mercadoLivre: lojaAtiva('mercadoLivre'), em: a.alteradoEm || 0 } });

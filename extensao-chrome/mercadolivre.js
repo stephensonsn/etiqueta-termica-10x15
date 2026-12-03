@@ -31,6 +31,9 @@
   const lerL = (k, d) => { try { return JSON.parse(localStorage.getItem(CH + k) || 'null') ?? d; } catch (_) { return d; } };
   const gravarL = (k, v) => { try { localStorage.setItem(CH + k, JSON.stringify(v)); } catch (_) { /* nada */ } };
   const digitos = (s) => String(s || '').replace(/\D/g, '');
+  // etapa em que a automação está, gravada na página (data-etiqueta-ml) e no storage: dá para ver de fora
+  // por que ela não agiu, sem abrir o console da extensão
+  const etapa = (t) => { try { document.documentElement.setAttribute('data-etiqueta-ml', `${new Date().toTimeString().slice(0, 8)} ${t}`); chrome.storage.local.set({ mlEtapa: { t, quando: Date.now() } }); } catch (_) { /* nada */ } };
 
   // ---------- leitura da lista ----------
   function situacao(t) {
@@ -128,8 +131,9 @@
   // ---------- rodada na lista ----------
   async function naLista() {
     const { mlAuto } = await chrome.storage.local.get('mlAuto');
-    if (!mlAuto || !mlAuto.dono) return;
+    if (!mlAuto || !mlAuto.dono) return etapa('desligada no app');
     const aba = abaAtual();
+    etapa(`lendo ${aba}`);
     // espera a lista carregar (cartões estáveis e o número da aba)
     let lista = [], n = null;
     for (let i = 0; i < 30; i++) {
@@ -142,6 +146,7 @@
     const sinal = () => chrome.storage.local.set({ mlSinal: Date.now() });
     await sinal();
     const completo = n !== null && n <= 50 && lista.length === n;
+    etapa(`li ${lista.length} de ${n === null ? '?' : n}`);
     if (!completo) {
       mostrar(n === null ? 'não reconheci a tela de vendas (login ou página mudou)' : `li ${lista.length} de ${n} vendas; não vou agir às cegas`, true);
       await chrome.storage.local.set({ mlConferencia: { res: 'sem-ml', quando: Date.now() } });
@@ -202,11 +207,12 @@
   }
 
   async function iniciar() {
+    etapa('carregou');
     const r = await pedir({ tipo: 'souAuto', loja: 'mercadoLivre' });
-    if (!r || !r.sou) return;
+    if (!r || !r.sou) return etapa(r ? 'não é a aba da automação' : 'sem resposta da extensão');
     if (NA_NOTA) return naNota();
     if (NA_LISTA) return naLista();
   }
   if (globalThis.__TESTE__) globalThis.__teste = { situacao, lerCartao, decidir, contagemAba, urlAba, MAX_TENTATIVAS_NFE, TRAVA_NFE };
-  else iniciar().catch((e) => mostrar(`parou: ${e.message}`, true));
+  else iniciar().catch((e) => { etapa(`erro: ${e.message}`); mostrar(`parou: ${e.message}`, true); pendencia(`a automação parou: ${e.message}`); });
 })();
