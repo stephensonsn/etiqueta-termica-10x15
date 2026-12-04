@@ -32,6 +32,12 @@ function outraPessoa(i: ItemSeparacao) {
 
 const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
 
+// Modalidade do Mercado Livre, lida da etiqueta impressa (mesmo texto do checklist A4)
+const MODALIDADE: Record<'Flex' | 'Turbo', string> = {
+  Flex: 'Flex: entrega feita pela própria loja (motoboy ou entregador parceiro), no mesmo dia ou no seguinte. Separar primeiro.',
+  Turbo: 'Turbo: envio expresso, com o prazo mais curto (entrega em poucas horas). Separar antes de todos.',
+}
+
 function SeloPrazo({ item }: { item: ItemSeparacao }) {
   const p = prazo(item)
   const base = 'inline-flex rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap'
@@ -287,6 +293,9 @@ export function Separacao() {
                 <TableCell>
                   <div className='flex flex-wrap items-center gap-1'>
                     <Badge variant='outline' className='font-normal'>{i.channel}</Badge>
+                    {data?.modalidades?.[i.code] && (
+                      <Badge variant='default' className='font-medium' title={MODALIDADE[data.modalidades[i.code]]}>{data.modalidades[i.code]}</Badge>
+                    )}
                     {i.enviado && <Badge variant='secondary' className='font-normal' title={`Saiu da fila da loja às ${new Date(i.enviado * 1000).toTimeString().slice(0, 5)}; sai do lote amanhã`}>Enviado</Badge>}
                   </div>
                   <div className='mt-1 flex items-center gap-2'>

@@ -52,6 +52,16 @@ def nomes_das_etiquetas():
     return {str(p.get('rastreio') or p.get('id')): p['nome'] for p in fila_da_ponte() if p.get('nome')}
 
 
+def modalidades_das_etiquetas():
+    # Código do envio -> 'Flex' ou 'Turbo' (Mercado Livre), lido da etiqueta impressa (campo tipo do histórico)
+    saida = {}
+    for p in fila_da_ponte():
+        m = re.search(r'\b(flex|turbo)\b', str(p.get('tipo') or ''), re.I)
+        if m:
+            saida[str(p.get('rastreio') or p.get('id'))] = m.group(1).title()
+    return saida
+
+
 # ---------- lote em disco: sobrevive a reiniciar a ponte ----------
 LOTE_DIAS = 2  # mesmo prazo do histórico da Fila
 
@@ -166,7 +176,8 @@ def sincronizar(data, agora=None):
 
 def com_embalagens(estado):
     # embalagem sugerida por pacote: calculada na hora, porque o tamanho dos produtos muda sem o lote mudar
-    return dict(estado, embalagens=embalagem.embalagens_do_lote(estado['items']))
+    # modalidade (Flex/Turbo) do Mercado Livre, lida da etiqueta impressa
+    return dict(estado, embalagens=embalagem.embalagens_do_lote(estado['items']), modalidades=modalidades_das_etiquetas())
 
 
 def medidas_de_fora(data):
@@ -300,7 +311,7 @@ class Handler(BaseHTTPRequestHandler):
             return sincronizar(data)
         if self.path == '/api/embalagens':
             if 'lista' in data:
-                embalagem.guardar_embalagens(data['lista'], data.get('quando_nao_cabe'))
+                embalagem.guardar_embalagens(data['lista'], data.get('quando_nao_cabe'), data.get('regras'))
             return embalagem.cadastro()
         if self.path == '/api/imagem':
             # imagem própria de uma embalagem: {numero, png (base64)}; png null volta para a imagem que já vem
@@ -347,7 +358,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ErroImportacao('Seleção parcial de pacote. Selecione todos os itens ou confirme a geração parcial.')
             marcados = {x for x in data.get('marcados') or [] if isinstance(x, str)}  # conferidos e entregues: saem com X
             marcados |= {i['id'] for i in escolhidos if i.get('enviado')}  # já saiu da fila da loja: entregue
-            return gerar_pdf(escolhidos, parciais, nomes_das_etiquetas(), embalagem.embalagens_do_lote(STATE['items']), marcados)
+            return gerar_pdf(escolhidos, parciais, nomes_das_etiquetas(), embalagem.embalagens_do_lote(STATE['items']), marcados, modalidades_das_etiquetas())
         raise ErroImportacao('Operação não reconhecida.')
 
 

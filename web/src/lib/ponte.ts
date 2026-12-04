@@ -146,18 +146,21 @@ export type Embalagem = {
   imagem?: string | null; imagem_propria?: boolean; sigla_por_cima?: boolean
 }
 export type QuandoNaoCabe = 'caixa' | 'maior'
-export type CadastroEmbalagens = { embalagens: Embalagem[]; quando_nao_cabe: QuandoNaoCabe; imagem_caixa?: string | null }
-export type EstadoSeparacao = { items: ItemSeparacao[]; files: string[]; warnings: string[]; embalagens?: Record<string, EmbalagemPacote> }
+// regra por produto: nome com estas palavras -> até `ate` unidades vai na embalagem `embalagem`
+export type RegraEmbalagem = { palavras: string; ate: number; embalagem: number; valida?: boolean }
+export type CadastroEmbalagens = { embalagens: Embalagem[]; quando_nao_cabe: QuandoNaoCabe; imagem_caixa?: string | null; regras?: RegraEmbalagem[] }
+export type EstadoSeparacao = { items: ItemSeparacao[]; files: string[]; warnings: string[]; embalagens?: Record<string, EmbalagemPacote>; modalidades?: Record<string, 'Flex' | 'Turbo'> }
 
 export const useSeparacao = () =>
   useQuery({ queryKey: ['separacao'], queryFn: () => api<EstadoSeparacao>('/api/separacao/state'), refetchInterval: 5000 })
 
 export const useEmbalagens = () =>
   useQuery({ queryKey: ['embalagens'], queryFn: () => api<CadastroEmbalagens>('/api/separacao/embalagens', {}), staleTime: 60000 })
-export const salvarEmbalagens = (lista: Embalagem[], quando_nao_cabe: QuandoNaoCabe) =>
+export const salvarEmbalagens = (lista: Embalagem[], quando_nao_cabe: QuandoNaoCabe, regras?: RegraEmbalagem[]) =>
   api<CadastroEmbalagens>('/api/separacao/embalagens', {
     lista: lista.map(({ numero, sigla, tipo, nome, medidas, peso_max }) => ({ numero, sigla, tipo, nome, medidas, peso_max })),
     quando_nao_cabe,
+    ...(regras ? { regras: regras.map(({ palavras, ate, embalagem }) => ({ palavras, ate, embalagem })) } : {}),
   })
 // imagem própria da embalagem (PNG em data URL); null volta para a imagem que já vem
 export const enviarImagemEmbalagem = (numero: number, png: string | null) =>

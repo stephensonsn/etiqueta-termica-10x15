@@ -115,7 +115,13 @@ class IconeEmbalagem(Flowable):
             c.drawString(0, 1, '\u00d7'.join(str(int(m)) for m in self.medidas))
 
 
-def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=()):
+MODALIDADES = {
+    'Flex': 'Flex: entrega feita pela própria loja (motoboy ou entregador parceiro), no mesmo dia ou no seguinte. Separar primeiro.',
+    'Turbo': 'Turbo: envio expresso, com o prazo mais curto (entrega em poucas horas). Separar antes de todos.',
+}
+
+
+def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=(), modalidades=None):
     if len({(i['group'], i.get('final')) for i in itens if i.get('final')}) != len({i.get('final') for i in itens if i.get('final')}):
         itens = finais_unicos([dict(i) for i in itens])
     if not itens:
@@ -146,6 +152,12 @@ def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=()):
         if item.get('ship_late') or data < hoje_iso:
             return '<b>DESPACHO ATRASADO</b>'
         return 'Despachar: <b>hoje</b>' if data == hoje_iso else f'Despachar: {data[8:]}/{data[5:7]}'
+    modalidades = modalidades or {}
+    usadas = [m for m in MODALIDADES if any(modalidades.get(str(i.get('code'))) == m for i in itens)]
+
+    def modalidade(item):
+        m = modalidades.get(str(item.get('code')))
+        return f' · <b>Envio {m}</b>' if m in MODALIDADES else ''
     so_hoje = all(i.get('ship_date') and (i.get('ship_late') or i['ship_date'] <= hoje_iso) for i in itens)
     direita = ParagraphStyle('right', parent=estilo, alignment=TA_RIGHT)
     plural = lambda n, um, varios: f'{n} {um if n == 1 else varios}'
@@ -201,7 +213,7 @@ def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=()):
                 extra += f'<br/>Comprador: {seguro(comprador)}'
             rotulo = [p(seguro(impresso or comprador or 'Destinatário não informado'), nome_est),
                       p(f'{seguro(item["channel"])} {"envio" if item["channel"] == "Mercado Livre" else "rastreio"} {marcado}<br/>'
-                        f'{despacho(item)}{extra}', pequeno)]
+                        f'{despacho(item)}{modalidade(item)}{extra}', pequeno)]
         else:
             celula, rotulo = '', ''
         referencia = ('SKU: ' + item['sku'] if item['sku'] else
@@ -227,6 +239,8 @@ def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=()):
     comandos += [('LINEBEFORE', (4, 0), (5, 0), .9, colors.white), ('BOX', (0, 0), (-1, -1), .6, MUTED)]
     tabela.setStyle(TableStyle(comandos))
     historia += [tabela, Spacer(1, 6), p('Separado e embalado por: ____________________ &nbsp; Despachado por: ____________________ &nbsp; Hora: ________', pequeno)]
+    if usadas:  # o que é cada modalidade do Mercado Livre que aparece na folha
+        historia += [Spacer(1, 4), p('<br/>'.join(f'<b>{MODALIDADES[m].split(":")[0]}</b>:{MODALIDADES[m].split(":", 1)[1]}' for m in usadas), pequeno)]
 
     def rodape(canvas, doc):
         canvas.setStrokeColor(LINE)

@@ -68,14 +68,14 @@ def _gravar(nome, dados):
     tmp.replace(pasta / nome)
 
 
-MEMORIA = {'embalagens': None, 'medidas': None, 'quando_nao_cabe': None}
+MEMORIA = {'embalagens': None, 'medidas': None, 'quando_nao_cabe': None, 'regras': None}
 
 
 def _carregar_config():
     bruto = _ler('embalagens.json', None)
-    lista, modo = None, 'caixa'
+    lista, modo, regras = None, 'caixa', None
     if isinstance(bruto, dict):
-        lista, modo = bruto.get('embalagens'), bruto.get('quando_nao_cabe') or 'caixa'
+        lista, modo, regras = bruto.get('embalagens'), bruto.get('quando_nao_cabe') or 'caixa', bruto.get('regras')
     elif isinstance(bruto, list):
         lista = None  # formato antigo (5 embalagens de exemplo): volta para os envelopes reais
     try:
@@ -83,6 +83,10 @@ def _carregar_config():
     except ValueError:
         MEMORIA['embalagens'] = [dict(e) for e in EMBALAGENS_PADRAO]
     MEMORIA['quando_nao_cabe'] = modo if modo in QUANDO_NAO_CABE else 'caixa'
+    try:
+        MEMORIA['regras'] = validar_regras(regras) if isinstance(regras, list) else regras_padrao(MEMORIA['embalagens'])
+    except ValueError:
+        MEMORIA['regras'] = regras_padrao(MEMORIA['embalagens'])
 
 
 def carregar_embalagens():
@@ -146,14 +150,67 @@ def validar_embalagens(lista):
     return sorted(saida, key=lambda e: e['numero'])
 
 
-def guardar_embalagens(lista, quando_nao_cabe=None):
-    MEMORIA['embalagens'] = validar_embalagens(lista)
+def guardar_embalagens(lista, quando_nao_cabe=None, regras=None):
+    regras_atuais = carregar_regras()
+    nova = validar_embalagens(lista)
     modo = quando_nao_cabe or carregar_quando_nao_cabe()
     if modo not in QUANDO_NAO_CABE:
         raise ValueError('Quando não couber: caixa ou maior envelope.')
-    MEMORIA['quando_nao_cabe'] = modo
-    _gravar('embalagens.json', {'embalagens': MEMORIA['embalagens'], 'quando_nao_cabe': modo})
-    return MEMORIA['embalagens']
+    regras = validar_regras(regras) if regras is not None else regras_atuais
+    MEMORIA.update(embalagens=nova, quando_nao_cabe=modo, regras=regras)
+    _gravar('embalagens.json', {'embalagens': nova, 'quando_nao_cabe': modo, 'regras': regras})
+    return nova
+
+
+# ---------- regras por produto (04/12/2026) ----------
+# "Produto com [palavras] -> até N unidades vai no [envelope]". Vem antes de medida, anúncio, escolha e
+# planilha (é a palavra de vocês). Acima de N, sobe de embalagem pelo mesmo cálculo da escolha (a unidade
+# vira uma fatia do espaço útil do envelope). Duas regras servem: vence a de mais palavras.
+REGRAS_PADRAO = [('manteiga', 2, 'P'), ('gummy bear', 2, 'P'), ('squishy', 3, 'M')]
+
+
+def regras_padrao(embalagens):
+    por_sigla = {e['sigla']: e['numero'] for e in embalagens}
+    return [{'palavras': p, 'ate': n, 'embalagem': por_sigla[s]} for p, n, s in REGRAS_PADRAO if s in por_sigla]
+
+
+def _palavras(texto):
+    from pedidos import normalizar
+    return re.findall(r'[0-9a-z]+', normalizar(texto))
+
+
+def validar_regras(regras):
+    if not isinstance(regras, list) or len(regras) > 100:
+        raise ValueError('Cadastre até 100 regras.')
+    saida, vistas = [], set()
+    for r in regras:
+        if not isinstance(r, dict):
+            raise ValueError('Regra inválida.')
+        palavras = ' '.join(_palavras(r.get('palavras')))[:60]
+        if not palavras:
+            raise ValueError('Informe as palavras do produto.')
+        if palavras in vistas:
+            raise ValueError(f'Regra "{palavras}" repetida.')
+        vistas.add(palavras)
+        ate = int(_numero(r.get('ate'), 'Até quantas unidades', 0))
+        if ate > 999:
+            raise ValueError('Até quantas unidades: no máximo 999.')
+        saida.append({'palavras': palavras, 'ate': ate, 'embalagem': int(_numero(r.get('embalagem'), 'Embalagem', 0))})
+    return saida
+
+
+def carregar_regras():
+    if MEMORIA['regras'] is None:
+        _carregar_config()
+    return MEMORIA['regras']
+
+
+def regra_do_item(item, regras, embalagens):
+    """A regra que vale para o item (nome + variação), ou None. Regra de embalagem apagada não vale."""
+    texto = ' ' + ' '.join(_palavras(f"{item.get('title') or ''} {item.get('variation') or ''}")) + ' '
+    numeros = {e['numero'] for e in embalagens}
+    servem = [r for r in regras if r['embalagem'] in numeros and all(f' {w} ' in texto for w in r['palavras'].split())]
+    return max(servem, key=lambda r: len(r['palavras'].split()), default=None)
 
 
 # ---------- medidas por produto ----------
@@ -260,13 +317,16 @@ def _pacotes_possiveis(blocos):
     return [(max(d[0] for d in deitados), max(d[1] for d in deitados), sum(d[2] * q for d, (_, q) in zip(deitados, blocos)))]
 
 
-def escolher(itens, medidas, embalagens, quando_nao_cabe='caixa'):
+def escolher(itens, medidas, embalagens, quando_nao_cabe='caixa', regras=()):
     """Embalagem de um pacote: {numero, sigla, tipo, nome, volumes, peso[, medidas]} ou {faltam: [...]}."""
     faltam, blocos, peso, peso_conhecido = [], {}, 0.0, True
     for i in itens:
         chave = chave_medida(i)
         dado = medidas.get(chave) or {}
-        if not dado.get('medidas') and i.get('channel') == 'TikTok Shop' and i.get('product_id'):
+        regra = regra_do_item(i, regras, embalagens) if regras else None
+        if regra:  # regra por produto: vale mais que qualquer medida guardada
+            dado = {'embalagem': regra['embalagem'], 'qtd': regra['ate'], 'peso': dado.get('peso')}
+        if not regra and not dado.get('medidas') and i.get('channel') == 'TikTok Shop' and i.get('product_id'):
             lido = medidas.get('skuid:' + str(i['product_id']))  # lido do pedido pela extensão
             if lido:  # a planilha só traz o peso: as medidas vêm do pedido
                 dado = {**dado, **{k: v for k, v in lido.items() if v is not None}}
@@ -308,14 +368,15 @@ def escolher(itens, medidas, embalagens, quando_nao_cabe='caixa'):
     return _resultado({'tipo': 'caixa', 'sigla': 'CX', 'nome': f'Caixa {lados[0]}×{lados[1]}×{lados[2]} cm'}, 1, pesado, lados)
 
 
-def embalagens_do_lote(itens, medidas=None, embalagens=None, quando_nao_cabe=None):
+def embalagens_do_lote(itens, medidas=None, embalagens=None, quando_nao_cabe=None, regras=None):
     medidas = carregar_medidas() if medidas is None else medidas
+    regras = carregar_regras() if regras is None else regras
     embalagens = carregar_embalagens() if embalagens is None else embalagens
     modo = carregar_quando_nao_cabe() if quando_nao_cabe is None else quando_nao_cabe
     grupos = {}
     for i in itens:
         grupos.setdefault(i.get('group') or i.get('id'), []).append(i)
-    return {g: escolher(lista, medidas, embalagens, modo) for g, lista in grupos.items()}
+    return {g: escolher(lista, medidas, embalagens, modo, regras) for g, lista in grupos.items()}
 
 
 # ---------- imagem de cada embalagem (04/12/2026) ----------
@@ -415,5 +476,7 @@ def cadastro():
     calculada (caixa sob medida não está no cadastro)."""
     import base64
     caixa = PASTA_IMAGENS / 'caixa.png'
+    numeros = {e['numero'] for e in carregar_embalagens()}
     return {'embalagens': embalagens_com_imagem(), 'quando_nao_cabe': carregar_quando_nao_cabe(),
+            'regras': [{**r, 'valida': r['embalagem'] in numeros} for r in carregar_regras()],
             'imagem_caixa': 'data:image/png;base64,' + base64.b64encode(caixa.read_bytes()).decode() if caixa.exists() else None}

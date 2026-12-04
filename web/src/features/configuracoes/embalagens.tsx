@@ -6,7 +6,7 @@ import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ImageUp, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { type Embalagem, ErroPonte, type QuandoNaoCabe, enviarImagemEmbalagem, salvarEmbalagens, useEmbalagens } from '@/lib/ponte'
+import { type Embalagem, ErroPonte, type QuandoNaoCabe, type RegraEmbalagem, enviarImagemEmbalagem, salvarEmbalagens, useEmbalagens, useSeparacao } from '@/lib/ponte'
 import { prepararImagem } from './preparar-imagem'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -171,6 +171,8 @@ export function SecaoEmbalagens() {
         </CardContent>
       </Card>
 
+      <SecaoRegras lista={lista} modo={modo} />
+
       <Card>
         <CardHeader>
           <CardTitle className='text-base'>Quando não fecha em nenhuma</CardTitle>
@@ -239,5 +241,142 @@ function TrocarImagem({ emb }: { emb: Embalagem }) {
         </Button>
       )}
     </div>
+  )
+}
+
+// ---------- Regras por produto: "nome com [palavras] -> até N unidades vai no [P/M/G]" ----------
+const palavrasDe = (t: string) => (t.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[0-9a-z]+/g) ?? [])
+export function bateRegra(palavras: string, titulo: string) {
+  const texto = ` ${palavrasDe(titulo).join(' ')} `
+  const p = palavrasDe(palavras)
+  return p.length > 0 && p.every((w) => texto.includes(` ${w} `))
+}
+
+type RascunhoRegra = { indice: number | null; palavras: string; ate: string; embalagem: number | null }
+
+function SecaoRegras({ lista, modo }: { lista: Embalagem[]; modo: QuandoNaoCabe }) {
+  const { data, isLoading } = useEmbalagens()
+  const { data: lote } = useSeparacao()
+  const qc = useQueryClient()
+  const [editando, setEditando] = useState<RascunhoRegra | null>(null)
+  const [salvando, setSalvando] = useState(false)
+  const regras = data?.regras ?? []
+  const titulos = [...new Set((lote?.items ?? []).map((i) => `${i.title} ${i.variation ?? ''}`))]
+  const porNumero = new Map(lista.map((e) => [e.numero, e]))
+
+  const gravar = async (nova: RegraEmbalagem[], aviso: string) => {
+    setSalvando(true)
+    try {
+      await salvarEmbalagens(lista, modo, nova)
+      await Promise.all([qc.invalidateQueries({ queryKey: ['embalagens'] }), qc.invalidateQueries({ queryKey: ['separacao'] })])
+      toast.success(aviso)
+      return true
+    } catch (e) {
+      toast.error(e instanceof ErroPonte ? e.message : 'Não foi possível salvar as regras.')
+      return false
+    } finally { setSalvando(false) }
+  }
+  const salvar = async (r: RascunhoRegra) => {
+    const nova: RegraEmbalagem = { palavras: r.palavras.trim(), ate: Number(r.ate), embalagem: r.embalagem! }
+    const lista2 = r.indice == null ? [...regras, nova] : regras.map((x, i) => (i === r.indice ? nova : x))
+    if (await gravar(lista2, 'Regra salva')) setEditando(null)
+  }
+
+  return (
+    <Card>
+      <CardHeader className='flex flex-row flex-wrap items-start justify-between gap-4'>
+        <div className='flex min-w-60 flex-1 flex-col gap-1.5'>
+          <CardTitle className='text-base'>Regras por produto</CardTitle>
+          <CardDescription>O que vocês já sabem da prática: produto com estas palavras no nome vai nesta embalagem até a quantidade dita. Acima disso, o sistema sobe de tamanho sozinho. Vale mais que a medida do anúncio.</CardDescription>
+        </div>
+        <Button variant='outline' disabled={isLoading || !lista.length} onClick={() => setEditando({ indice: null, palavras: '', ate: '1', embalagem: lista[0]?.numero ?? null })}><Plus className='size-4' /> Adicionar regra</Button>
+      </CardHeader>
+      <CardContent className='@container'>
+        {isLoading ? (
+          <div className='grid gap-3 @2xl:grid-cols-3'>{[0, 1, 2].map((i) => <Skeleton key={i} className='h-24' />)}</div>
+        ) : regras.length ? (
+          <ul className='grid gap-3 @2xl:grid-cols-3'>
+            {regras.map((r, i) => {
+              const emb = porNumero.get(r.embalagem)
+              const batem = titulos.filter((t) => bateRegra(r.palavras, t)).length
+              return (
+                <li key={r.palavras} className='flex h-full flex-col gap-3 rounded-lg border p-4'>
+                  <div className='flex items-start justify-between gap-2'>
+                    {emb ? <DesenhoEmbalagem tipo={emb.tipo} sigla={emb.sigla} numero={emb.numero} tamanho='grande' /> : <DesenhoEmbalagem sigla='?' tamanho='grande' />}
+                    <div className='flex gap-1'>
+                      <Button variant='ghost' size='icon' aria-label={`Editar regra ${r.palavras}`} onClick={() => setEditando({ indice: i, palavras: r.palavras, ate: String(r.ate), embalagem: r.embalagem })}><Pencil className='size-4' /></Button>
+                      <Button variant='ghost' size='icon' aria-label={`Remover regra ${r.palavras}`} disabled={salvando}
+                        onClick={() => gravar(regras.filter((_, j) => j !== i), `Regra "${r.palavras}" removida`)}><Trash2 className='size-4' /></Button>
+                    </div>
+                  </div>
+                  <div className='flex flex-col gap-0.5'>
+                    <span className='font-medium'>Nome com “{r.palavras}”</span>
+                    <span className='text-sm tabular-nums'>{emb ? `Até ${r.ate} ${r.ate === 1 ? 'unidade' : 'unidades'} no ${emb.nome}` : 'Embalagem removida: regra não vale'}</span>
+                    <span className='text-xs text-muted-foreground'>{batem ? `Bate com ${batem} ${batem === 1 ? 'produto' : 'produtos'} do lote de hoje` : 'Nenhum produto do lote de hoje'}</span>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <p className='text-sm text-muted-foreground'>Nenhuma regra. O sistema calcula só pelo tamanho dos produtos.</p>
+        )}
+        <p className='mt-3 text-xs text-muted-foreground'>Quando duas regras servem para o mesmo produto, vale a de mais palavras (“squishy manteiga” vence “squishy”); empatando, a que está antes na lista.</p>
+      </CardContent>
+      {editando && <DialogoRegra key={editando.indice ?? 'nova'} inicial={editando} embalagens={lista} titulos={titulos} salvando={salvando} aoFechar={() => setEditando(null)} aoSalvar={salvar} />}
+    </Card>
+  )
+}
+
+function DialogoRegra({ inicial, embalagens, titulos, salvando, aoFechar, aoSalvar }: {
+  inicial: RascunhoRegra; embalagens: Embalagem[]; titulos: string[]; salvando: boolean; aoFechar: () => void; aoSalvar: (r: RascunhoRegra) => void
+}) {
+  const [r, setR] = useState(inicial)
+  const ate = Number(r.ate)
+  const valido = palavrasDe(r.palavras).length > 0 && Number.isInteger(ate) && ate >= 1 && ate <= 999 && r.embalagem != null
+  const batem = titulos.filter((t) => bateRegra(r.palavras, t))
+  return (
+    <Dialog open onOpenChange={(v) => { if (!v) aoFechar() }}>
+      <DialogContent className='sm:max-w-lg'>
+        <DialogHeader>
+          <DialogTitle>{inicial.indice == null ? 'Nova regra' : 'Editar regra'}</DialogTitle>
+          <DialogDescription>Ex.: “manteiga”, até 2 unidades, Envelope P.</DialogDescription>
+        </DialogHeader>
+        <form className='flex flex-col gap-4' onSubmit={(e) => { e.preventDefault(); if (valido) aoSalvar(r) }}>
+          <div className='grid gap-3 sm:grid-cols-2'>
+            <div className='flex flex-col gap-1.5'>
+              <Label htmlFor='regra-palavras'>Palavras no nome do produto</Label>
+              <Input id='regra-palavras' value={r.palavras} autoFocus onChange={(e) => setR({ ...r, palavras: e.target.value })} />
+            </div>
+            <div className='flex flex-col gap-1.5'>
+              <Label htmlFor='regra-ate'>Até quantas unidades</Label>
+              <Input id='regra-ate' inputMode='numeric' value={r.ate} onChange={(e) => setR({ ...r, ate: e.target.value.replace(/\D/g, '') })} />
+            </div>
+          </div>
+          <div className='flex flex-col gap-1.5'>
+            <span className='text-sm font-medium'>Vai na embalagem</span>
+            <div className='grid grid-cols-3 gap-2'>
+              {embalagens.map((e) => (
+                <Button key={e.numero} type='button' variant={r.embalagem === e.numero ? 'default' : 'outline'} className='h-auto flex-col gap-1 py-2'
+                  aria-pressed={r.embalagem === e.numero} onClick={() => setR({ ...r, embalagem: e.numero })}>
+                  <DesenhoEmbalagem tipo={e.tipo} sigla={e.sigla} numero={e.numero} />
+                  <span className='text-xs'>{e.nome}</span>
+                </Button>
+              ))}
+            </div>
+          </div>
+          <div className='rounded-md bg-muted/50 p-3 text-xs text-muted-foreground'>
+            {batem.length ? (
+              <>Bate com {batem.length} {batem.length === 1 ? 'produto' : 'produtos'} do lote de hoje:
+                <ul className='mt-1 list-disc pl-4'>{batem.slice(0, 4).map((t) => <li key={t} className='line-clamp-1'>{t}</li>)}</ul></>
+            ) : 'Nenhum produto do lote de hoje tem essas palavras no nome.'}
+          </div>
+          <DialogFooter>
+            <Button type='button' variant='ghost' onClick={aoFechar}>Cancelar</Button>
+            <Button type='submit' disabled={!valido || salvando}>{salvando ? 'Salvando…' : 'Salvar regra'}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
