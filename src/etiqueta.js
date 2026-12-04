@@ -791,10 +791,22 @@ async function casarComDanfe(folha, danfe) {
 }
 
 // "Nome do destinatário (USUARIO)": o campo logo antes de "Endereço:" na etiqueta do Mercado Livre
+const camposZpl = (pagina) => [...pagina.matchAll(/\^FD([^^]*)\^FS/g)].map((m) => Buffer.from(m[1].replace(/(?:_[0-9A-Fa-f]{2})+/g, (h) => `\u0000${Buffer.from(h.replace(/_/g, ''), 'hex').toString('utf8')}`).replace(/\u0000/g, '')).toString('utf8').trim());
 function nomeMercadoLivre(pagina) {
-  const campos = [...pagina.matchAll(/\^FD([^^]*)\^FS/g)].map((m) => Buffer.from(m[1].replace(/(?:_[0-9A-Fa-f]{2})+/g, (h) => `\u0000${Buffer.from(h.replace(/_/g, ''), 'hex').toString('utf8')}`).replace(/\u0000/g, '')).toString('utf8').trim());
+  const campos = camposZpl(pagina);
+  // Flex/Turbo: "Destinatario: Nome (USUARIO)"; o campo antes de "Endereço:" ali é RESIDENCIAL/COMERCIAL
+  const dest = campos.find((c) => /^Destinat.rio:\s*\S/i.test(c));
+  if (dest) return dest.replace(/^Destinat.rio:\s*/i, '').replace(/\s*\([^)]*\)\s*$/, '').slice(0, 80);
   const i = campos.findIndex((c) => /^Endere.o:/i.test(c));
-  return i > 0 ? campos[i - 1].replace(/\s*\([^)]*\)\s*$/, '').slice(0, 80) : '';
+  const n = i > 0 ? campos[i - 1].replace(/\s*\([^)]*\)\s*$/, '').slice(0, 80) : '';
+  return /^(RESIDENCIAL|COMERCIAL)$/i.test(n) ? '' : n;
+}
+// modalidade do envio do Mercado Livre que vai no tipo da fila: Turbo, Flex ou nada (Mercado Envios comum)
+function modalidadeMercadoLivre(pagina) {
+  const campos = camposZpl(pagina);
+  if (campos.some((c) => /^Envio Turbo$/i.test(c))) return 'Turbo';
+  if (campos.some((c) => /\bFlex\b/i.test(c) || /^(RESIDENCIAL|COMERCIAL)$/i.test(c))) return 'Flex';
+  return '';
 }
 
 // Recebe o ZPL completo de UM envio (1 ou 2 páginas) e devolve as etiquetas 10x15 prontas.
@@ -825,13 +837,15 @@ async function montar(zpl, modo = 'junto', opcoes = {}) {
   const id = (paginas[0].match(/"id":"(\d+)"/) || [])[1] || '';
   const fiscal = paginas[1] ? lerFiscal(paginas[1]) : null;
   const nome = nomeMercadoLivre(paginas[0]);
+  const modalidade = modalidadeMercadoLivre(paginas[0]);
+  const comModalidade = (t) => (modalidade ? t.replace(/^envio/, `envio ${modalidade}`) : t);
   const despachar = ((paginas[0].match(/\^FD\s*(Despachar:[^^]*)\^FS/i) || [])[1] || '').trim().slice(0, 80);
   if (modo === 'junto' && fiscal) {
     // o envio traz "NF:" vazio quando a nota é do vendedor: preenche com o número do documento fiscal
     const envioComNf = paginas[0].replace(/(\^FD\s*NF:)\s*(\^FS)/, `$1 ${fiscal.numero}$2`);
     const folha = await montarConjunta(envioComNf, fiscal);
     if (folha) {
-      const saida = [{ id, tipo: `envio + ${fiscal.titulo.split(' ')[0]}`, img: folha, nome, despachar }];
+      const saida = [{ id, tipo: comModalidade(`envio + ${fiscal.titulo.split(' ')[0]}`), img: folha, nome, despachar }];
       for (const extra of paginas.slice(2)) saida.push({ id, tipo: 'extra', img: await renderizar(extra, L, A) });
       return saida;
     }
@@ -845,7 +859,7 @@ async function montar(zpl, modo = 'junto', opcoes = {}) {
     for (let g = 40; img.a > LINHAS_MAX - MY && g >= 4; g -= 2) img = apertar(recortar(img0, ultimaLinha(img0) + 1), g);
     const folha = { l: L, a: A, bits: new Uint8Array(L * A) };
     colar(folha, img, 0, 0, L, A);
-    saida.push({ id, tipo: i === 0 ? 'envio' : 'fiscal', img: folha, nome, despachar });
+    saida.push({ id, tipo: i === 0 ? comModalidade('envio') : 'fiscal', img: folha, nome, despachar });
   }
   return saida;
 }

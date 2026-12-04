@@ -41,6 +41,8 @@ const faixas = (img, x0, x1, y0, y1) => {
   // o rótulo "CEP:" começa perto do centro; à esquerda dele não pode haver texto (era o nome do vendedor)
   const esquerda = tinta(img, MARGEM, 240, cep[0], cep[1]);
   assert.strictEqual(esquerda, 0, `há texto à esquerda do "CEP:" (${esquerda} pontos): o nome do vendedor caiu em cima do CEP`);
+  assert.strictEqual(et.nome, 'Maria Exemplo da Silva', `nome do destinatário errado: ${et.nome} (não pode ser COMERCIAL/RESIDENCIAL)`);
+  assert.strictEqual(et.tipo, 'envio Turbo', `tipo deveria dizer Turbo: ${et.tipo}`);
   console.log(`Envio Turbo: vendedor no topo (${topo.length} linhas) e CEP limpo (${altura} linhas)`);
   console.log('teste-envio-turbo: ok');
 })().catch((e) => { console.error(e.message || e); process.exit(1); });

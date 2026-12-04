@@ -599,12 +599,20 @@ function imagemDo(jid) {
 
 // completa, em segundo plano e uma por vez, o nome das etiquetas guardadas antes de a ponte registrá-lo
 async function completarNomes() {
-  const { nomeDaImagem } = require('./endereco/nomes');
+  const { nomeDaImagem, TIPO_ENDERECO } = require('./endereco/nomes');
+  const { lerLeituras } = require('./endereco/leitor');
   for (const p of [...pedidos]) {
-    if (p.nome !== undefined || !/^(\d{8,}|TikTok)/.test(p.id)) continue;
+    // Flex/Turbo do ML lidos antes de 04/12/2026 guardaram o tipo de endereço (RESIDENCIAL/COMERCIAL) como nome
+    const flexAntigo = typeof p.nome === 'string' && TIPO_ENDERECO.test(p.nome) && /^envio/.test(p.tipo || '');
+    if ((p.nome !== undefined && !flexAntigo) || !/^(\d{8,}|TikTok)/.test(p.id)) continue;
     const img = imagemDo(p.jid);
     if (!img) continue;
     try { p.nome = await nomeDaImagem(img, /^TikTok/.test(p.id)); } catch (_) { p.nome = ''; } // '' = já tentou
+    if (flexAntigo && !/Flex|Turbo/.test(p.tipo)) {
+      let turbo = false;
+      try { turbo = (await lerLeituras(img)).some((linhas) => linhas.some((l) => /turbo/i.test(l.t))); } catch (_) { /* fica Flex */ }
+      p.tipo = p.tipo.replace(/^envio/, `envio ${turbo ? 'Turbo' : 'Flex'}`);
+    }
   }
   gravarHistorico();
 }
