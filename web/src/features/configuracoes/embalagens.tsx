@@ -141,11 +141,11 @@ export function SecaoEmbalagens() {
           </div>
           <Button variant='outline' onClick={() => setEditando(vazio(proximo))} disabled={isLoading}><Plus className='size-4' /> Adicionar embalagem</Button>
         </CardHeader>
-        <CardContent>
+        <CardContent className='@container'>
           {isLoading ? (
-            <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-3'>{[0, 1, 2].map((i) => <Skeleton key={i} className='h-28' />)}</div>
+            <div className='grid gap-3 @2xl:grid-cols-3'>{[0, 1, 2].map((i) => <Skeleton key={i} className='h-28' />)}</div>
           ) : (
-            <ul className='grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(190px,1fr))]'>
+            <ul className='grid gap-3 @2xl:grid-cols-3'>
               {lista.map((e) => (
                 <li key={e.numero} className='flex h-full flex-col gap-3 rounded-lg border p-4'>
                   <div className='flex items-start justify-between gap-2'>
@@ -173,8 +173,8 @@ export function SecaoEmbalagens() {
           <CardTitle className='text-base'>Quando não fecha em nenhuma</CardTitle>
           <CardDescription>Pedido grande ou atacado, ou produto maior que o maior envelope.</CardDescription>
         </CardHeader>
-        <CardContent>
-          <RadioGroup value={modo} onValueChange={(v) => gravar(lista, v as QuandoNaoCabe, 'Preferência salva')} className='grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(240px,1fr))]'>
+        <CardContent className='@container'>
+          <RadioGroup value={modo} onValueChange={(v) => gravar(lista, v as QuandoNaoCabe, 'Preferência salva')} className='grid gap-3 @2xl:grid-cols-2'>
             {([['caixa', 'Caixa no tamanho calculado', 'O sistema soma os produtos e mostra as medidas da caixa (com 2 cm de folga em cada lado).', 'caixa', 'CX'],
               ['maior', 'Maior envelope, em mais volumes', 'Divide o pedido em quantos envelopes maiores forem precisos (×2, ×3…). Se nem 1 unidade couber, vai para caixa.', 'envelope', 'G']] as const)
               .map(([valor, titulo, detalhe, tipo, sigla]) => (
