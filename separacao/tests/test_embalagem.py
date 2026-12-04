@@ -81,6 +81,13 @@ class TestRegra(unittest.TestCase):
         m = {chave_medida(i): {'peso': 0.2, 'fonte': 'planilha'}, 'skuid:1738000000000000001': med(9, 7, 6, 0.2)}
         self.assertEqual(escolher([dict(i, quantity=3)], m, EMB)['sigla'], 'M')
 
+    def test_foi_na_sacola_m_fica_m_ate_a_quantidade_que_coube(self):
+        m = {'sku:SQ': {'embalagem': 2, 'qtd': 3, 'fonte': 'escolha'}}
+        for q in (1, 2, 3):
+            self.assertEqual(escolher([item('SQ', q)], m, EMB)['sigla'], 'M')  # nunca cai para o P
+        self.assertEqual(escolher([item('SQ', 12)], m, EMB)['sigla'], 'G')
+        self.assertEqual(escolher([item('SQ', 200)], m, EMB)['tipo'], 'caixa')
+
     def test_lote_por_pacote(self):
         m = {'sku:SQ': med(8, 6, 4)}
         r = embalagens_do_lote([item('SQ', 1, 'a'), item('SQ', 1, 'b'), item('SQ', 19, 'b')], m, EMB)
@@ -103,6 +110,9 @@ class TestCadastro(unittest.TestCase):
         self.assertFalse(registrar('sku:A', 'planilha', peso=0.9))
         self.assertTrue(registrar('sku:B', 'anuncio', medidas=[1, 1, 1]))
         self.assertTrue(registrar('sku:B', 'medida', medidas=[2, 2, 2]))  # medida feita por vocês vence o anúncio
+        registrar('sku:C', 'planilha', peso=0.2)
+        self.assertTrue(registrar('sku:C', 'escolha', embalagem=2, qtd=3))  # "foi na sacola M" vence o peso sozinho
+        self.assertEqual(embalagem.carregar_medidas()['sku:C']['peso'], 0.2)
         self.assertFalse(registrar('sku:A', 'escolha', embalagem=5))
         embalagem.MEMORIA['medidas'] = None  # relê do disco
         self.assertEqual(embalagem.carregar_medidas()['sku:A']['peso'], 0.4)

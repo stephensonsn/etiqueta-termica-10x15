@@ -292,7 +292,7 @@ class Handler(BaseHTTPRequestHandler):
                 numeros = {e['numero'] for e in embalagem.carregar_embalagens()}
                 if data.get('embalagem') not in numeros:
                     raise ErroImportacao('Informe as medidas do produto.')
-                embalagem.registrar(data['chave'][:120], 'escolha', embalagem=data['embalagem'], nome=nome)
+                embalagem.registrar(data['chave'][:120], 'escolha', embalagem=data['embalagem'], nome=nome, qtd=data.get('qtd'))
             return com_embalagens(STATE)
         if self.path == '/api/medidas':
             return medidas_de_fora(data)

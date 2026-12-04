@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { type EmbalagemPacote, ErroPonte, informarMedida } from '@/lib/ponte'
+import { type EmbalagemPacote, ErroPonte, informarEmbalagemUsada, informarMedida, useEmbalagens } from '@/lib/ponte'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -77,6 +77,36 @@ function FormMedida({ chave, titulo, aoSalvar }: { chave: string; titulo: string
   )
 }
 
+function FoiNa({ chave, titulo, quantidade, aoSalvar }: { chave: string; titulo: string; quantidade: number; aoSalvar: () => void }) {
+  const { data } = useEmbalagens()
+  const qc = useQueryClient()
+  const [salvando, setSalvando] = useState(false)
+  const escolher = async (numero: number, nome: string) => {
+    setSalvando(true)
+    try {
+      await informarEmbalagemUsada(chave, numero, quantidade, titulo)
+      await qc.invalidateQueries({ queryKey: ['separacao'] })
+      toast.success(`Guardado: vai em ${nome}`)
+      aoSalvar()
+    } catch (e) {
+      toast.error(e instanceof ErroPonte ? e.message : 'Não foi possível guardar.')
+    } finally { setSalvando(false) }
+  }
+  return (
+    <div className='mt-3 flex flex-col gap-2'>
+      <p className='text-xs text-muted-foreground'>Já sabe em qual vai{quantidade > 1 ? ` (${quantidade} unidades)` : ''}?</p>
+      <div className='grid grid-cols-3 gap-2'>
+        {(data?.embalagens ?? []).map((e) => (
+          <Button key={e.numero} variant='outline' className='h-auto flex-col gap-1 py-2' disabled={salvando} onClick={() => escolher(e.numero, e.nome)}>
+            <DesenhoEmbalagem tipo={e.tipo} sigla={e.sigla} />
+            <span className='text-xs'>{e.nome}</span>
+          </Button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function IconeEmbalagem({ emb }: { emb?: EmbalagemPacote }) {
   const [aberto, setAberto] = useState(false)
   if (!emb) return null
@@ -99,6 +129,8 @@ export function IconeEmbalagem({ emb }: { emb?: EmbalagemPacote }) {
       <PopoverContent className='w-80' align='start'>
         <p className='text-sm font-medium'>Tamanho de 1 unidade</p>
         <p className='mt-1 line-clamp-2 text-xs text-muted-foreground'>{falta.titulo}{falta.sku ? ` · SKU ${falta.sku}` : ''}</p>
+        <FoiNa key={'foi' + falta.chave} chave={falta.chave} titulo={falta.titulo} quantidade={falta.quantidade ?? 1} aoSalvar={() => setAberto(false)} />
+        <p className='mt-3 border-t pt-3 text-xs text-muted-foreground'>Ou meça 1 unidade, e o sistema calcula para qualquer quantidade:</p>
         <FormMedida key={falta.chave} chave={falta.chave} titulo={falta.titulo} aoSalvar={() => setAberto(false)} />
         {emb.faltam.length > 1 && <p className='mt-2 text-xs text-muted-foreground'>Depois deste, falta {emb.faltam.length - 1 === 1 ? 'mais 1 produto' : `mais ${emb.faltam.length - 1} produtos`} do pacote.</p>}
         <p className='mt-2 text-xs text-muted-foreground'>O sistema calcula o envelope pela quantidade do pedido. Fica guardado para as próximas vezes.</p>

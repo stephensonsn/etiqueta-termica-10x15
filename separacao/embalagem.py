@@ -14,7 +14,8 @@ De onde vem o tamanho do produto, do mais forte para o mais fraco:
   medida    vocês mediram o produto e digitaram na tela
   anuncio   peso e medidas do pacote cadastrados no anúncio (pedido do TikTok pela extensão, API do ML)
   planilha  peso da planilha do TikTok (Weight(kg) da linha ÷ quantidade); só peso não basta para o envelope
-  escolha   versão antiga da tela: a embalagem de 1 unidade
+  escolha   vocês disseram em que envelope o produto foi ("squishy normal vai na sacola M"), com a
+            quantidade que coube: até essa quantidade vai nele; acima, o cálculo sobe de envelope
 """
 from math import ceil
 from pathlib import Path
@@ -36,7 +37,8 @@ EMBALAGENS_PADRAO = [
     {'numero': 3, 'sigla': 'G', 'tipo': 'envelope', 'nome': 'Envelope G', 'medidas': [40, 50], 'peso_max': None},
 ]
 QUANDO_NAO_CABE = ('caixa', 'maior')
-FORCA = {'medida': 4, 'anuncio': 3, 'planilha': 2, 'escolha': 1}
+FORCA = {'medida': 4, 'anuncio': 3, 'escolha': 2.5, 'planilha': 2}
+ALTURA_ESCOLHA = 3.0  # cm de altura que a quantidade confirmada ocupa no envelope escolhido
 
 
 # ---------- arquivos (só no processo aberto pela ponte; testes e a tela avulsa ficam em memória) ----------
@@ -155,7 +157,7 @@ def guardar_embalagens(lista, quando_nao_cabe=None):
 
 
 # ---------- medidas por produto ----------
-def registrar(chave, fonte, peso=None, medidas=None, embalagem=None, nome=''):
+def registrar(chave, fonte, peso=None, medidas=None, embalagem=None, nome='', qtd=None):
     """Guarda o tamanho de 1 unidade. Dado de fonte mais fraca não apaga o de fonte mais forte."""
     if not chave or fonte not in FORCA:
         raise ValueError('Produto ou origem inválidos.')
@@ -172,6 +174,9 @@ def registrar(chave, fonte, peso=None, medidas=None, embalagem=None, nome=''):
         novo['medidas'] = [_numero(m, 'Medida') for m in medidas]
     if embalagem is not None:
         novo['embalagem'] = int(_numero(embalagem, 'Embalagem'))
+        novo['qtd'] = max(1, int(_numero(qtd or 1, 'Quantidade')))
+        if 'peso' not in novo and atual.get('peso') is not None:
+            novo['peso'] = atual['peso']  # o peso da planilha continua valendo
     if not any(k in novo for k in ('peso', 'medidas', 'embalagem')):
         return False
     if atual == novo:
@@ -220,15 +225,21 @@ def arrumacoes(m, q):
 
 
 def _unidade(dado, embalagens):
-    """(peso, medidas) de 1 unidade; None no que não se sabe. Escolha antiga vira o espaço útil da embalagem."""
+    """(peso, medidas) de 1 unidade; None no que não se sabe.
+
+    Escolha ("foi no envelope M", com a quantidade que coube): a unidade vira uma fatia do espaço útil desse
+    envelope, de modo que essa quantidade empilhada feche nele e não num menor; mais unidades sobem de envelope."""
     peso, medidas = dado.get('peso'), dado.get('medidas')
     if not medidas and dado.get('embalagem') is not None:
         emb = next((e for e in embalagens if e['numero'] == dado['embalagem']), None)
+        qtd = max(1, int(dado.get('qtd') or 1))
         if emb and emb['tipo'] == 'envelope':
             larg, comp = sorted(emb['medidas'][:2])
-            medidas = [max(comp - FOLGA_COMPRIMENTO - 1.5, 1), max(larg - FOLGA_LARGURA - 1.5, 1), 1]
+            t = ALTURA_ESCOLHA
+            medidas = [max(comp - FOLGA_COMPRIMENTO - t, 1), max(larg - FOLGA_LARGURA - t, 1), round(t / qtd, 3)]
         elif emb:
-            medidas = [max(x - FOLGA_CAIXA, 1) for x in emb['medidas']]
+            m = sorted((max(x - FOLGA_CAIXA, 1) for x in emb['medidas']), reverse=True)
+            medidas = [m[0], m[1], round(m[2] / qtd, 3)]
     return peso, medidas
 
 
@@ -262,7 +273,7 @@ def escolher(itens, medidas, embalagens, quando_nao_cabe='caixa'):
         p, m = _unidade(dado or {}, embalagens)
         if not m:
             faltam.append({'chave': chave, 'titulo': i.get('title') or '', 'sku': i.get('sku') or '',
-                           'peso': p})
+                           'peso': p, 'quantidade': int(i.get('quantity') or 1)})
             continue
         q = int(i.get('quantity') or 1)
         if p is None:
