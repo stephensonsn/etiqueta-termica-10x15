@@ -34,11 +34,16 @@ export function DesenhoEmbalagem({ tipo, sigla, volumes = 1, tamanho = 'normal' 
           </>
         ) : (
           <>
-            <rect x='2' y='8' width='23' height='14.5' fill='currentColor' fillOpacity='0.12' stroke='currentColor' strokeWidth='1.3' />
-            <path d='M2 8 8 2.5H32V17L25 22.5M25 8 32 2.5' fill='none' stroke='currentColor' strokeWidth='1.2' />
+            {/* caixa em 3D (referência: caixa de papelão laranja com fita e etiqueta) */}
+            <path d='M3 9.5 9.5 3.5H32L25.5 9.5Z' fill='#FBD49A' stroke='#C46A2E' strokeWidth='0.6' strokeLinejoin='round' />
+            <path d='M25.5 9.5 32 3.5V17.5L25.5 23Z' fill='#D9773A' stroke='#C46A2E' strokeWidth='0.6' strokeLinejoin='round' />
+            <rect x='3' y='9.5' width='22.5' height='13.5' rx='1' fill='#F7B865' stroke='#C46A2E' strokeWidth='0.6' />
+            <path d='M14.2 9.5 20.7 3.5' stroke='#E39A5C' strokeWidth='2.4' strokeOpacity='0.85' />
+            <rect x='13' y='9.5' width='2.4' height='3.4' fill='#E39A5C' fillOpacity='0.85' />
+            <rect x='19.5' y='18.2' width='4.5' height='3' rx='0.6' fill='#F08A3E' />
           </>
         )}
-        <text x={tipo === 'caixa' ? 13.5 : 17} y={tipo === 'envelope' ? 18 : 19} textAnchor='middle' fontSize={sigla.length > 1 ? 8 : 10} fontWeight='700' fill='currentColor'>{sigla}</text>
+        <text x={tipo === 'caixa' ? 11.5 : 17} y={tipo === 'envelope' ? 18 : 20} textAnchor='middle' fontSize={sigla.length > 1 ? 7 : 9} fontWeight='700' fill={tipo === 'caixa' ? '#7A3A12' : 'currentColor'}>{sigla}</text>
       </svg>
       {volumes > 1 && <span className='text-sm font-semibold tabular-nums'>×{volumes}</span>}
     </span>
