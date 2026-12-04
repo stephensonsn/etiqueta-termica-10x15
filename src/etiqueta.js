@@ -604,7 +604,9 @@ async function montarConjuntaGenerica(pagEnvio, fiscal) {
 // "CEP:" pequeno ao lado do número grande (Envio Flex): o ML põe os dois pelo topo, e o rótulo fica
 // "voando" acima do número. Alinha o rótulo pela base do número.
 function alinharCep(zpl) {
-  return zpl.replace(/\^FO(\d+),(\d+)(\^A0N,(\d+),\d+[^\n]*?\^FD\s*CEP:\s*\^FS)([\s\S]{0,40}?)\^FO(\d+),(\d+)\^A0N,(\d+)/,
+  // o campo do rótulo não pode atravessar outro ^FS/^FO: o ZPL do Envio Turbo vem numa linha só e
+  // a busca pegava o primeiro texto da etiqueta (nome do vendedor) e o jogava em cima do CEP (04/12/2026)
+  return zpl.replace(/\^FO(\d+),(\d+)(\^A0N,(\d+),\d+(?:\^(?!FS|FO)[^^]*)*?\^FD\s*CEP:\s*\^FS)([\s\S]{0,40}?)\^FO(\d+),(\d+)\^A0N,(\d+)/,
     (_, x1, y1, resto1, h1, meio, x2, y2, h2) => `^FO${x1},${Number(y2) + Math.round((Number(h2) - Number(h1)) * 0.85)}${resto1}${meio}^FO${x2},${y2}^A0N,${h2}`);
 }
 
