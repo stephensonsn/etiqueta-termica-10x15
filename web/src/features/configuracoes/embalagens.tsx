@@ -20,7 +20,7 @@ const num = (s: string) => Number(s.replace(',', '.'))
 
 export function medidasTexto(e: Pick<Embalagem, 'tipo' | 'medidas'>) {
   return e.tipo === 'envelope'
-    ? `${br(e.medidas[0])} × ${br(e.medidas[1])} cm (largura × comprimento)`
+    ? `${br(e.medidas[0])} × ${br(e.medidas[1])} cm`
     : `${br(e.medidas[0])} × ${br(e.medidas[1])} × ${br(e.medidas[2])} cm`
 }
 
@@ -134,8 +134,8 @@ export function SecaoEmbalagens() {
   return (
     <div className='flex flex-col gap-4'>
       <Card>
-        <CardHeader className='flex flex-row items-start justify-between gap-4'>
-          <div className='flex flex-col gap-1.5'>
+        <CardHeader className='flex flex-row flex-wrap items-start justify-between gap-4'>
+          <div className='flex min-w-60 flex-1 flex-col gap-1.5'>
             <CardTitle className='text-base'>Embalagens</CardTitle>
             <CardDescription>Os envelopes e caixas que vocês têm. A Separação calcula, pelo tamanho e pela quantidade dos produtos, a menor que fecha o pacote.</CardDescription>
           </div>
@@ -145,19 +145,21 @@ export function SecaoEmbalagens() {
           {isLoading ? (
             <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-3'>{[0, 1, 2].map((i) => <Skeleton key={i} className='h-28' />)}</div>
           ) : (
-            <ul className='grid gap-3 sm:grid-cols-2 lg:grid-cols-3'>
+            <ul className='grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(190px,1fr))]'>
               {lista.map((e) => (
-                <li key={e.numero} className='flex h-full items-center gap-4 rounded-lg border p-4'>
-                  <DesenhoEmbalagem tipo={e.tipo} sigla={e.sigla} tamanho='grande' />
-                  <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
-                    <span className='truncate font-medium'>{e.nome}</span>
-                    <span className='text-xs text-muted-foreground tabular-nums'>{medidasTexto(e)}</span>
-                    <span className='text-xs text-muted-foreground'>{e.peso_max != null ? `Até ${br(e.peso_max)} kg` : 'Sem limite de peso'}</span>
+                <li key={e.numero} className='flex h-full flex-col gap-3 rounded-lg border p-4'>
+                  <div className='flex items-start justify-between gap-2'>
+                    <DesenhoEmbalagem tipo={e.tipo} sigla={e.sigla} tamanho='grande' />
+                    <div className='flex gap-1'>
+                      <Button variant='ghost' size='icon' aria-label={`Editar ${e.nome}`} onClick={() => setEditando(paraRascunho(e))}><Pencil className='size-4' /></Button>
+                      <Button variant='ghost' size='icon' aria-label={`Remover ${e.nome}`} disabled={lista.length <= 1 || salvando}
+                        onClick={() => gravar(lista.filter((x) => x.numero !== e.numero), modo, `${e.nome} removida`)}><Trash2 className='size-4' /></Button>
+                    </div>
                   </div>
-                  <div className='flex flex-col gap-1'>
-                    <Button variant='ghost' size='icon' aria-label={`Editar ${e.nome}`} onClick={() => setEditando(paraRascunho(e))}><Pencil className='size-4' /></Button>
-                    <Button variant='ghost' size='icon' aria-label={`Remover ${e.nome}`} disabled={lista.length <= 1 || salvando}
-                      onClick={() => gravar(lista.filter((x) => x.numero !== e.numero), modo, `${e.nome} removida`)}><Trash2 className='size-4' /></Button>
+                  <div className='flex flex-col gap-0.5'>
+                    <span className='font-medium'>{e.nome}</span>
+                    <span className='text-sm tabular-nums'>{medidasTexto(e)}</span>
+                    <span className='text-xs text-muted-foreground'>{e.tipo === 'envelope' ? 'largura × comprimento, sem a aba' : 'comprimento × largura × altura'} · {e.peso_max != null ? `até ${br(e.peso_max)} kg` : 'sem limite de peso'}</span>
                   </div>
                 </li>
               ))}
@@ -172,7 +174,7 @@ export function SecaoEmbalagens() {
           <CardDescription>Pedido grande ou atacado, ou produto maior que o maior envelope.</CardDescription>
         </CardHeader>
         <CardContent>
-          <RadioGroup value={modo} onValueChange={(v) => gravar(lista, v as QuandoNaoCabe, 'Preferência salva')} className='grid gap-3 sm:grid-cols-2'>
+          <RadioGroup value={modo} onValueChange={(v) => gravar(lista, v as QuandoNaoCabe, 'Preferência salva')} className='grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(240px,1fr))]'>
             {([['caixa', 'Caixa no tamanho calculado', 'O sistema soma os produtos e mostra as medidas da caixa (com 2 cm de folga em cada lado).', 'caixa', 'CX'],
               ['maior', 'Maior envelope, em mais volumes', 'Divide o pedido em quantos envelopes maiores forem precisos (×2, ×3…). Se nem 1 unidade couber, vai para caixa.', 'envelope', 'G']] as const)
               .map(([valor, titulo, detalhe, tipo, sigla]) => (

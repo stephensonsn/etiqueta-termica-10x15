@@ -1,1 +1,0 @@
-import{t as e}from"./index-GTITK8O1.js";var t=e;export{t as component};
