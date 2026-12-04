@@ -121,6 +121,14 @@ MODALIDADES = {
 }
 
 
+COR_MODALIDADE = {'Flex': '#172B35', 'Turbo': '#C2410C'}  # Turbo em laranja: prazo mais curto
+
+
+def selo(m):
+    # selo preenchido com fonte clara (Flex escuro, Turbo laranja), na linha do pedido e na explicação
+    return f'<font backColor="{COR_MODALIDADE[m]}" color="#FFFFFF"><b>&nbsp;{m.upper()}&nbsp;</b></font>'
+
+
 def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=(), modalidades=None):
     if len({(i['group'], i.get('final')) for i in itens if i.get('final')}) != len({i.get('final') for i in itens if i.get('final')}):
         itens = finais_unicos([dict(i) for i in itens])
@@ -157,7 +165,7 @@ def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=(), moda
 
     def modalidade(item):
         m = modalidades.get(str(item.get('code')))
-        return f' · <b>Envio {m}</b>' if m in MODALIDADES else ''
+        return f' {selo(m)}' if m in MODALIDADES else ''
     so_hoje = all(i.get('ship_date') and (i.get('ship_late') or i['ship_date'] <= hoje_iso) for i in itens)
     direita = ParagraphStyle('right', parent=estilo, alignment=TA_RIGHT)
     plural = lambda n, um, varios: f'{n} {um if n == 1 else varios}'
@@ -239,8 +247,9 @@ def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=(), moda
     comandos += [('LINEBEFORE', (4, 0), (5, 0), .9, colors.white), ('BOX', (0, 0), (-1, -1), .6, MUTED)]
     tabela.setStyle(TableStyle(comandos))
     historia += [tabela, Spacer(1, 6), p('Separado e embalado por: ____________________ &nbsp; Despachado por: ____________________ &nbsp; Hora: ________', pequeno)]
+    legenda = ParagraphStyle('legenda', parent=pequeno, leading=11)
     if usadas:  # o que é cada modalidade do Mercado Livre que aparece na folha
-        historia += [Spacer(1, 4), p('<br/>'.join(f'<b>{MODALIDADES[m].split(":")[0]}</b>:{MODALIDADES[m].split(":", 1)[1]}' for m in usadas), pequeno)]
+        historia += [Spacer(1, 4), p('<br/>'.join(f'{selo(m)}{MODALIDADES[m].split(":", 1)[1]}' for m in usadas), legenda)]
 
     def rodape(canvas, doc):
         canvas.setStrokeColor(LINE)
