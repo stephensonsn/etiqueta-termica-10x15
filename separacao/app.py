@@ -107,17 +107,42 @@ def atualizar_pendentes():
         guardar_lote()
 
 
+def dia_local(t):
+    return datetime.fromtimestamp(t, ZoneInfo('America/Sao_Paulo')).date()
+
+
+def limpar_enviados(agora=None):
+    # Enviado fica no lote até o fim do dia (04/12/2026): a busca pelo final e a reimpressão do checklist ainda
+    # acham o pacote. No dia seguinte sai; lote sem nada é zerado como no "Iniciar novo lote".
+    agora = time.time() if agora is None else agora
+    hoje = dia_local(agora)
+    velhos = [i for i in STATE['items'] if i.get('enviado') and dia_local(i['enviado']) < hoje]
+    if not velhos:
+        return False
+    ids = {i['id'] for i in velhos}
+    STATE['items'] = [i for i in STATE['items'] if i['id'] not in ids]
+    if not STATE['items'] and not PENDENTES:
+        CANCELADAS.clear()
+        FORA.clear()
+        STATE.update(items=[], files=[], warnings=[])
+    guardar_lote()
+    return True
+
+
 def sincronizar(data, agora=None):
     # A extensão manda os pedidos ainda em aberto de uma loja (Mercado Livre ou TikTok). O que é daquela loja
-    # e não aparece mais (já enviado, coletado ou cancelado) sai do lote; lote sem nada é zerado.
+    # e não aparece mais (já enviado, coletado ou cancelado) fica marcado como enviado até o fim do dia e sai no
+    # dia seguinte; pendente que nunca teve etiqueta sai na hora.
     canal = CANAL_DA_LOJA.get(data.get('loja'))
     pedidos = data.get('pedidos')
     if not canal or not isinstance(pedidos, list):
         raise ErroImportacao('Loja ou lista de pedidos inválida.')
+    agora = time.time() if agora is None else agora
+    limpar_enviados(agora)
     if not pedidos and data.get('completo') is not True:
         return {'liberados': 0, 'zerado': False, 'aguardando': 0, 'ignorado': 'lista vazia sem confirmação da página'}
-    agora = time.time() if agora is None else agora
-    saem = {i['id'] for i in saidos_da_loja(STATE['items'] + PENDENTES, canal, pedidos)}
+    em_aberto = [i for i in STATE['items'] if not i.get('enviado')] + PENDENTES
+    saem = {i['id'] for i in saidos_da_loja(em_aberto, canal, pedidos)}
     for k in [k for k, (c, _) in FORA.items() if c == canal and k not in saem]:
         del FORA[k]  # voltou a aparecer: esquece
     for k in saem:
@@ -125,23 +150,18 @@ def sincronizar(data, agora=None):
     confirmados = {k for k in saem if agora - FORA[k][1] >= CONFIRMAR}
     if not confirmados:
         return {'liberados': 0, 'zerado': False, 'aguardando': len(saem)}
-    soltos = [i for i in STATE['items'] + PENDENTES if i['id'] in confirmados]
+    soltos = [i for i in em_aberto if i['id'] in confirmados]
     pedidos_soltos = {str(i['order']) for i in soltos}
-    STATE['items'] = [i for i in STATE['items'] if i['id'] not in confirmados]
+    for i in STATE['items']:
+        if i['id'] in confirmados:
+            i['enviado'] = agora
     PENDENTES[:] = [i for i in PENDENTES if i['id'] not in confirmados]
     for k in confirmados:
         FORA.pop(k, None)
     STATE['warnings'] = [w for w in STATE['warnings'] if not any(re.search(rf'\bpedido {re.escape(p)}\b', w) for p in pedidos_soltos)]
     pacotes = len({i.get('group') or i['id'] for i in soltos})
-    zerado = not STATE['items'] and not PENDENTES
-    if zerado:
-        CANCELADAS.clear()
-        FORA.clear()
-        STATE.update(items=[], files=[], warnings=[])
-    else:
-        STATE['warnings'].append(f"{canal}: {pacotes} pacote(s) saíram da fila da loja (enviados ou cancelados) e foram liberados.")
     guardar_lote()
-    return {'liberados': pacotes, 'zerado': zerado, 'aguardando': len(saem) - len(confirmados)}
+    return {'liberados': pacotes, 'zerado': False, 'aguardando': len(saem) - len(confirmados)}
 
 
 def com_embalagens(estado):
@@ -205,6 +225,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/api/state':
             with LOCK:
                 atualizar_pendentes()
+                limpar_enviados()
                 return self.send(com_embalagens(STATE))
         self.send({'error': 'Página não encontrada.'}, 404)
 
@@ -315,6 +336,7 @@ class Handler(BaseHTTPRequestHandler):
             if parciais and data.get('allow_partial') is not True:
                 raise ErroImportacao('Seleção parcial de pacote. Selecione todos os itens ou confirme a geração parcial.')
             marcados = {x for x in data.get('marcados') or [] if isinstance(x, str)}  # conferidos e entregues: saem com X
+            marcados |= {i['id'] for i in escolhidos if i.get('enviado')}  # já saiu da fila da loja: entregue
             return gerar_pdf(escolhidos, parciais, nomes_das_etiquetas(), embalagem.embalagens_do_lote(STATE['items']), marcados)
         raise ErroImportacao('Operação não reconhecida.')
 

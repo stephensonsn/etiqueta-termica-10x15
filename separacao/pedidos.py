@@ -530,7 +530,7 @@ def mesclar(atuais, novos, canceladas=()):
         if anterior:
             # Prazo e status mudam de um relatório para o outro ("Etiqueta impressa" vira "Está atrasado"): não conta como divergência.
             # comprador/nick (03/12/2026): lote antigo não tinha; não é divergência
-            variaveis = {'source', 'status', 'ship_text', 'ship_date', 'ship_late', 'final', 'comprador', 'nick'}  # final: recalculado no lote
+            variaveis = {'source', 'status', 'ship_text', 'ship_date', 'ship_late', 'final', 'comprador', 'nick', 'enviado'}  # final: recalculado no lote
             comparar = lambda x: {k: v for k, v in x.items() if k not in variaveis}
             if comparar(anterior) != comparar(item):
                 raise ErroImportacao(f"Dados divergentes para o pedido {item['order']}. Inicie um novo lote e importe somente o relatório atualizado.")

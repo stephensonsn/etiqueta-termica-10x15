@@ -132,6 +132,7 @@ export type ItemSeparacao = {
   ship_date?: string
   ship_late?: boolean
   ship_text?: string
+  enviado?: number // saiu da fila da loja hoje (epoch s): fica no lote até o fim do dia
 }
 // embalagem calculada por pacote (separacao/embalagem.py): envelope cadastrado, caixa (cadastrada ou no tamanho
 // calculado, com medidas) ou "?" com os produtos sem medida

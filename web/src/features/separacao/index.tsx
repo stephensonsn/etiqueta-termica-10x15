@@ -285,7 +285,10 @@ export function Separacao() {
                 <TableCell><Checkbox checked={selecao.has(i.id)} onCheckedChange={(v) => alternar(i.id, !!v)} aria-label={`Marcar ${i.title}`} /></TableCell>
                 <TableCell><SeloPrazo item={i} /></TableCell>
                 <TableCell>
-                  <Badge variant='outline' className='font-normal'>{i.channel}</Badge>
+                  <div className='flex flex-wrap items-center gap-1'>
+                    <Badge variant='outline' className='font-normal'>{i.channel}</Badge>
+                    {i.enviado && <Badge variant='secondary' className='font-normal' title={`Saiu da fila da loja às ${new Date(i.enviado * 1000).toTimeString().slice(0, 5)}; sai do lote amanhã`}>Enviado</Badge>}
+                  </div>
                   <div className='mt-1 flex items-center gap-2'>
                     <span className='text-lg leading-tight font-bold tabular-nums'>{i.final}</span>
                     {primeiraDoPacote.has(i.id) && <IconeEmbalagem emb={data?.embalagens?.[i.group]} />}
