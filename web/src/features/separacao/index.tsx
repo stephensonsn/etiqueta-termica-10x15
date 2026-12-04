@@ -18,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Pagina } from '@/components/layout/pagina'
 import { gruposDoDia, prazo } from './prazo'
+import { IconeEmbalagem } from './IconeEmbalagem'
 
 // Comprador e quem recebe são pessoas diferentes (nenhuma palavra do nome em comum): observação embaixo do
 // nome, para não se perder na hora de achar a etiqueta (03/12/2026). Mercado Livre: a planilha traz o
@@ -82,6 +83,8 @@ export function Separacao() {
       (!q || [i.title, i.sku, i.variation, i.buyer, i.comprador, i.nick, i.recebe, i.code, i.order, i.package, i.tracking].join(' ').toLowerCase().includes(q)))
   }, [itens, busca, canal, despacho, doDia])
 
+  // o ícone da embalagem aparece uma vez por pacote, na primeira linha visível dele
+  const primeiraDoPacote = useMemo(() => { const vistos = new Set<string>(), ids = new Set<string>(); for (const i of visiveis) if (!vistos.has(i.group)) { vistos.add(i.group); ids.add(i.id) } return ids }, [visiveis])
   const escolhidos = itens.filter((i) => selecao.has(i.id))
   const parciais = useMemo(() => {
     const todos = new Map<string, number>(), marc = new Map<string, number>()
@@ -283,7 +286,10 @@ export function Separacao() {
                 <TableCell><SeloPrazo item={i} /></TableCell>
                 <TableCell>
                   <Badge variant='outline' className='font-normal'>{i.channel}</Badge>
-                  <div className='mt-1 text-lg leading-tight font-bold tabular-nums'>{i.final}</div>
+                  <div className='mt-1 flex items-center gap-2'>
+                    <span className='text-lg leading-tight font-bold tabular-nums'>{i.final}</span>
+                    {primeiraDoPacote.has(i.id) && <IconeEmbalagem emb={data?.embalagens?.[i.group]} />}
+                  </div>
                   <div className='text-xs text-muted-foreground tabular-nums whitespace-nowrap'>{i.code || 'Sem envio/rastreio'}</div>
                   <Button variant='link' size='sm' className='h-auto p-0 text-xs' onClick={() => pacote(i.group)}>Marcar o pacote</Button>
                 </TableCell>

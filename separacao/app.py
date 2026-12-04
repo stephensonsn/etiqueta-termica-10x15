@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 
 from pedidos import CANAL_DA_LOJA, ErroImportacao, chave_item, saidos_da_loja, extrair_xlsx, importar_documento, liberar_pelas_etiquetas, mesclar, pacotes_parciais, selecionar_codigo
 from pdf_checklist import gerar_pdf
+import embalagem
 from tela import PAGINA
 
 APP = 'separacao-etiqueta-ml'
@@ -143,6 +144,27 @@ def sincronizar(data, agora=None):
     return {'liberados': pacotes, 'zerado': zerado, 'aguardando': len(saem) - len(confirmados)}
 
 
+def com_embalagens(estado):
+    # embalagem sugerida por pacote: calculada na hora, porque o tamanho dos produtos muda sem o lote mudar
+    return dict(estado, embalagens=embalagem.embalagens_do_lote(estado['items']))
+
+
+def medidas_de_fora(data):
+    # Tamanho de produtos lido dos anúncios (extensão no TikTok, API do Mercado Livre): [{chave, peso, medidas, nome}]
+    produtos = data.get('produtos')
+    if not isinstance(produtos, list) or len(produtos) > 500:
+        raise ErroImportacao('Lista de produtos inválida.')
+    n = 0
+    for pr in produtos:
+        if not isinstance(pr, dict) or not isinstance(pr.get('chave'), str):
+            continue
+        try:
+            n += embalagem.registrar(pr['chave'][:120], 'anuncio', peso=pr.get('peso'), medidas=pr.get('medidas'), nome=pr.get('nome') or '')
+        except ValueError:
+            continue  # um produto com dado estranho não derruba os outros
+    return {'gravados': n}
+
+
 def aviso_pendente(item):
     return f"{item['channel']}: pedido {item['order']} ainda não liberado"
 
@@ -183,7 +205,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/api/state':
             with LOCK:
                 atualizar_pendentes()
-                return self.send(STATE)
+                return self.send(com_embalagens(STATE))
         self.send({'error': 'Página não encontrada.'}, 404)
 
     def do_POST(self):
@@ -221,13 +243,13 @@ class Handler(BaseHTTPRequestHandler):
             arquivos = data.get('files')
             if not isinstance(arquivos, list) or not 1 <= len(arquivos) <= 10:
                 raise ErroImportacao('Selecione entre 1 e 10 planilhas XLSX.')
-            novos, avisos, nomes, canceladas, pendentes, vendas = [], [], [], set(CANCELADAS), [], []
+            novos, avisos, nomes, canceladas, pendentes, vendas, pesos = [], [], [], set(CANCELADAS), [], [], {}
             for arquivo in arquivos:
                 nome = Path(str(arquivo['name'])).name
                 if not nome.lower().endswith('.xlsx'):
                     raise ErroImportacao('Somente arquivos XLSX são aceitos.')
                 documento = extrair_xlsx(base64.b64decode(arquivo['data'], validate=True))
-                itens, alertas = importar_documento(documento, nome, canceladas, pendentes, vendas)
+                itens, alertas = importar_documento(documento, nome, canceladas, pendentes, vendas, pesos)
                 novos.extend(itens)
                 avisos.extend(alertas)
                 nomes.append(nome)
@@ -249,11 +271,27 @@ class Handler(BaseHTTPRequestHandler):
                          warnings=sorted(dict.fromkeys(STATE['warnings'] + avisos), key=lambda a: not a.startswith('CANCELADA')))
             atualizar_pendentes()
             guardar_lote()
-            return dict(STATE, added=adicionados, duplicates=repetidos, sales=vendas)
+            embalagem.registrar_planilha(pesos)
+            return dict(com_embalagens(STATE), added=adicionados, duplicates=repetidos, sales=vendas)
         if self.path == '/api/match':
             return {'ids': selecionar_codigo(STATE['items'], str(data.get('code', '')))}
         if self.path == '/api/sincronizar':
             return sincronizar(data)
+        if self.path == '/api/embalagens':
+            if 'lista' in data:
+                embalagem.guardar_embalagens(data['lista'])
+            return {'embalagens': embalagem.carregar_embalagens()}
+        if self.path == '/api/medida':
+            # escolha na tela: a embalagem em que 1 unidade do produto vai
+            if not isinstance(data.get('chave'), str) or not data['chave']:
+                raise ErroImportacao('Produto não informado.')
+            numeros = {e['numero'] for e in embalagem.carregar_embalagens()}
+            if data.get('embalagem') not in numeros:
+                raise ErroImportacao('Escolha uma das embalagens cadastradas.')
+            embalagem.registrar(data['chave'][:120], 'escolha', embalagem=data['embalagem'], nome=str(data.get('nome') or ''))
+            return com_embalagens(STATE)
+        if self.path == '/api/medidas':
+            return medidas_de_fora(data)
         if self.path == '/api/reset':
             CANCELADAS.clear()
             PENDENTES.clear()
@@ -272,7 +310,7 @@ class Handler(BaseHTTPRequestHandler):
             parciais = pacotes_parciais(STATE['items'], escolhidos)
             if parciais and data.get('allow_partial') is not True:
                 raise ErroImportacao('Seleção parcial de pacote. Selecione todos os itens ou confirme a geração parcial.')
-            return gerar_pdf(escolhidos, parciais, nomes_das_etiquetas())
+            return gerar_pdf(escolhidos, parciais, nomes_das_etiquetas(), embalagem.embalagens_do_lote(STATE['items']))
         raise ErroImportacao('Operação não reconhecida.')
 
 

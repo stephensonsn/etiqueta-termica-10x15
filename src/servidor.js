@@ -182,7 +182,7 @@ const servidor = http.createServer(async (req, res) => {
       const host = (req.headers.host || '').toLowerCase();
       const proprio = [`127.0.0.1:${cfg.porta}`, `localhost:${cfg.porta}`];
       // a extensão do Chrome (ícone de pendências) só pode ler e avisar pendências; o resto é só do painel
-      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso' || rota === '/api/ml/impressos' || rota === '/api/automacao/abertos' || rota === '/api/ml/compradores');
+      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso' || rota === '/api/ml/impressos' || rota === '/api/automacao/abertos' || rota === '/api/ml/compradores' || rota === '/api/produtos/medidas');
       if (!proprio.includes(host) || (origem && !daExtensao && !proprio.map((x) => `http://${x}`).includes(origem))) {
         res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('acesso negado');
       }
@@ -314,6 +314,18 @@ const servidor = http.createServer(async (req, res) => {
             })).filter((c) => c.code);
             vendas.ligar(lista);
             return json({ ok: true, recebidos: lista.length });
+          }
+          if (rota === '/api/produtos/medidas') {
+            // peso e medidas do pacote cadastrados no anúncio (TikTok, pela extensão): a Separação sugere a embalagem
+            const b = JSON.parse(txt || '{}');
+            const num = (v) => (Number(v) > 0 && Number(v) < 10000 ? Number(v) : null);
+            const produtos = (Array.isArray(b.produtos) ? b.produtos : []).slice(0, 500).map((p) => {
+              const m = Array.isArray(p && p.medidas) && p.medidas.length === 3 && p.medidas.every(num) ? p.medidas.map(Number) : null;
+              return { chave: String((p && p.chave) || '').slice(0, 120), peso: num(p && p.peso), medidas: m, nome: String((p && p.nome) || '').slice(0, 80) };
+            }).filter((p) => /^(sku|skuid|anuncio):./.test(p.chave) && (p.peso || p.medidas));
+            if (!produtos.length) return json({ gravados: 0 });
+            const r = await separacao.repassar('POST', 'medidas', JSON.stringify({ produtos }));
+            return json(JSON.parse(r.corpo || '{}'), r.status);
           }
           if (rota === '/api/automacao/abertos') {
             const b = JSON.parse(txt || '{}');

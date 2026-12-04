@@ -234,6 +234,14 @@ def quantidade(valor):
         raise ErroImportacao(f'Quantidade inválida: {valor!r}. Nenhum item deste arquivo foi importado.')
 
 
+def peso_kg(valor):
+    try:
+        n = float(str(valor or '').replace(',', '.'))
+        return n if 0 < n < 1000 else None
+    except ValueError:
+        return None
+
+
 def chave_item(item):
     # Identidade comercial; não usa arquivo/linha, para reconhecer reimportações.
     return (item['channel'], item['order'], item['package'],
@@ -303,8 +311,9 @@ def liberar_pelas_etiquetas(pendentes, etiquetas, base=None):
     return saida
 
 
-def importar_documento(documento, origem, canceladas=None, pendentes=None, vendas=None):
+def importar_documento(documento, origem, canceladas=None, pendentes=None, vendas=None, pesos=None):
     # canceladas: conjunto que recebe a identidade (chave_item) de cada item cancelado da planilha
+    # pesos: dicionário que recebe o peso de 1 unidade por produto (TikTok: Weight(kg) ÷ quantidade)
     itens, avisos = [], []
     reconhecidas = 0
     base_ml = data_relatorio(documento)
@@ -392,6 +401,10 @@ def importar_documento(documento, origem, canceladas=None, pendentes=None, venda
                 # O relatório do TikTok não traz prazo: pedido "A ser enviado" sai no dia.
                 item.update(ship_text='TikTok: a planilha não traz prazo; pedido a ser enviado conta como do dia',
                             ship_date=hoje().isoformat(), ship_late=False)
+                if pesos is not None:
+                    peso_linha = peso_kg(obter('Weight(kg)'))
+                    if peso_linha and peso_linha > 0:
+                        pesos[chave_medida(item)] = (round(peso_linha / item['quantity'], 3), item['title'])
             if vendas is not None and item['code']:  # até a já despachada: serve para achar a etiqueta na Fila
                 vendas.append({k: item[k] for k in ('code', 'order', 'package', 'tracking', 'comprador', 'nick')})
             estado_normal = normalizar(item['status'])
@@ -458,6 +471,12 @@ def chave_produto(item):
     sku = (item.get('sku') or '').strip().upper()
     return ('sku', sku) if sku else ('anuncio', item.get('product_id') or normalizar(item.get('title') or ''),
                                      normalizar(item.get('variation') or ''))
+
+
+def chave_medida(item):
+    # chave_produto em texto: guarda o tamanho do produto (embalagem.py) entre um lote e outro
+    c = chave_produto(item)
+    return ('sku:' + c[1]) if c[0] == 'sku' else 'anuncio:' + '|'.join(str(x) for x in c[1:])
 
 
 def secoes_separacao(itens):

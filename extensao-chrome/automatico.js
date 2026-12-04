@@ -114,6 +114,37 @@
     } catch (_) { /* sem produtos: a linha mostra só o pedido */ }
     return m;
   }
+  // Peso e medidas do pacote de cada pedido (delivery_module.pkg_attr, os do anúncio): a Separação usa
+  // para sugerir a embalagem. Só pedido de um produto vira medida do produto (por unidade); cada pedido
+  // é lido uma vez por dia (04/12/2026).
+  const MEDIDOS = CHAVE + '-medidos';
+  function medidasDoPedido(o) {
+    const pk = ((o.delivery_module || [])[0] || {}).pkg_attr || {};
+    const linhas = o.sku_module || [];
+    if (linhas.length !== 1 || !linhas[0].sku_id) return null;
+    const q = Math.max(1, Number(linhas[0].quantity) || 1);
+    const w = pk.weight || {}, d = pk.dimension || {};
+    const gramas = Number(w.weight) > 0 ? Number(w.weight) * (Number(w.unit) === 2 ? 1000 : 1) : 0;
+    const dims = [d.length, d.width, d.height].map(Number);
+    const medidas = q === 1 && Number(d.unit || 1) === 1 && dims.every((x) => x > 0) ? dims : null;
+    if (!gramas && !medidas) return null;
+    return { chave: `skuid:${linhas[0].sku_id}`, peso: gramas ? +(gramas / 1000 / q).toFixed(3) : null, medidas, nome: linhas[0].product_name || '' };
+  }
+  async function enviarMedidas(ids) {
+    let feitos = {}; try { feitos = JSON.parse(localStorage.getItem(MEDIDOS) || '{}'); } catch (_) { /* vazio */ }
+    const hoje = new Date().toISOString().slice(0, 10);
+    for (const k of Object.keys(feitos)) if (feitos[k] !== hoje) delete feitos[k];
+    const novos = ids.filter((id) => !feitos[id]).slice(0, 50);
+    if (!novos.length) return;
+    try {
+      const r = await fetch('/api/fulfillment/order/get?aid=4068&locale=pt-BR', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ main_order_id: novos }) });
+      const j = await r.json();
+      const produtos = ((j && j.data && j.data.main_order) || []).map(medidasDoPedido).filter(Boolean);
+      if (produtos.length) pedir({ tipo: 'medidas', produtos });
+      for (const id of novos) feitos[id] = hoje;
+      localStorage.setItem(MEDIDOS, JSON.stringify(feitos));
+    } catch (_) { /* tenta na próxima rodada */ }
+  }
   // o background manda isto à ponte a cada minuto (pulso): pendências fiscais e se a conferência funciona
   function publicar(extra) {
     const m = travados();
@@ -576,7 +607,7 @@
       }
       if (!(await listaCarregada())) throw new Error('a lista de pedidos não carregou');
       // pedidos ainda em Para enviar: com a lista inteira na tela, a ponte solta da Separação o que já saiu
-      { const n = contador(), todos = linhasDePedido().map((i) => i.pedido); if (n !== null && todos.length === n) pedir({ tipo: 'abertos', loja: 'tiktok', pedidos: todos, completo: true }); }
+      { const n = contador(), todos = linhasDePedido().map((i) => i.pedido); if (n !== null && todos.length === n) pedir({ tipo: 'abertos', loja: 'tiktok', pedidos: todos, completo: true }); enviarMedidas(todos); }
       // 0b) "Aguardando coleta" de hoje/ontem que não saiu na térmica (etiqueta criada à mão ou por
       //     outro caminho): entra na conferência e é impresso na próxima rodada (até 3 tentativas)
       let conferirLogo = false;

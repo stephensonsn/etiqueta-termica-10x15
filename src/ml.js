@@ -152,6 +152,30 @@ function sugerir(anuncio, produtos) {
   return nota >= 2 ? melhor : null;
 }
 
+// SELLER_PACKAGE_* do anúncio -> [{chave, peso (kg), medidas (cm), nome}] na chave da Separação (SKU)
+function numeroComUnidade(attrs, id) {
+  const a = (attrs || []).find((x) => x.id === id);
+  const s = a && (a.value_struct || (a.values && a.values[0] && a.values[0].struct));
+  const n = s ? Number(s.number) : Number(String((a && a.value_name) || '').replace(',', '.').match(/[\d.]+/)?.[0]);
+  if (!(n > 0)) return null;
+  const u = String((s && s.unit) || (a && a.value_name) || '').toLowerCase();
+  if (/kg/.test(u)) return n; if (/\bg\b|g$/.test(u)) return n / 1000; // peso em kg
+  if (/mm/.test(u)) return n / 10; if (/\bm\b|m$/.test(u) && !/cm/.test(u)) return n * 100; // medidas em cm
+  return n;
+}
+function medidasDoAnuncio(it) {
+  const peso = numeroComUnidade(it.attributes, 'SELLER_PACKAGE_WEIGHT');
+  const dims = ['SELLER_PACKAGE_LENGTH', 'SELLER_PACKAGE_WIDTH', 'SELLER_PACKAGE_HEIGHT'].map((id) => numeroComUnidade(it.attributes, id));
+  const medidas = dims.every((d) => d > 0) ? dims : null;
+  if (!peso && !medidas) return [];
+  const skuDe = (attrs, extra) => String(((attrs || []).find((a) => a.id === 'SELLER_SKU') || {}).value_name || extra || '').trim().toUpperCase();
+  const skus = new Set();
+  for (const v of it.variations || []) { const s = skuDe(v.attributes, v.seller_custom_field); if (s) skus.add(s); }
+  const s = skuDe(it.attributes, it.seller_custom_field); if (s) skus.add(s);
+  const chaves = skus.size ? [...skus].map((k) => `sku:${k}`) : ((it.variations || []).length ? [] : [`anuncio:${it.id}|`]);
+  return chaves.map((chave) => ({ chave, peso: peso || null, medidas, nome: it.title || '' }));
+}
+
 async function sincronizarAnuncios() {
   const uid = (await acesso(), cfg.ml.tokens.usuario);
   const ids = [];
@@ -160,11 +184,12 @@ async function sincronizarAnuncios() {
     ids.push(...(r.results || []));
     if (!r.paging || offset + 100 >= r.paging.total) break;
   }
-  const lista = [];
+  const lista = [], medidas = [];
   for (let i = 0; i < ids.length; i += 20) {
-    const r = await chamar('GET', `/items?ids=${ids.slice(i, i + 20).join(',')}&attributes=id,title,available_quantity,status,variations,permalink,catalog_product_id,user_product_id`);
+    const r = await chamar('GET', `/items?ids=${ids.slice(i, i + 20).join(',')}&attributes=id,title,available_quantity,status,variations,permalink,catalog_product_id,user_product_id,attributes,seller_custom_field`);
     for (const x of r) {
       const it = x.body || {};
+      medidas.push(...medidasDoAnuncio(it));
       if (it.variations && it.variations.length) {
         for (const v of it.variations) {
           const cor = (v.attribute_combinations || []).map((a) => a.value_name).join(' ');
@@ -175,6 +200,9 @@ async function sincronizarAnuncios() {
   }
   dados.anuncios = lista;
   dados.atualizado = new Date().toISOString();
+  // tamanho do pacote cadastrado no anúncio: a Separação usa para sugerir a embalagem (04/12/2026)
+  if (medidas.length) require('./separacao').repassar('POST', 'medidas', JSON.stringify({ produtos: medidas.slice(0, 500) }))
+    .then((r) => { if (r.status !== 200) evento(`medidas dos anúncios não gravadas (${r.status})`); }).catch(() => {});
   gravar();
   evento(`${lista.length} anúncio(s) ativo(s) lidos da conta ${uid}`);
   return lista.length;
@@ -279,4 +307,4 @@ function salvarConfig(novo) {
 }
 
 const meusAnuncios = () => dados.anuncios;
-module.exports = { iniciar, concluirRetorno, pedirToken, acesso, chamar, conectado, meusAnuncios, RETORNO_PADRAO, aoSalvarConfig, urlAutorizacao, concluirAutorizacao, sincronizarAnuncios, vincular, enviarTodos, consultarPedidos, salvarConfig, estadoMl, unidadesDoTitulo, sugerir };
+module.exports = { medidasDoAnuncio, iniciar, concluirRetorno, pedirToken, acesso, chamar, conectado, meusAnuncios, RETORNO_PADRAO, aoSalvarConfig, urlAutorizacao, concluirAutorizacao, sincronizarAnuncios, vincular, enviarTodos, consultarPedidos, salvarConfig, estadoMl, unidadesDoTitulo, sugerir };

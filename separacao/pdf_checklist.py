@@ -58,7 +58,47 @@ class Check(Flowable):
         self.canv.rect(0, 0, 11, 11, stroke=1, fill=0)
 
 
-def gerar_pdf(itens, parciais=(), nomes=None):
+class IconeEmbalagem(Flowable):
+    """Envelope ou caixa com o número da embalagem dentro; "×N" ao lado quando vai em mais de um volume.
+    Sem dado de algum produto: quadro tracejado com "?" (escolher na tela da Separação)."""
+
+    def __init__(self, emb, fonte):
+        super().__init__()
+        self.emb, self.fonte = emb or {}, fonte
+        self.volumes = self.emb.get('volumes') or 1
+        self.width, self.height = (46 if self.volumes > 1 else 30), 19
+
+    def wrap(self, *_):
+        return self.width, self.height
+
+    def draw(self):
+        c, e = self.canv, self.emb
+        c.setStrokeColor(INK)
+        c.setFillColor(INK)
+        c.setLineWidth(1)
+        texto = str(e.get('numero') or '?')
+        if not e.get('numero'):
+            c.setDash(2, 1.5)
+            c.rect(2, 1, 26, 16, stroke=1, fill=0)
+            c.setDash()
+            cx, cy = 15, 5.2
+        elif e.get('tipo') == 'envelope':
+            c.rect(1, 1, 28, 16, stroke=1, fill=0)
+            c.setLineWidth(.6)
+            c.lines([(1, 17, 15, 11.5), (15, 11.5, 29, 17)])  # aba
+            cx, cy = 15, 3.2
+        else:
+            c.rect(1, 1, 22, 13, stroke=1, fill=0)        # frente
+            c.lines([(1, 14, 6, 18), (6, 18, 28, 18), (28, 18, 28, 5), (28, 5, 23, 1), (23, 14, 28, 18)])
+            cx, cy = 12, 4.3
+        c.setFont(self.fonte, 8.5 if len(texto) < 2 else 7.5)
+        c.drawCentredString(cx, cy, texto)
+        if self.volumes > 1:
+            c.setFont(self.fonte, 9)
+            c.drawString(31, 5, f'\u00d7{self.volumes}')
+
+
+def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None):
     if len({(i['group'], i.get('final')) for i in itens if i.get('final')}) != len({i.get('final') for i in itens if i.get('final')}):
         itens = finais_unicos([dict(i) for i in itens])
     if not itens:
@@ -135,6 +175,8 @@ def gerar_pdf(itens, parciais=(), nomes=None):
             if chave in parciais:
                 extra += '<br/><b>PACOTE INCOMPLETO</b>'
             celula = [p(f'{indices[chave]:02d}', ordem_est), p(f'<font size="{min(17, 92 / max(len(final), 1)):.1f}">{final}</font>' if final else 'ver<br/>código', destaque if final else cod_est)]
+            if embalagens is not None:
+                celula.append(IconeEmbalagem(embalagens.get(chave), negrito))
             # em destaque, o nome como está impresso na etiqueta; o comprador só aparece se for outra pessoa
             impresso = nome_proprio((nomes or {}).get(item['code'], ''))
             comprador = nome_proprio(item['buyer'])

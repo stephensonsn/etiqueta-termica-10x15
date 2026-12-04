@@ -59,7 +59,7 @@ const { subir, RAIZ } = require('./ponte-teste');
     // 6. separação: a ponte sobe o Python e repassa (estado vazio, rota desconhecida, erro em PT)
     const st = await p.pedir('GET', '/api/separacao/state');
     assert.strictEqual(st.status, 200, st.txt);
-    assert.deepStrictEqual(st.json, { items: [], files: [], warnings: [] });
+    assert.deepStrictEqual(st.json, { items: [], files: [], warnings: [], embalagens: {} });
     assert.strictEqual((await p.pedir('GET', '/api/separacao/xyz')).status, 404);
     const sem = await p.pedir('POST', '/api/separacao/pdf', { ids: [] });
     assert.strictEqual(sem.status, 422);

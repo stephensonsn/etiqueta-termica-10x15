@@ -1,0 +1,1 @@
+import{n as e}from"./index-BuniE9fS.js";var t=e;export{t as component};

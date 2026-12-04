@@ -133,10 +133,22 @@ export type ItemSeparacao = {
   ship_late?: boolean
   ship_text?: string
 }
-export type EstadoSeparacao = { items: ItemSeparacao[]; files: string[]; warnings: string[] }
+// embalagem sugerida por pacote (separacao/embalagem.py): número da embalagem cadastrada ou "?" com o que falta
+export type FaltaMedida = { chave: string; titulo: string; sku: string }
+export type EmbalagemPacote =
+  | { numero: number; tipo: 'envelope' | 'caixa'; nome: string; volumes: number; peso: number }
+  | { numero: null; faltam: FaltaMedida[] }
+export type Embalagem = { numero: number; tipo: 'envelope' | 'caixa'; nome: string; medidas: [number, number, number]; peso_max: number }
+export type EstadoSeparacao = { items: ItemSeparacao[]; files: string[]; warnings: string[]; embalagens?: Record<string, EmbalagemPacote> }
 
 export const useSeparacao = () =>
   useQuery({ queryKey: ['separacao'], queryFn: () => api<EstadoSeparacao>('/api/separacao/state'), refetchInterval: 5000 })
+
+export const useEmbalagens = () =>
+  useQuery({ queryKey: ['embalagens'], queryFn: () => api<{ embalagens: Embalagem[] }>('/api/separacao/embalagens', {}), staleTime: 60000 })
+export const salvarEmbalagens = (lista: Embalagem[]) => api<{ embalagens: Embalagem[] }>('/api/separacao/embalagens', { lista })
+export const escolherEmbalagem = (chave: string, embalagem: number, nome: string) =>
+  api<EstadoSeparacao>('/api/separacao/medida', { chave, embalagem, nome })
 
 // ---------- impressora de folha (checklist A4) ----------
 export type Folha = { filas: string[]; escolhida: string }
