@@ -1,0 +1,1 @@
+import{n as e}from"./index-DiSHvt-b.js";var t=e;export{t as component};

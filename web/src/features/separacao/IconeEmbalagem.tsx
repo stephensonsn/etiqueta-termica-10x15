@@ -2,7 +2,7 @@
 // cima, como os que vocês usam) ou caixa, com a sigla dentro (P, M, G, CX) e "×N" quando vai em mais de um volume.
 // Caixa no tamanho calculado mostra as medidas. Sem medida de algum produto, "?" clicável: mede-se 1 unidade
 // (comprimento, largura e altura) e o sistema guarda para as próximas vezes.
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { type EmbalagemPacote, ErroPonte, informarEmbalagemUsada, informarMedida, useEmbalagens } from '@/lib/ponte'
@@ -22,6 +22,10 @@ export function textoEmbalagem(e: EmbalagemPacote | undefined) {
 
 export function DesenhoEmbalagem({ tipo, sigla, volumes = 1, tamanho = 'normal' }: { tipo?: 'envelope' | 'caixa'; sigla: string; volumes?: number; tamanho?: 'normal' | 'grande' }) {
   const escala = tamanho === 'grande' ? 1.6 : 1
+  // ids únicos por ícone: vários envelopes na mesma tela não podem dividir o mesmo gradiente
+  const uid = useId().replace(/:/g, '')
+  const frente = `env-frente-${uid}`
+  const faixa = `env-faixa-${uid}`
   return (
     <span className='inline-flex items-center gap-1 text-foreground'>
       <svg width={34 * escala} height={24 * escala} viewBox='0 0 34 24' aria-hidden='true' className='shrink-0'>
@@ -29,8 +33,24 @@ export function DesenhoEmbalagem({ tipo, sigla, volumes = 1, tamanho = 'normal' 
           <rect x='4' y='2' width='26' height='20' rx='2' fill='none' stroke='currentColor' strokeWidth='1.4' strokeDasharray='3 2' />
         ) : tipo === 'envelope' ? (
           <>
-            <rect x='7' y='1' width='20' height='22' rx='1.5' fill='currentColor' fillOpacity='0.12' stroke='currentColor' strokeWidth='1.3' />
-            <rect x='7' y='1' width='20' height='4' rx='1' fill='currentColor' />
+            {/* envelope de segurança em 3D (referência: foto do envelope cinza com faixa adesiva escura no topo) */}
+            <defs>
+              <linearGradient id={frente} x1='0' y1='0' x2='1' y2='1'>
+                <stop offset='0' stopColor='#A3AAB6' />
+                <stop offset='0.55' stopColor='#7C8492' />
+                <stop offset='1' stopColor='#5E6573' />
+              </linearGradient>
+              <linearGradient id={faixa} x1='0' y1='0' x2='0' y2='1'>
+                <stop offset='0' stopColor='#3B4252' />
+                <stop offset='1' stopColor='#1E2430' />
+              </linearGradient>
+            </defs>
+            <ellipse cx='17.5' cy='23' rx='8.5' ry='0.9' fill='#000' fillOpacity='0.18' />
+            <path d='M25 2.6 26.6 1.6V21.2L25 22.4Z' fill='#4B5260' />
+            <path d='M9.2 2.6Q17 1.6 25 2.6V22.4Q17 23.2 9.2 22.4Z' fill={`url(#${frente})`} stroke='#4B5260' strokeWidth='0.5' strokeLinejoin='round' />
+            <path d='M9.2 2.6Q17 1.6 25 2.6V6.2Q17 5.4 9.2 6.2Z' fill={`url(#${faixa})`} />
+            <path d='M10.2 3.4Q17 2.7 24 3.4' stroke='#fff' strokeOpacity='0.35' strokeWidth='0.5' fill='none' />
+            <path d='M10.4 8Q11 15 10.6 20.6' stroke='#fff' strokeOpacity='0.22' strokeWidth='0.9' fill='none' strokeLinecap='round' />
           </>
         ) : (
           <>
@@ -43,7 +63,7 @@ export function DesenhoEmbalagem({ tipo, sigla, volumes = 1, tamanho = 'normal' 
             <rect x='19.5' y='18.2' width='4.5' height='3' rx='0.6' fill='#F08A3E' />
           </>
         )}
-        <text x={tipo === 'caixa' ? 11.5 : 17} y={tipo === 'envelope' ? 18 : 20} textAnchor='middle' fontSize={sigla.length > 1 ? 7 : 9} fontWeight='700' fill={tipo === 'caixa' ? '#7A3A12' : 'currentColor'}>{sigla}</text>
+        <text x={tipo === 'caixa' ? 11.5 : 17.1} y={tipo === 'envelope' ? 17.6 : 20} textAnchor='middle' fontSize={tipo === 'envelope' ? 10 : sigla.length > 1 ? 7 : 9} fontWeight='800' fill={tipo === 'caixa' ? '#7A3A12' : tipo === 'envelope' ? '#FFFFFF' : 'currentColor'}>{sigla}</text>
       </svg>
       {volumes > 1 && <span className='text-sm font-semibold tabular-nums'>×{volumes}</span>}
     </span>
