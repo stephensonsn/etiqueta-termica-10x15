@@ -1,11 +1,13 @@
 // Configurações > Embalagens (04/12/2026, refeita no mesmo dia com referência Etsy/Shopify do Mobbin): os envelopes
 // e caixas que vocês têm, em cartões iguais, e o que fazer quando o pedido não fecha em nenhum envelope.
-// O ícone é desenhado pelo próprio sistema (tipo + sigla); a Separação calcula a embalagem de cada pacote.
-import { useState } from 'react'
+// Cada embalagem tem imagem: a que já vem (envelopes P, M, G e caixa em 3D) ou a enviada por vocês, que sai
+// do mesmo tamanho na tela e no checklist A4. A Separação calcula a embalagem de cada pacote.
+import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { ImageUp, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { type Embalagem, ErroPonte, type QuandoNaoCabe, salvarEmbalagens, useEmbalagens } from '@/lib/ponte'
+import { type Embalagem, ErroPonte, type QuandoNaoCabe, enviarImagemEmbalagem, salvarEmbalagens, useEmbalagens } from '@/lib/ponte'
+import { prepararImagem } from './preparar-imagem'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -149,7 +151,7 @@ export function SecaoEmbalagens() {
               {lista.map((e) => (
                 <li key={e.numero} className='flex h-full flex-col gap-3 rounded-lg border p-4'>
                   <div className='flex items-start justify-between gap-2'>
-                    <DesenhoEmbalagem tipo={e.tipo} sigla={e.sigla} tamanho='grande' />
+                    <DesenhoEmbalagem tipo={e.tipo} sigla={e.sigla} numero={e.numero} tamanho='grande' />
                     <div className='flex gap-1'>
                       <Button variant='ghost' size='icon' aria-label={`Editar ${e.nome}`} onClick={() => setEditando(paraRascunho(e))}><Pencil className='size-4' /></Button>
                       <Button variant='ghost' size='icon' aria-label={`Remover ${e.nome}`} disabled={lista.length <= 1 || salvando}
@@ -161,6 +163,7 @@ export function SecaoEmbalagens() {
                     <span className='text-sm tabular-nums'>{medidasTexto(e)}</span>
                     <span className='text-xs text-muted-foreground'>{e.tipo === 'envelope' ? 'largura × comprimento, sem a aba' : 'comprimento × largura × altura'} · {e.peso_max != null ? `até ${br(e.peso_max)} kg` : 'sem limite de peso'}</span>
                   </div>
+                  <TrocarImagem emb={e} />
                 </li>
               ))}
             </ul>
@@ -196,6 +199,45 @@ export function SecaoEmbalagens() {
       </Card>
 
       {editando && <DialogoEmbalagem key={editando.numero + editando.nome} aberto inicial={editando} aoFechar={() => setEditando(null)} aoSalvar={salvarRascunho} salvando={salvando} />}
+    </div>
+  )
+}
+
+// Trocar a imagem da embalagem: o fundo branco sai, recorta e fica quadrada (mesmo tamanho em todo lugar)
+function TrocarImagem({ emb }: { emb: Embalagem }) {
+  const qc = useQueryClient()
+  const campo = useRef<HTMLInputElement>(null)
+  const [enviando, setEnviando] = useState(false)
+  const enviar = async (png: string | null, aviso: string) => {
+    setEnviando(true)
+    try {
+      await enviarImagemEmbalagem(emb.numero, png)
+      await Promise.all([qc.invalidateQueries({ queryKey: ['embalagens'] }), qc.invalidateQueries({ queryKey: ['separacao'] })])
+      toast.success(aviso)
+    } catch (e) {
+      toast.error(e instanceof ErroPonte || e instanceof Error ? e.message : 'Não foi possível trocar a imagem.')
+    } finally { setEnviando(false) }
+  }
+  const escolher = async (arquivo?: File) => {
+    if (!arquivo) return
+    try {
+      await enviar(await prepararImagem(arquivo), `Imagem de ${emb.nome} trocada`)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Não foi possível ler a imagem.')
+    } finally { if (campo.current) campo.current.value = '' }
+  }
+  return (
+    <div className='mt-auto grid grid-cols-2 gap-2 border-t pt-3'>
+      <input ref={campo} type='file' accept='image/png,image/jpeg,image/webp' className='sr-only' aria-label={`Imagem de ${emb.nome}`}
+        onChange={(ev) => escolher(ev.target.files?.[0])} />
+      <Button variant='outline' size='sm' disabled={enviando} onClick={() => campo.current?.click()} className={emb.imagem_propria ? '' : 'col-span-2'}>
+        <ImageUp className='size-4' /> {enviando ? 'Enviando…' : 'Trocar imagem'}
+      </Button>
+      {emb.imagem_propria && (
+        <Button variant='ghost' size='sm' disabled={enviando} onClick={() => enviar(null, `${emb.nome} voltou para a imagem padrão`)}>
+          <RotateCcw className='size-4' /> Imagem padrão
+        </Button>
+      )}
     </div>
   )
 }

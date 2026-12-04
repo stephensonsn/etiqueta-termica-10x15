@@ -301,7 +301,17 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/api/embalagens':
             if 'lista' in data:
                 embalagem.guardar_embalagens(data['lista'], data.get('quando_nao_cabe'))
-            return {'embalagens': embalagem.carregar_embalagens(), 'quando_nao_cabe': embalagem.carregar_quando_nao_cabe()}
+            return embalagem.cadastro()
+        if self.path == '/api/imagem':
+            # imagem própria de uma embalagem: {numero, png (base64)}; png null volta para a imagem que já vem
+            try:
+                dado = None if data.get('png') is None else base64.b64decode(str(data['png']).split(',')[-1], validate=True)
+                embalagem.guardar_imagem(data.get('numero'), dado)
+            except binascii.Error:
+                raise ErroImportacao('Imagem inválida.')
+            except ValueError as erro:
+                raise ErroImportacao(str(erro))
+            return embalagem.cadastro()
         if self.path == '/api/medida':
             # medida feita por vocês na tela: comprimento, largura e altura de 1 unidade (cm) e, se souber, o peso (kg)
             if not isinstance(data.get('chave'), str) or not data['chave']:

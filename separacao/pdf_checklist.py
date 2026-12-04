@@ -7,12 +7,14 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo
 
+import embalagem
 from pedidos import finais_unicos, nome_proprio, normalizar, ordenar_separacao
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Flowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
@@ -63,9 +65,12 @@ class Check(Flowable):
 
 
 class IconeEmbalagem(Flowable):
-    """Ícone da embalagem calculada para o pacote: envelope de segurança (corpo com a faixa adesiva em cima)
-    ou caixa, com a sigla dentro (P, M, G, CX). "×N" ao lado quando vai em mais de um volume; caixa sob
+    """Ícone da embalagem calculada para o pacote, sempre do mesmo tamanho (LADO_IMAGEM pontos, quadrado):
+    a imagem 3D do envelope (P, M, G) ou da caixa, ou a que vocês enviaram em Configurações. A caixa que já vem
+    não tem letra: a sigla (CX) é escrita por cima. "×N" ao lado quando vai em mais de um volume; caixa sob
     medida leva as medidas embaixo. Sem medida de algum produto: quadro tracejado com "?"."""
+
+    LADO_IMAGEM = 24
 
     def __init__(self, emb, fonte):
         super().__init__()
@@ -73,7 +78,7 @@ class IconeEmbalagem(Flowable):
         self.volumes = self.emb.get('volumes') or 1
         self.medidas = self.emb.get('medidas') if not self.emb.get('faltam') else None
         self.width = 46 if self.volumes > 1 else 30
-        self.height = 27 if self.medidas else 19
+        self.height = (self.LADO_IMAGEM + 1) + (8 if self.medidas else 0)
 
     def wrap(self, *_):
         return self.width, self.height
@@ -81,30 +86,30 @@ class IconeEmbalagem(Flowable):
     def draw(self):
         c, e = self.canv, self.emb
         base = 8 if self.medidas else 0
+        lado = self.LADO_IMAGEM
         c.setStrokeColor(INK)
         c.setFillColor(INK)
         c.setLineWidth(1)
         desconhecida = bool(e.get('faltam')) or not e.get('tipo')
         texto = '?' if desconhecida else str(e.get('sigla') or e.get('numero') or '?')
-        if desconhecida:
-            c.setDash(2, 1.5)
-            c.rect(2, base + 1, 26, 16, stroke=1, fill=0)
-            c.setDash()
-            cx, cy = 15, base + 5.2
-        elif e.get('tipo') == 'envelope':
-            c.rect(4, base + 0.5, 22, 18, stroke=1, fill=0)   # corpo do envelope, em pé como o da foto
-            c.rect(4, base + 15, 22, 3.5, stroke=0, fill=1)    # faixa adesiva
-            cx, cy = 15, base + 4.5
+        dado, sigla_por_cima = (None, True) if desconhecida else embalagem.imagem_da_embalagem(e)
+        if dado:
+            c.drawImage(ImageReader(BytesIO(dado)), 1, base, lado, lado, mask='auto', preserveAspectRatio=True, anchor='c')
+            if sigla_por_cima:
+                c.setFillColor(colors.HexColor('#7A3A12'))
+                c.setFont(self.fonte, 7 if len(texto) > 1 else 8.5)
+                c.drawCentredString(1 + lado * 0.45, base + lado * 0.3, texto)
+                c.setFillColor(INK)
         else:
-            c.rect(1, base + 1, 22, 13, stroke=1, fill=0)      # frente
-            c.lines([(1, base + 14, 6, base + 18), (6, base + 18, 28, base + 18), (28, base + 18, 28, base + 5),
-                     (28, base + 5, 23, base + 1), (23, base + 14, 28, base + 18)])
-            cx, cy = 12, base + 4.3
-        c.setFont(self.fonte, 8.5 if len(texto) < 2 else 7)
-        c.drawCentredString(cx, cy, texto)
+            if desconhecida:
+                c.setDash(2, 1.5)
+            c.rect(3, base + 3, lado - 4, lado - 6, stroke=1, fill=0)
+            c.setDash()
+            c.setFont(self.fonte, 8.5 if len(texto) < 2 else 7)
+            c.drawCentredString(1 + lado / 2, base + lado / 2 - 3, texto)
         if self.volumes > 1:
             c.setFont(self.fonte, 9)
-            c.drawString(31, base + 5, f'\u00d7{self.volumes}')
+            c.drawString(lado + 4, base + lado / 2 - 3, f'\u00d7{self.volumes}')
         if self.medidas:
             c.setFont(self.fonte, 6.3)
             c.drawString(0, 1, '\u00d7'.join(str(int(m)) for m in self.medidas))

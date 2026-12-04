@@ -140,9 +140,13 @@ export type FaltaMedida = { chave: string; titulo: string; sku: string; peso?: n
 export type EmbalagemPacote =
   | { numero: number | null; sigla: string; tipo: 'envelope' | 'caixa'; nome: string; volumes: number; peso: number | null; medidas?: number[]; faltam?: undefined }
   | { numero: null; faltam: FaltaMedida[] }
-export type Embalagem = { numero: number; sigla: string; tipo: 'envelope' | 'caixa'; nome: string; medidas: number[]; peso_max: number | null }
+export type Embalagem = {
+  numero: number; sigla: string; tipo: 'envelope' | 'caixa'; nome: string; medidas: number[]; peso_max: number | null
+  // imagem (data URL): a que já vem (envelopes P, M, G e caixa) ou a enviada por vocês; sigla_por_cima = imagem sem letra
+  imagem?: string | null; imagem_propria?: boolean; sigla_por_cima?: boolean
+}
 export type QuandoNaoCabe = 'caixa' | 'maior'
-export type CadastroEmbalagens = { embalagens: Embalagem[]; quando_nao_cabe: QuandoNaoCabe }
+export type CadastroEmbalagens = { embalagens: Embalagem[]; quando_nao_cabe: QuandoNaoCabe; imagem_caixa?: string | null }
 export type EstadoSeparacao = { items: ItemSeparacao[]; files: string[]; warnings: string[]; embalagens?: Record<string, EmbalagemPacote> }
 
 export const useSeparacao = () =>
@@ -151,7 +155,13 @@ export const useSeparacao = () =>
 export const useEmbalagens = () =>
   useQuery({ queryKey: ['embalagens'], queryFn: () => api<CadastroEmbalagens>('/api/separacao/embalagens', {}), staleTime: 60000 })
 export const salvarEmbalagens = (lista: Embalagem[], quando_nao_cabe: QuandoNaoCabe) =>
-  api<CadastroEmbalagens>('/api/separacao/embalagens', { lista, quando_nao_cabe })
+  api<CadastroEmbalagens>('/api/separacao/embalagens', {
+    lista: lista.map(({ numero, sigla, tipo, nome, medidas, peso_max }) => ({ numero, sigla, tipo, nome, medidas, peso_max })),
+    quando_nao_cabe,
+  })
+// imagem própria da embalagem (PNG em data URL); null volta para a imagem que já vem
+export const enviarImagemEmbalagem = (numero: number, png: string | null) =>
+  api<CadastroEmbalagens>('/api/separacao/imagem', { numero, png })
 // "foi nesta embalagem": vale até a quantidade que coube; acima disso o cálculo sobe de envelope
 export const informarEmbalagemUsada = (chave: string, embalagem: number, qtd: number, nome: string) =>
   api<EstadoSeparacao>('/api/separacao/medida', { chave, embalagem, qtd, nome })

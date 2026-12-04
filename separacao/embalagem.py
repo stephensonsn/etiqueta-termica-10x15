@@ -316,3 +316,104 @@ def embalagens_do_lote(itens, medidas=None, embalagens=None, quando_nao_cabe=Non
     for i in itens:
         grupos.setdefault(i.get('group') or i.get('id'), []).append(i)
     return {g: escolher(lista, medidas, embalagens, modo) for g, lista in grupos.items()}
+
+
+# ---------- imagem de cada embalagem (04/12/2026) ----------
+# Vem com as imagens 3D dos envelopes P, M e G e da caixa; em Configurações vocês trocam pela de vocês
+# (PNG, guardado em logs/embalagens-imagens/<número>.png). No checklist A4 sai sempre no mesmo tamanho.
+PASTA_IMAGENS = Path(__file__).resolve().parent / 'imagens'
+IMAGEM_MAX = 2 * 1024 * 1024
+IMAGENS_MEMORIA = {}  # testes e tela avulsa: sem pasta de dados
+
+
+def _pasta_imagens_proprias():
+    pasta = pasta_dados()
+    return pasta / 'embalagens-imagens' if pasta else None
+
+
+def imagem_padrao(emb):
+    """Imagem que já vem com o sistema: envelopes P, M, G (letra desenhada) e a caixa (sem letra)."""
+    if (emb or {}).get('tipo') == 'caixa':
+        return PASTA_IMAGENS / 'caixa.png'
+    sigla = str((emb or {}).get('sigla') or '').upper()
+    if (emb or {}).get('tipo') == 'envelope' and sigla in ('P', 'M', 'G'):
+        return PASTA_IMAGENS / f'envelope-{sigla}.png'
+    return None
+
+
+def imagem_propria(numero):
+    """Bytes do PNG enviado por vocês para a embalagem, ou None."""
+    if numero is None:
+        return None
+    pasta = _pasta_imagens_proprias()
+    if not pasta:
+        return IMAGENS_MEMORIA.get(numero)
+    arq = pasta / f'{int(numero)}.png'
+    try:
+        return arq.read_bytes() if arq.exists() else None
+    except OSError:
+        return None
+
+
+def imagem_da_embalagem(emb):
+    """(bytes do PNG, sigla_por_cima) para a embalagem cadastrada ou calculada. sigla_por_cima = a imagem não
+    tem a letra (caixa padrão), então a sigla é escrita sobre ela. (None, True) quando não há imagem."""
+    if not emb or not emb.get('tipo'):
+        return None, True
+    if emb.get('numero') is not None:
+        cad = next((e for e in carregar_embalagens() if e['numero'] == emb['numero']), None)
+        if cad:
+            emb = {**emb, 'tipo': cad['tipo'], 'sigla': cad['sigla']}
+        dado = imagem_propria(emb['numero'])
+        if dado:
+            return dado, False
+    arq = imagem_padrao(emb)
+    if arq and arq.exists():
+        return arq.read_bytes(), emb.get('tipo') == 'caixa'
+    return None, True
+
+
+def guardar_imagem(numero, dado):
+    """Grava (ou apaga, com dado=None) a imagem própria de uma embalagem cadastrada. Aceita só PNG."""
+    if numero not in {e['numero'] for e in carregar_embalagens()}:
+        raise ValueError('Embalagem não encontrada.')
+    if dado is not None:
+        if not dado.startswith(b'\x89PNG\r\n\x1a\n'):
+            raise ValueError('A imagem precisa ser PNG.')
+        if len(dado) > IMAGEM_MAX:
+            raise ValueError('Imagem grande demais (máximo 2 MB).')
+    pasta = _pasta_imagens_proprias()
+    if not pasta:
+        if dado is None:
+            IMAGENS_MEMORIA.pop(numero, None)
+        else:
+            IMAGENS_MEMORIA[numero] = dado
+        return
+    arq = pasta / f'{int(numero)}.png'
+    if dado is None:
+        arq.unlink(missing_ok=True)
+        return
+    pasta.mkdir(parents=True, exist_ok=True)
+    tmp = arq.with_suffix('.tmp')
+    tmp.write_bytes(dado)
+    tmp.replace(arq)
+
+
+def embalagens_com_imagem():
+    """Cadastro para a tela, com a imagem em data URL e se ela é própria (enviada) ou a que já vem."""
+    import base64
+    saida = []
+    for e in carregar_embalagens():
+        dado, sigla_por_cima = imagem_da_embalagem(e)
+        saida.append({**e, 'imagem': 'data:image/png;base64,' + base64.b64encode(dado).decode() if dado else None,
+                      'imagem_propria': imagem_propria(e['numero']) is not None, 'sigla_por_cima': bool(dado) and sigla_por_cima})
+    return saida
+
+
+def cadastro():
+    """Resposta de /api/embalagens: cadastro com imagens, o que fazer quando não cabe e a imagem da caixa
+    calculada (caixa sob medida não está no cadastro)."""
+    import base64
+    caixa = PASTA_IMAGENS / 'caixa.png'
+    return {'embalagens': embalagens_com_imagem(), 'quando_nao_cabe': carregar_quando_nao_cabe(),
+            'imagem_caixa': 'data:image/png;base64,' + base64.b64encode(caixa.read_bytes()).decode() if caixa.exists() else None}

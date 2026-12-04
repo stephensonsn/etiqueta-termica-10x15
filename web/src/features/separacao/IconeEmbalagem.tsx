@@ -20,7 +20,33 @@ export function textoEmbalagem(e: EmbalagemPacote | undefined) {
   return `${e.nome}${e.volumes > 1 ? ` (${e.volumes} volumes)` : ''}${peso}`
 }
 
-export function DesenhoEmbalagem({ tipo, sigla, volumes = 1, tamanho = 'normal' }: { tipo?: 'envelope' | 'caixa'; sigla: string; volumes?: number; tamanho?: 'normal' | 'grande' }) {
+// Imagem da embalagem (a que já vem ou a enviada em Configurações), sempre num quadrado do mesmo tamanho.
+// Sem imagem (sigla nova sem envio, ou "?"), cai no desenho vetorial abaixo.
+export function DesenhoEmbalagem(props: { tipo?: 'envelope' | 'caixa'; sigla: string; volumes?: number; tamanho?: 'normal' | 'grande'; numero?: number | null }) {
+  const { tipo, sigla, volumes = 1, tamanho = 'normal', numero } = props
+  const { data } = useEmbalagens()
+  const lista = data?.embalagens ?? []
+  const cad = tipo ? (lista.find((e) => numero != null && e.numero === numero) ?? lista.find((e) => e.tipo === tipo && e.sigla === sigla)) : undefined
+  const imagem = cad?.imagem ?? (tipo === 'caixa' ? data?.imagem_caixa : null)
+  const siglaPorCima = cad ? !!cad.sigla_por_cima : tipo === 'caixa'
+  if (imagem) {
+    const lado = tamanho === 'grande' ? 48 : 30
+    return (
+      <span className='inline-flex items-center gap-1 text-foreground'>
+        <span className='relative inline-block shrink-0' style={{ width: lado, height: lado }}>
+          <img src={imagem} alt='' width={lado} height={lado} className='size-full object-contain' draggable={false} />
+          {siglaPorCima && (
+            <span className='absolute inset-x-0 text-center font-extrabold leading-none text-[#7A3A12]' style={{ top: '52%', left: '-8%', fontSize: lado * (sigla.length > 1 ? 0.26 : 0.32) }}>{sigla}</span>
+          )}
+        </span>
+        {volumes > 1 && <span className='text-sm font-semibold tabular-nums'>×{volumes}</span>}
+      </span>
+    )
+  }
+  return <DesenhoVetor tipo={tipo} sigla={sigla} volumes={volumes} tamanho={tamanho} />
+}
+
+function DesenhoVetor({ tipo, sigla, volumes = 1, tamanho = 'normal' }: { tipo?: 'envelope' | 'caixa'; sigla: string; volumes?: number; tamanho?: 'normal' | 'grande' }) {
   const escala = tamanho === 'grande' ? 1.6 : 1
   // ids únicos por ícone: vários envelopes na mesma tela não podem dividir o mesmo gradiente
   const uid = useId().replace(/:/g, '')
@@ -123,7 +149,7 @@ function FoiNa({ chave, titulo, quantidade, aoSalvar }: { chave: string; titulo:
       <div className='grid grid-cols-3 gap-2'>
         {(data?.embalagens ?? []).map((e) => (
           <Button key={e.numero} variant='outline' className='h-auto flex-col gap-1 py-2' disabled={salvando} onClick={() => escolher(e.numero, e.nome)}>
-            <DesenhoEmbalagem tipo={e.tipo} sigla={e.sigla} />
+            <DesenhoEmbalagem tipo={e.tipo} sigla={e.sigla} numero={e.numero} />
             <span className='text-xs'>{e.nome}</span>
           </Button>
         ))}
@@ -138,7 +164,7 @@ export function IconeEmbalagem({ emb }: { emb?: EmbalagemPacote }) {
   if (!emb.faltam) {
     return (
       <span className='inline-flex flex-col items-start' title={textoEmbalagem(emb)} aria-label={`Embalagem: ${textoEmbalagem(emb)}`}>
-        <DesenhoEmbalagem tipo={emb.tipo} sigla={emb.sigla} volumes={emb.volumes} />
+        <DesenhoEmbalagem tipo={emb.tipo} sigla={emb.sigla} volumes={emb.volumes} numero={emb.numero} />
         {emb.medidas && <span className='text-[11px] leading-none text-muted-foreground tabular-nums'>{emb.medidas.join('×')} cm</span>}
       </span>
     )
