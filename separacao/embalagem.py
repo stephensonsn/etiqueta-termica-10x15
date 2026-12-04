@@ -254,9 +254,11 @@ def escolher(itens, medidas, embalagens, quando_nao_cabe='caixa'):
     faltam, blocos, peso, peso_conhecido = [], {}, 0.0, True
     for i in itens:
         chave = chave_medida(i)
-        dado = medidas.get(chave)
-        if not dado and i.get('channel') == 'TikTok Shop' and i.get('product_id'):
-            dado = medidas.get('skuid:' + str(i['product_id']))  # lido do pedido pela extensão (ID do SKU)
+        dado = medidas.get(chave) or {}
+        if not dado.get('medidas') and i.get('channel') == 'TikTok Shop' and i.get('product_id'):
+            lido = medidas.get('skuid:' + str(i['product_id']))  # lido do pedido pela extensão
+            if lido:  # a planilha só traz o peso: as medidas vêm do pedido
+                dado = {**dado, **{k: v for k, v in lido.items() if v is not None}}
         p, m = _unidade(dado or {}, embalagens)
         if not m:
             faltam.append({'chave': chave, 'titulo': i.get('title') or '', 'sku': i.get('sku') or '',

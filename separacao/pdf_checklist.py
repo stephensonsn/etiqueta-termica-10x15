@@ -202,7 +202,7 @@ def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=()):
         referencia = ('SKU: ' + item['sku'] if item['sku'] else
                       ('Anúncio: ' if item['channel'] == 'Mercado Livre' else 'ID SKU: ') + (item['product_id'] or 'não informado'))
         detalhe = ' · '.join(x for x in (seguro(item['variation']) if item['variation'] else '', seguro(referencia)) if x)
-        dados.append([celula, rotulo, [p(seguro(item['title'])), p(detalhe, pequeno)], p(str(item['quantity']), numero), Check(item['id'] in marcados), Check(item['id'] in marcados)])
+        dados.append([celula, rotulo, [p(seguro(item['title'])), p(detalhe, pequeno)], p(str(item['quantity']), numero), Check(item.get('id') in marcados), Check(item.get('id') in marcados)])
         linha = len(dados) - 1
         if indices[chave] % 2:
             comandos.append(('BACKGROUND', (0, linha), (-1, linha), colors.HexColor('#F1F5F6')))

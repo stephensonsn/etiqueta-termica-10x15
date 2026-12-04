@@ -76,6 +76,11 @@ class TestRegra(unittest.TestCase):
         r = escolher([i], {'skuid:1738000000000000001': med(9, 7, 4)}, EMB)
         self.assertEqual(r['sigla'], 'P')
 
+    def test_tiktok_peso_da_planilha_nao_esconde_medida_do_pedido(self):
+        i = dict(item('TT-SQ'), product_id='1738000000000000001')
+        m = {chave_medida(i): {'peso': 0.2, 'fonte': 'planilha'}, 'skuid:1738000000000000001': med(9, 7, 6, 0.2)}
+        self.assertEqual(escolher([dict(i, quantity=3)], m, EMB)['sigla'], 'M')
+
     def test_lote_por_pacote(self):
         m = {'sku:SQ': med(8, 6, 4)}
         r = embalagens_do_lote([item('SQ', 1, 'a'), item('SQ', 1, 'b'), item('SQ', 19, 'b')], m, EMB)
