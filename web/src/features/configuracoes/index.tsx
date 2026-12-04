@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
-import { ChevronDown, Eye, EyeOff, History, Printer, Ruler, Store } from 'lucide-react'
+import { ChevronDown, Eye, EyeOff, History, Package, Printer, Ruler, Store } from 'lucide-react'
 import { toast } from 'sonner'
 import { dataHora, plural } from '@/lib/formato'
 import { api, type Automacao, type Config, type Loja, type MlApp, salvarConfig, useEstado, useMlApp, useMlEtiquetas } from '@/lib/ponte'
@@ -18,15 +18,17 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Pagina } from '@/components/layout/pagina'
 import { PreviaEtiqueta } from '@/features/fila/detalhe'
+import { SecaoEmbalagens } from './embalagens'
 import { CAMPOS_AVANCADOS, CAMPOS_CALIB, type ChaveCalib, conferirCampo, paraNumero } from './calibracao'
 
 const rota = getRouteApi('/_authenticated/configuracoes')
-export type Secao = 'impressao' | 'calibracao' | 'historico' | 'mercado-livre'
+export type Secao = 'impressao' | 'calibracao' | 'historico' | 'mercado-livre' | 'embalagens'
 const SECOES: { valor: Secao; rotulo: string; icone: React.ElementType }[] = [
   { valor: 'impressao', rotulo: 'Impressão', icone: Printer },
   { valor: 'calibracao', rotulo: 'Calibração', icone: Ruler },
   { valor: 'historico', rotulo: 'Histórico', icone: History },
   { valor: 'mercado-livre', rotulo: 'Impressão automática', icone: Store },
+  { valor: 'embalagens', rotulo: 'Embalagens', icone: Package },
 ]
 
 function useSalvar() {
@@ -61,7 +63,8 @@ export function Configuracoes() {
             : secao === 'impressao' ? <SecaoImpressao c={data.config} />
               : secao === 'calibracao' ? <SecaoCalibracao c={data.config} limites={data.limites} ultima={data.pedidos[0]?.jid} />
                 : secao === 'historico' ? <SecaoHistorico c={data.config} total={data.pedidos.length} maisAntiga={data.pedidos[data.pedidos.length - 1]?.hora} key={data.config.historicoDias} />
-                  : <SecaoMercadoLivre automacao={data.config.automacao} />}
+                  : secao === 'embalagens' ? <SecaoEmbalagens />
+                    : <SecaoMercadoLivre automacao={data.config.automacao} />}
         </div>
       </div>
     </Pagina>

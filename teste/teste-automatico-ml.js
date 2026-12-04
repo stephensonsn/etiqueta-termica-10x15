@@ -65,5 +65,15 @@ assert.strictEqual(f.decidir([falso], [], {}, agora).emitir.length, 0, 'link de 
 
 assert.ok(/filters=TAB_NEXT_DAYS/.test(f.urlAba('TAB_NEXT_DAYS')) && /limit=50/.test(f.urlAba('TAB_TODAY')));
 // 03/12: o aviso não pode ficar na frente do painel do ML (Excel de vendas, Exportar): deixa o clique passar e some
-assert.ok(/pointer-events:none/.test(fonte) && /left:16px/.test(fonte) && /quadro\.style\.opacity = '0'/.test(fonte), 'aviso não bloqueia clique e some sozinho');
+// 04/12/2026: as mensagens vão para o monitor de status (painel-ml.js), igual ao do TikTok
+assert.ok(/mlLog/.test(fonte) && !/quadro\.style/.test(fonte), 'mensagens da automação vão para o monitor (mlLog), sem aviso solto na página');
+{
+  const painel = fs.readFileSync(path.join(__dirname, '..', 'extensao-chrome', 'painel-ml.js'), 'utf8');
+  const manif = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'extensao-chrome', 'manifest.json'), 'utf8'));
+  const cs = manif.content_scripts.find((c) => c.js.includes('painel-ml.js'));
+  assert.ok(cs && cs.matches.includes('https://vendedores.mercadolivre.com.br/*'), 'monitor do ML em todas as páginas de vendedor');
+  for (const t of ["modo: 'icone'", "modo: 'aberto'", "modo: 'fechado'", 'data-ponto', 'mlEtapa', 'pendencias', '#16A34A', '#DC2626', '#94A3B8'])
+    assert.ok(painel.includes(t), `monitor do ML tem ${t}`);
+  assert.ok(!/\.click\(\)/.test(painel), 'o monitor só mostra: não clica em nada da página');
+}
 console.log('ok Mercado Livre pela extensão: imprime a pronta, emite a NF-e, pendência fiscal, abertos sem cancelada');

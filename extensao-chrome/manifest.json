@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Etiqueta Térmica 10x15 - impressão direta",
-  "version": "1.10.4",
+  "version": "1.10.5",
   "description": "TikTok Shop e Mercado Livre no grupo Automação: emite a NF-e e manda as etiquetas novas para a ponte local imprimir.",
   "content_scripts": [
     {
@@ -41,6 +41,16 @@
       ],
       "js": [
         "mercadolivre.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://vendedores.mercadolivre.com.br/*",
+        "https://myaccount.mercadolivre.com.br/*"
+      ],
+      "js": [
+        "painel-ml.js"
       ],
       "run_at": "document_idle"
     }

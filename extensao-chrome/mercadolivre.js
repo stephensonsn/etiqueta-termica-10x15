@@ -98,23 +98,16 @@
   }
 
   // ---------- quadrinho ----------
-  // 03/12/2026: o aviso verde ficava em cima do painel do próprio ML (canto direito: "Excel de vendas",
-  // Exportar) e não deixava clicar. Agora fica no canto esquerdo, deixa o clique passar (pointer-events)
-  // e some sozinho em 6 s; aviso de erro fica 30 s.
-  let quadro = null, sumir = null;
+  // 04/12/2026: as mensagens vão para o monitor de status (painel-ml.js), igual ao do TikTok, em todas
+  // as abas do ML. Antes era um aviso que sumia em 6 s.
   function mostrar(msg, ruim = false) {
     if (globalThis.__TESTE__) return;
-    if (!quadro) {
-      quadro = document.createElement('div');
-      quadro.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147483647;max-width:300px;padding:6px 10px;border-radius:8px;font:12px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 4px 12px rgba(0,0,0,.15);color:#fff;pointer-events:none;transition:opacity .3s';
-      document.body.appendChild(quadro);
-    }
-    quadro.style.background = ruim ? '#B91C1C' : '#166534';
-    quadro.style.opacity = '0.92';
-    const h = new Date().toTimeString().slice(0, 5);
-    quadro.textContent = `Automação Mercado Livre (${h}): ${msg}`;
-    clearTimeout(sumir);
-    sumir = setTimeout(() => { if (quadro) quadro.style.opacity = '0'; }, ruim ? 30000 : 6000);
+    try {
+      chrome.storage.local.get('mlLog').then((r) => {
+        const log = [{ quando: Date.now(), msg: String(msg).slice(0, 240), ruim: !!ruim }, ...((r && r.mlLog) || [])].slice(0, 30);
+        chrome.storage.local.set({ mlLog: log });
+      });
+    } catch (_) { /* extensão recarregada */ }
   }
   const pendencia = (txt) => pedir({ tipo: 'pendencia', fonte: 'Mercado Livre', texto: txt || null });
 

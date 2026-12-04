@@ -1,0 +1,1 @@
+import{t as e}from"./index-BMnTc3VS.js";var t=e;export{t as component};
