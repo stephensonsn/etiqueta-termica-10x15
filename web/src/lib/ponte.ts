@@ -133,22 +133,27 @@ export type ItemSeparacao = {
   ship_late?: boolean
   ship_text?: string
 }
-// embalagem sugerida por pacote (separacao/embalagem.py): número da embalagem cadastrada ou "?" com o que falta
-export type FaltaMedida = { chave: string; titulo: string; sku: string }
+// embalagem calculada por pacote (separacao/embalagem.py): envelope cadastrado, caixa (cadastrada ou no tamanho
+// calculado, com medidas) ou "?" com os produtos sem medida
+export type FaltaMedida = { chave: string; titulo: string; sku: string; peso?: number | null }
 export type EmbalagemPacote =
-  | { numero: number; tipo: 'envelope' | 'caixa'; nome: string; volumes: number; peso: number }
+  | { numero: number | null; sigla: string; tipo: 'envelope' | 'caixa'; nome: string; volumes: number; peso: number | null; medidas?: number[]; faltam?: undefined }
   | { numero: null; faltam: FaltaMedida[] }
-export type Embalagem = { numero: number; tipo: 'envelope' | 'caixa'; nome: string; medidas: [number, number, number]; peso_max: number }
+export type Embalagem = { numero: number; sigla: string; tipo: 'envelope' | 'caixa'; nome: string; medidas: number[]; peso_max: number | null }
+export type QuandoNaoCabe = 'caixa' | 'maior'
+export type CadastroEmbalagens = { embalagens: Embalagem[]; quando_nao_cabe: QuandoNaoCabe }
 export type EstadoSeparacao = { items: ItemSeparacao[]; files: string[]; warnings: string[]; embalagens?: Record<string, EmbalagemPacote> }
 
 export const useSeparacao = () =>
   useQuery({ queryKey: ['separacao'], queryFn: () => api<EstadoSeparacao>('/api/separacao/state'), refetchInterval: 5000 })
 
 export const useEmbalagens = () =>
-  useQuery({ queryKey: ['embalagens'], queryFn: () => api<{ embalagens: Embalagem[] }>('/api/separacao/embalagens', {}), staleTime: 60000 })
-export const salvarEmbalagens = (lista: Embalagem[]) => api<{ embalagens: Embalagem[] }>('/api/separacao/embalagens', { lista })
-export const escolherEmbalagem = (chave: string, embalagem: number, nome: string) =>
-  api<EstadoSeparacao>('/api/separacao/medida', { chave, embalagem, nome })
+  useQuery({ queryKey: ['embalagens'], queryFn: () => api<CadastroEmbalagens>('/api/separacao/embalagens', {}), staleTime: 60000 })
+export const salvarEmbalagens = (lista: Embalagem[], quando_nao_cabe: QuandoNaoCabe) =>
+  api<CadastroEmbalagens>('/api/separacao/embalagens', { lista, quando_nao_cabe })
+// medida feita por vocês: comprimento, largura e altura de 1 unidade (cm) e o peso (kg), se souber
+export const informarMedida = (chave: string, medidas: [number, number, number], peso: number | null, nome: string) =>
+  api<EstadoSeparacao>('/api/separacao/medida', { chave, medidas, peso, nome })
 
 // ---------- impressora de folha (checklist A4) ----------
 export type Folha = { filas: string[]; escolhida: string }

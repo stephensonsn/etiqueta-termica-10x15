@@ -1,13 +1,20 @@
-"""Embalagem sugerida por pacote da Separação do dia (04/12/2026).
+"""Embalagem sugerida por pacote da Separação do dia (04/12/2026, regra de envelope plano refeita no mesmo dia).
 
-Cada produto guarda o tamanho de 1 unidade (peso e, quando houver, medidas), pelo SKU. A regra junta as
-unidades do pacote e escolhe a menor embalagem cadastrada que comporta tudo: envelopes antes de caixas.
-Sem dado de algum produto, a embalagem fica desconhecida ("?") em vez de chutar.
+Cada produto guarda o tamanho de 1 unidade, pelo SKU: medidas (comprimento, largura, altura em cm) e,
+quando houver, o peso. O sistema monta o pacote com a quantidade pedida e escolhe o menor envelope que fecha.
+Se não fecha em nenhum: caixa no tamanho calculado (padrão) ou o maior envelope em mais volumes.
+Sem medida de algum produto, a embalagem fica "?" em vez de chutar.
+
+Envelope plano (regra usada por fabricantes de envelope de segurança, ex. Uline e Plus Packaging):
+    largura do envelope     >= largura do pacote     + altura do pacote + 2,5 cm
+    comprimento do envelope >= comprimento do pacote + altura do pacote + 5 cm (aba fora da conta)
+Caixa: cada lado do pacote + 2 cm de folga.
 
 De onde vem o tamanho do produto, do mais forte para o mais fraco:
-  anuncio   peso e medidas do pacote cadastrados no anúncio (extensão no TikTok, API do Mercado Livre)
-  planilha  peso da planilha do TikTok (Weight(kg) da linha ÷ quantidade)
-  escolha   a pessoa escolheu a embalagem de 1 unidade na tela (vale até chegar dado do anúncio)
+  medida    vocês mediram o produto e digitaram na tela
+  anuncio   peso e medidas do pacote cadastrados no anúncio (pedido do TikTok pela extensão, API do ML)
+  planilha  peso da planilha do TikTok (Weight(kg) da linha ÷ quantidade); só peso não basta para o envelope
+  escolha   versão antiga da tela: a embalagem de 1 unidade
 """
 from math import ceil
 from pathlib import Path
@@ -17,17 +24,19 @@ import re
 
 from pedidos import chave_medida
 
-FOLGA = 1.2  # volume dos produtos + 20% de folga para caber com proteção
+FOLGA_LARGURA = 2.5
+FOLGA_COMPRIMENTO = 5.0
+FOLGA_CAIXA = 2.0
+MAX_GRADE = 60  # limite da busca de arrumação (colunas e camadas)
 
 EMBALAGENS_PADRAO = [
-    # envelope: altura = espessura útil quando cheio
-    {'numero': 1, 'tipo': 'envelope', 'nome': 'Envelope P', 'medidas': [20, 28, 3], 'peso_max': 0.5},
-    {'numero': 2, 'tipo': 'envelope', 'nome': 'Envelope G', 'medidas': [32, 40, 5], 'peso_max': 1.0},
-    {'numero': 3, 'tipo': 'caixa', 'nome': 'Caixa P', 'medidas': [16, 11, 6], 'peso_max': 1.0},
-    {'numero': 4, 'tipo': 'caixa', 'nome': 'Caixa M', 'medidas': [24, 16, 10], 'peso_max': 3.0},
-    {'numero': 5, 'tipo': 'caixa', 'nome': 'Caixa G', 'medidas': [30, 22, 15], 'peso_max': 5.0},
+    # envelope de segurança: [largura, comprimento] sem a aba, em cm
+    {'numero': 1, 'sigla': 'P', 'tipo': 'envelope', 'nome': 'Envelope P', 'medidas': [15, 20], 'peso_max': None},
+    {'numero': 2, 'sigla': 'M', 'tipo': 'envelope', 'nome': 'Envelope M', 'medidas': [20, 30], 'peso_max': None},
+    {'numero': 3, 'sigla': 'G', 'tipo': 'envelope', 'nome': 'Envelope G', 'medidas': [40, 50], 'peso_max': None},
 ]
-FORCA = {'anuncio': 3, 'planilha': 2, 'escolha': 1}
+QUANDO_NAO_CABE = ('caixa', 'maior')
+FORCA = {'medida': 4, 'anuncio': 3, 'planilha': 2, 'escolha': 1}
 
 
 # ---------- arquivos (só no processo aberto pela ponte; testes e a tela avulsa ficam em memória) ----------
@@ -57,14 +66,33 @@ def _gravar(nome, dados):
     tmp.replace(pasta / nome)
 
 
-MEMORIA = {'embalagens': None, 'medidas': None}
+MEMORIA = {'embalagens': None, 'medidas': None, 'quando_nao_cabe': None}
+
+
+def _carregar_config():
+    bruto = _ler('embalagens.json', None)
+    lista, modo = None, 'caixa'
+    if isinstance(bruto, dict):
+        lista, modo = bruto.get('embalagens'), bruto.get('quando_nao_cabe') or 'caixa'
+    elif isinstance(bruto, list):
+        lista = None  # formato antigo (5 embalagens de exemplo): volta para os envelopes reais
+    try:
+        MEMORIA['embalagens'] = validar_embalagens(lista) if lista else [dict(e) for e in EMBALAGENS_PADRAO]
+    except ValueError:
+        MEMORIA['embalagens'] = [dict(e) for e in EMBALAGENS_PADRAO]
+    MEMORIA['quando_nao_cabe'] = modo if modo in QUANDO_NAO_CABE else 'caixa'
 
 
 def carregar_embalagens():
     if MEMORIA['embalagens'] is None:
-        lista = _ler('embalagens.json', None)
-        MEMORIA['embalagens'] = validar_embalagens(lista) if lista else [dict(e) for e in EMBALAGENS_PADRAO]
+        _carregar_config()
     return MEMORIA['embalagens']
+
+
+def carregar_quando_nao_cabe():
+    if MEMORIA['quando_nao_cabe'] is None:
+        _carregar_config()
+    return MEMORIA['quando_nao_cabe']
 
 
 def carregar_medidas():
@@ -87,7 +115,7 @@ def _numero(v, nome, minimo=0.0):
 def validar_embalagens(lista):
     if not isinstance(lista, list) or not 1 <= len(lista) <= 30:
         raise ValueError('Cadastre de 1 a 30 embalagens.')
-    saida, numeros = [], set()
+    saida, numeros, siglas = [], set(), set()
     for e in lista:
         if not isinstance(e, dict):
             raise ValueError('Embalagem inválida.')
@@ -99,17 +127,30 @@ def validar_embalagens(lista):
         if tipo not in ('envelope', 'caixa'):
             raise ValueError('Tipo deve ser envelope ou caixa.')
         medidas = e.get('medidas')
-        if not isinstance(medidas, list) or len(medidas) != 3:
-            raise ValueError('Medidas: informe comprimento, largura e altura (cm).')
-        nome = re.sub(r'\s+', ' ', str(e.get('nome') or '')).strip()[:40] or f'{tipo.title()} {numero}'
-        saida.append({'numero': numero, 'tipo': tipo, 'nome': nome,
-                      'medidas': [_numero(m, 'Medida') for m in medidas], 'peso_max': _numero(e.get('peso_max'), 'Peso máximo')})
+        precisa = 2 if tipo == 'envelope' else 3
+        if isinstance(medidas, list) and tipo == 'envelope' and len(medidas) == 3:
+            medidas = medidas[:2]  # cadastro antigo trazia espessura
+        if not isinstance(medidas, list) or len(medidas) != precisa:
+            raise ValueError('Envelope: largura e comprimento (cm). Caixa: comprimento, largura e altura (cm).')
+        sigla = re.sub(r'[^0-9A-Za-z]', '', str(e.get('sigla') or '')).upper()[:3] or str(numero)
+        if sigla in siglas:
+            raise ValueError(f'Sigla {sigla} repetida.')
+        siglas.add(sigla)
+        nome = re.sub(r'\s+', ' ', str(e.get('nome') or '')).strip()[:40] or f'{tipo.title()} {sigla}'
+        peso = e.get('peso_max')
+        saida.append({'numero': numero, 'sigla': sigla, 'tipo': tipo, 'nome': nome,
+                      'medidas': [_numero(m, 'Medida') for m in medidas],
+                      'peso_max': None if peso in (None, '') else _numero(peso, 'Peso máximo')})
     return sorted(saida, key=lambda e: e['numero'])
 
 
-def guardar_embalagens(lista):
+def guardar_embalagens(lista, quando_nao_cabe=None):
     MEMORIA['embalagens'] = validar_embalagens(lista)
-    _gravar('embalagens.json', MEMORIA['embalagens'])
+    modo = quando_nao_cabe or carregar_quando_nao_cabe()
+    if modo not in QUANDO_NAO_CABE:
+        raise ValueError('Quando não couber: caixa ou maior envelope.')
+    MEMORIA['quando_nao_cabe'] = modo
+    _gravar('embalagens.json', {'embalagens': MEMORIA['embalagens'], 'quando_nao_cabe': modo})
     return MEMORIA['embalagens']
 
 
@@ -123,7 +164,7 @@ def registrar(chave, fonte, peso=None, medidas=None, embalagem=None, nome=''):
     if atual and FORCA.get(atual.get('fonte'), 0) > FORCA[fonte]:
         return False
     novo = {'fonte': fonte, 'nome': str(nome or atual.get('nome') or '')[:80]}
-    if peso is not None:
+    if peso not in (None, ''):
         novo['peso'] = _numero(peso, 'Peso')
     if medidas:
         if not isinstance(medidas, list) or len(medidas) != 3:
@@ -133,7 +174,7 @@ def registrar(chave, fonte, peso=None, medidas=None, embalagem=None, nome=''):
         novo['embalagem'] = int(_numero(embalagem, 'Embalagem'))
     if not any(k in novo for k in ('peso', 'medidas', 'embalagem')):
         return False
-    if {k: v for k, v in atual.items()} == novo:
+    if atual == novo:
         return False
     banco[chave] = novo
     _gravar('produtos-medidas.json', banco)
@@ -150,73 +191,115 @@ def registrar_planilha(pesos):
 
 
 # ---------- a regra ----------
-def _volume(m):
-    return m[0] * m[1] * m[2]
+def cabe_no_envelope(pacote, env):
+    """pacote: (comprimento, largura, altura) já arrumado; env: [largura, comprimento] sem a aba."""
+    a, b, t = pacote
+    larg_env, comp_env = sorted(env[:2])
+    menor, maior = sorted((a, b))
+    return menor + t + FOLGA_LARGURA <= larg_env and maior + t + FOLGA_COMPRIMENTO <= comp_env
 
 
-def _cabe(item_medidas, emb_medidas):
-    return all(a <= b for a, b in zip(sorted(item_medidas), sorted(emb_medidas)))
+def cabe_na_caixa(pacote, caixa):
+    return all(p + FOLGA_CAIXA <= c for p, c in zip(sorted(pacote), sorted(caixa)))
+
+
+def arrumacoes(m, q):
+    """Jeitos de arrumar q unidades iguais de medidas m: deitadas em grade (linhas × colunas) e em camadas."""
+    vistos = set()
+    for i in range(3):  # cada lado pode ficar como altura
+        t = m[i]
+        a, b = [m[j] for j in range(3) if j != i]
+        for camadas in range(1, min(q, MAX_GRADE) + 1):
+            por_camada = ceil(q / camadas)
+            for colunas in range(1, min(por_camada, MAX_GRADE) + 1):
+                linhas = ceil(por_camada / colunas)
+                p = (round(a * linhas, 2), round(b * colunas, 2), round(t * camadas, 2))
+                if p not in vistos:
+                    vistos.add(p)
+                    yield p
 
 
 def _unidade(dado, embalagens):
-    """(peso, volume, medidas) de 1 unidade; None no que não se sabe. Escolha manual vira o tamanho da embalagem."""
-    peso = dado.get('peso')
-    medidas = dado.get('medidas')
+    """(peso, medidas) de 1 unidade; None no que não se sabe. Escolha antiga vira o espaço útil da embalagem."""
+    peso, medidas = dado.get('peso'), dado.get('medidas')
     if not medidas and dado.get('embalagem') is not None:
         emb = next((e for e in embalagens if e['numero'] == dado['embalagem']), None)
-        if emb:
-            medidas = [m * 0.9 for m in emb['medidas']]  # ocupa a embalagem escolhida, com a folga dela
-            peso = peso if peso is not None else emb['peso_max'] * 0.5
-    return peso, (_volume(medidas) if medidas else None), medidas
+        if emb and emb['tipo'] == 'envelope':
+            larg, comp = sorted(emb['medidas'][:2])
+            medidas = [max(comp - FOLGA_COMPRIMENTO - 1.5, 1), max(larg - FOLGA_LARGURA - 1.5, 1), 1]
+        elif emb:
+            medidas = [max(x - FOLGA_CAIXA, 1) for x in emb['medidas']]
+    return peso, medidas
 
 
-def escolher(itens, medidas, embalagens):
-    """Embalagem de um pacote. Devolve {numero, tipo, nome, volumes, peso} ou {numero: None, faltam: [...]}."""
-    faltam, peso, volume, maiores, so_peso = [], 0.0, 0.0, [], False
+def _resultado(emb, volumes, peso, medidas=None):
+    r = {'numero': emb.get('numero'), 'sigla': emb.get('sigla') or 'CX', 'tipo': emb['tipo'], 'nome': emb['nome'],
+         'volumes': volumes, 'peso': round(peso, 3) if peso else None}
+    if medidas:
+        r['medidas'] = medidas
+    return r
+
+
+def _pacotes_possiveis(blocos):
+    """blocos: [(medidas, quantidade)]. Um produto: todas as arrumações. Vários: empilhados um sobre o outro."""
+    if len(blocos) == 1:
+        m, q = blocos[0]
+        return list(arrumacoes(m, q))
+    deitados = [sorted(m, reverse=True) for m, _ in blocos]  # cada unidade deitada: altura = menor lado
+    return [(max(d[0] for d in deitados), max(d[1] for d in deitados), sum(d[2] * q for d, (_, q) in zip(deitados, blocos)))]
+
+
+def escolher(itens, medidas, embalagens, quando_nao_cabe='caixa'):
+    """Embalagem de um pacote: {numero, sigla, tipo, nome, volumes, peso[, medidas]} ou {faltam: [...]}."""
+    faltam, blocos, peso, peso_conhecido = [], {}, 0.0, True
     for i in itens:
         chave = chave_medida(i)
         dado = medidas.get(chave)
         if not dado and i.get('channel') == 'TikTok Shop' and i.get('product_id'):
             dado = medidas.get('skuid:' + str(i['product_id']))  # lido do pedido pela extensão (ID do SKU)
-        p, v, m = _unidade(dado or {}, embalagens)
-        if p is None and v is None:
-            faltam.append({'chave': chave, 'titulo': i.get('title') or '', 'sku': i.get('sku') or ''})
+        p, m = _unidade(dado or {}, embalagens)
+        if not m:
+            faltam.append({'chave': chave, 'titulo': i.get('title') or '', 'sku': i.get('sku') or '',
+                           'peso': p})
             continue
-        q = i.get('quantity') or 1
+        q = int(i.get('quantity') or 1)
+        if p is None:
+            peso_conhecido = False
         peso += (p or 0) * q
-        if v is None:
-            so_peso = True
-        else:
-            volume += v * q
-            maiores.append(m)
+        k = tuple(m)
+        blocos[k] = blocos.get(k, 0) + q
     if faltam:
         return {'numero': None, 'faltam': faltam}
-    volume *= FOLGA
-    ordem = sorted(embalagens, key=lambda e: (e['tipo'] != 'envelope', _volume(e['medidas']), e['peso_max']))
+    blocos = [(list(k), q) for k, q in blocos.items()]
+    peso_ok = lambda e, vol=1: e.get('peso_max') is None or not peso_conhecido or peso <= e['peso_max'] * vol
+    pacotes = _pacotes_possiveis(blocos)
+    envelopes = sorted([e for e in embalagens if e['tipo'] == 'envelope'], key=lambda e: e['medidas'][0] * e['medidas'][1])
+    caixas = sorted([e for e in embalagens if e['tipo'] == 'caixa'], key=lambda e: e['medidas'][0] * e['medidas'][1] * e['medidas'][2])
+    pesado = peso if peso_conhecido else None
+    for e in envelopes:
+        if peso_ok(e) and any(cabe_no_envelope(p, e['medidas']) for p in pacotes):
+            return _resultado(e, 1, pesado)
+    for e in caixas:
+        if peso_ok(e) and any(cabe_na_caixa(p, e['medidas']) for p in pacotes):
+            return _resultado(e, 1, pesado)
+    # não fecha em nenhuma cadastrada
+    if quando_nao_cabe == 'maior' and envelopes and len(blocos) == 1:
+        maior = envelopes[-1]
+        m, q = blocos[0]
+        for volumes in range(2, q + 1):
+            if any(cabe_no_envelope(p, maior['medidas']) for p in arrumacoes(m, ceil(q / volumes))) and peso_ok(maior, volumes):
+                return _resultado(maior, volumes, pesado)
+    # caixa no tamanho calculado: a arrumação de menor volume, + folga, em cm inteiros
+    melhor = min(pacotes, key=lambda p: (p[0] * p[1] * p[2], max(p)))
+    lados = sorted((ceil(x + FOLGA_CAIXA) for x in melhor), reverse=True)
+    return _resultado({'tipo': 'caixa', 'sigla': 'CX', 'nome': f'Caixa {lados[0]}×{lados[1]}×{lados[2]} cm'}, 1, pesado, lados)
 
-    def comporta(e, volumes=1):
-        if peso > e['peso_max'] * volumes:
-            return False
-        if not so_peso and maiores:
-            if volume > _volume(e['medidas']) * volumes or not all(_cabe(m, e['medidas']) for m in maiores):
-                return False
-        return True
 
-    for e in ordem:
-        if comporta(e):
-            return {'numero': e['numero'], 'tipo': e['tipo'], 'nome': e['nome'], 'volumes': 1, 'peso': round(peso, 3)}
-    # nada comporta sozinho: a maior caixa, em quantos volumes forem precisos
-    caixas = [e for e in ordem if e['tipo'] == 'caixa'] or ordem
-    maior = max(caixas, key=lambda e: (_volume(e['medidas']), e['peso_max']))
-    n = max(2, ceil(peso / maior['peso_max']) if maior['peso_max'] else 2,
-            ceil(volume / _volume(maior['medidas'])) if (maiores and not so_peso) else 1)
-    return {'numero': maior['numero'], 'tipo': maior['tipo'], 'nome': maior['nome'], 'volumes': n, 'peso': round(peso, 3)}
-
-
-def embalagens_do_lote(itens, medidas=None, embalagens=None):
+def embalagens_do_lote(itens, medidas=None, embalagens=None, quando_nao_cabe=None):
     medidas = carregar_medidas() if medidas is None else medidas
     embalagens = carregar_embalagens() if embalagens is None else embalagens
+    modo = carregar_quando_nao_cabe() if quando_nao_cabe is None else quando_nao_cabe
     grupos = {}
     for i in itens:
         grupos.setdefault(i.get('group') or i.get('id'), []).append(i)
-    return {g: escolher(lista, medidas, embalagens) for g, lista in grupos.items()}
+    return {g: escolher(lista, medidas, embalagens, modo) for g, lista in grupos.items()}

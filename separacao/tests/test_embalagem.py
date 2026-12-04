@@ -19,64 +19,85 @@ def item(sku, qtd=1, grupo='g1', titulo=''):
             'quantity': qtd, 'group': grupo, 'id': sku + grupo}
 
 
+def med(c, l, a, peso=None, fonte='anuncio'):
+    d = {'medidas': [c, l, a], 'fonte': fonte}
+    if peso is not None:
+        d['peso'] = peso
+    return d
+
+
 class TestRegra(unittest.TestCase):
-    def test_pequeno_e_leve_vai_em_envelope(self):
-        r = escolher([item('SQ', 1)], {'sku:SQ': {'peso': 0.12, 'fonte': 'planilha'}}, EMB)
-        self.assertEqual((r['numero'], r['tipo'], r['volumes']), (1, 'envelope', 1))
+    def test_formula_do_envelope_plano(self):
+        # largura + altura + 2,5 e comprimento + altura + 5: 14x10x1 pede 13,5 x 20, fecha no P (15x20)
+        self.assertTrue(embalagem.cabe_no_envelope((14, 10, 1), [15, 20]))
+        self.assertFalse(embalagem.cabe_no_envelope((14.5, 10, 1), [15, 20]))  # 14,5+1+5 = 20,5 > 20
+        self.assertFalse(embalagem.cabe_no_envelope((14, 11.6, 1), [15, 20]))  # 11,6+1+2,5 = 15,1 > 15
 
-    def test_quantidade_pesa_e_sobe_de_embalagem(self):
-        med = {'sku:SQ': {'peso': 0.12, 'fonte': 'planilha'}}
-        self.assertEqual(escolher([item('SQ', 6)], med, EMB)['numero'], 2)  # 0,72 kg: envelope grande
-        r = escolher([item('SQ', 20)], med, EMB)  # 2,4 kg: caixa
-        self.assertEqual((r['tipo'], r['numero']), ('caixa', 4))
+    def test_pequeno_vai_no_envelope_p(self):
+        r = escolher([item('SQ', 1)], {'sku:SQ': med(8, 6, 4, 0.05)}, EMB)
+        self.assertEqual((r['sigla'], r['tipo'], r['volumes']), ('P', 'envelope', 1))
 
-    def test_medida_que_nao_cabe_no_envelope_vai_para_caixa(self):
-        med = {'sku:JOGO': {'peso': 0.3, 'medidas': [22, 15, 8], 'fonte': 'anuncio'}}
-        r = escolher([item('JOGO')], med, EMB)
+    def test_quantidade_sobe_de_envelope(self):
+        m = {'sku:SQ': med(8, 6, 4)}
+        self.assertEqual(escolher([item('SQ', 4)], m, EMB)['sigla'], 'M')
+        self.assertEqual(escolher([item('SQ', 20)], m, EMB)['sigla'], 'G')
+
+    def test_atacado_que_nao_fecha_vai_para_caixa_calculada(self):
+        r = escolher([item('SQ', 400)], {'sku:SQ': med(8, 6, 4)}, EMB)
+        self.assertEqual((r['tipo'], r['sigla']), ('caixa', 'CX'))
+        self.assertEqual(len(r['medidas']), 3)
+        self.assertTrue(r['nome'].startswith('Caixa '))
+
+    def test_atacado_no_maior_envelope_em_volumes(self):
+        r = escolher([item('SQ', 60)], {'sku:SQ': med(8, 6, 4)}, EMB, quando_nao_cabe='maior')
+        self.assertEqual((r['sigla'], r['tipo']), ('G', 'envelope'))
+        self.assertGreater(r['volumes'], 1)
+
+    def test_produto_grande_demais_para_envelope_vira_caixa(self):
+        r = escolher([item('BOLA')], {'sku:BOLA': med(30, 30, 30)}, EMB)
         self.assertEqual(r['tipo'], 'caixa')
-        self.assertEqual(r['numero'], 4)  # 22x15x8 só cabe na M
+        self.assertEqual(r['medidas'], [32, 32, 32])
 
-    def test_acima_da_maior_embalagem_divide_em_volumes(self):
-        r = escolher([item('PESADO', 3)], {'sku:PESADO': {'peso': 4.0, 'fonte': 'anuncio'}}, EMB)
-        self.assertEqual((r['numero'], r['volumes']), (5, 3))
+    def test_so_peso_nao_basta(self):
+        r = escolher([item('SQ')], {'sku:SQ': {'peso': 0.1, 'fonte': 'planilha'}}, EMB)
+        self.assertIsNone(r['numero'])
+        self.assertEqual([f['chave'] for f in r['faltam']], ['sku:SQ'])
 
     def test_sem_dado_fica_desconhecida(self):
-        r = escolher([item('SQ'), item('NOVO')], {'sku:SQ': {'peso': 0.1, 'fonte': 'planilha'}}, EMB)
-        self.assertIsNone(r['numero'])
+        r = escolher([item('SQ'), item('NOVO')], {'sku:SQ': med(8, 6, 4)}, EMB)
         self.assertEqual([f['chave'] for f in r['faltam']], ['sku:NOVO'])
 
-    def test_escolha_manual_de_1_unidade_vale_para_mais_unidades(self):
-        med = {'sku:BOLA': {'embalagem': 3, 'fonte': 'escolha'}}  # 1 bola = caixa P
-        self.assertEqual(escolher([item('BOLA', 1)], med, EMB)['numero'], 3)
-        self.assertGreater(escolher([item('BOLA', 2)], med, EMB)['numero'], 3)
+    def test_produtos_diferentes_empilhados(self):
+        m = {'sku:A': med(12, 8, 2), 'sku:B': med(10, 9, 3)}
+        self.assertEqual(escolher([item('A'), item('B')], m, EMB)['sigla'], 'M')  # 12x9x5: P não fecha
 
     def test_tiktok_usa_medida_lida_do_pedido_pelo_id_do_sku(self):
         i = dict(item('TT-SQ'), product_id='1738000000000000001')
-        med = {'skuid:1738000000000000001': {'peso': 0.2, 'medidas': [9, 7, 18], 'fonte': 'anuncio'}}
-        r = escolher([i], med, EMB)
-        self.assertEqual(r['tipo'], 'caixa')  # 18 cm de altura não cabe em envelope de 3 cm
-        self.assertEqual(r['numero'], 4)
+        r = escolher([i], {'skuid:1738000000000000001': med(9, 7, 4)}, EMB)
+        self.assertEqual(r['sigla'], 'P')
 
     def test_lote_por_pacote(self):
-        med = {'sku:SQ': {'peso': 0.1, 'fonte': 'planilha'}}
-        r = embalagens_do_lote([item('SQ', 1, 'a'), item('SQ', 1, 'b'), item('SQ', 9, 'b')], med, EMB)
-        self.assertEqual((r['a']['numero'], r['b']['numero']), (1, 2))
+        m = {'sku:SQ': med(8, 6, 4)}
+        r = embalagens_do_lote([item('SQ', 1, 'a'), item('SQ', 1, 'b'), item('SQ', 19, 'b')], m, EMB)
+        self.assertEqual((r['a']['sigla'], r['b']['sigla']), ('P', 'G'))
 
 
 class TestCadastro(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         os.environ['SEPARACAO_MEDIDAS_DIR'] = self.tmp.name
-        embalagem.MEMORIA.update(embalagens=None, medidas=None)
+        embalagem.MEMORIA.update(embalagens=None, medidas=None, quando_nao_cabe=None)
 
     def tearDown(self):
         os.environ.pop('SEPARACAO_MEDIDAS_DIR', None)
-        embalagem.MEMORIA.update(embalagens=None, medidas=None)
+        embalagem.MEMORIA.update(embalagens=None, medidas=None, quando_nao_cabe=None)
         self.tmp.cleanup()
 
     def test_fonte_fraca_nao_apaga_fonte_forte(self):
         registrar('sku:A', 'anuncio', peso=0.4, medidas=[10, 10, 5])
         self.assertFalse(registrar('sku:A', 'planilha', peso=0.9))
+        self.assertTrue(registrar('sku:B', 'anuncio', medidas=[1, 1, 1]))
+        self.assertTrue(registrar('sku:B', 'medida', medidas=[2, 2, 2]))  # medida feita por vocês vence o anúncio
         self.assertFalse(registrar('sku:A', 'escolha', embalagem=5))
         embalagem.MEMORIA['medidas'] = None  # relê do disco
         self.assertEqual(embalagem.carregar_medidas()['sku:A']['peso'], 0.4)
@@ -98,10 +119,15 @@ class TestCadastro(unittest.TestCase):
         with self.assertRaises(ValueError):
             validar_embalagens([{'numero': 1, 'tipo': 'caixa', 'medidas': [1, 1, 1], 'peso_max': 1},
                                 {'numero': 1, 'tipo': 'caixa', 'medidas': [2, 2, 2], 'peso_max': 1}])
-        lista = embalagem.guardar_embalagens([{'numero': '2', 'tipo': 'caixa', 'nome': ' Caixa  X ', 'medidas': ['10', '8,5', 4], 'peso_max': '2'}])
-        self.assertEqual(lista, [{'numero': 2, 'tipo': 'caixa', 'nome': 'Caixa X', 'medidas': [10.0, 8.5, 4.0], 'peso_max': 2.0}])
-        embalagem.MEMORIA['embalagens'] = None
-        self.assertEqual(embalagem.carregar_embalagens()[0]['nome'], 'Caixa X')
+        lista = embalagem.guardar_embalagens([{'numero': '2', 'sigla': 'm', 'tipo': 'envelope', 'nome': ' Envelope  M ', 'medidas': ['20', '30,5']}], 'maior')
+        self.assertEqual(lista, [{'numero': 2, 'sigla': 'M', 'tipo': 'envelope', 'nome': 'Envelope M', 'medidas': [20.0, 30.5], 'peso_max': None}])
+        embalagem.MEMORIA.update(embalagens=None, quando_nao_cabe=None)
+        self.assertEqual(embalagem.carregar_embalagens()[0]['nome'], 'Envelope M')
+        self.assertEqual(embalagem.carregar_quando_nao_cabe(), 'maior')
+
+    def test_cadastro_antigo_volta_aos_envelopes_reais(self):
+        Path(self.tmp.name, 'embalagens.json').write_text('[{"numero": 1, "tipo": "caixa", "medidas": [1, 1, 1], "peso_max": 1}]')
+        self.assertEqual([e['sigla'] for e in embalagem.carregar_embalagens()], ['P', 'M', 'G'])
 
 
 if __name__ == '__main__':

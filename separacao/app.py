@@ -279,16 +279,20 @@ class Handler(BaseHTTPRequestHandler):
             return sincronizar(data)
         if self.path == '/api/embalagens':
             if 'lista' in data:
-                embalagem.guardar_embalagens(data['lista'])
-            return {'embalagens': embalagem.carregar_embalagens()}
+                embalagem.guardar_embalagens(data['lista'], data.get('quando_nao_cabe'))
+            return {'embalagens': embalagem.carregar_embalagens(), 'quando_nao_cabe': embalagem.carregar_quando_nao_cabe()}
         if self.path == '/api/medida':
-            # escolha na tela: a embalagem em que 1 unidade do produto vai
+            # medida feita por vocês na tela: comprimento, largura e altura de 1 unidade (cm) e, se souber, o peso (kg)
             if not isinstance(data.get('chave'), str) or not data['chave']:
                 raise ErroImportacao('Produto não informado.')
-            numeros = {e['numero'] for e in embalagem.carregar_embalagens()}
-            if data.get('embalagem') not in numeros:
-                raise ErroImportacao('Escolha uma das embalagens cadastradas.')
-            embalagem.registrar(data['chave'][:120], 'escolha', embalagem=data['embalagem'], nome=str(data.get('nome') or ''))
+            nome = str(data.get('nome') or '')
+            if data.get('medidas') is not None:
+                embalagem.registrar(data['chave'][:120], 'medida', peso=data.get('peso'), medidas=data['medidas'], nome=nome)
+            else:
+                numeros = {e['numero'] for e in embalagem.carregar_embalagens()}
+                if data.get('embalagem') not in numeros:
+                    raise ErroImportacao('Informe as medidas do produto.')
+                embalagem.registrar(data['chave'][:120], 'escolha', embalagem=data['embalagem'], nome=nome)
             return com_embalagens(STATE)
         if self.path == '/api/medidas':
             return medidas_de_fora(data)
@@ -310,7 +314,8 @@ class Handler(BaseHTTPRequestHandler):
             parciais = pacotes_parciais(STATE['items'], escolhidos)
             if parciais and data.get('allow_partial') is not True:
                 raise ErroImportacao('Seleção parcial de pacote. Selecione todos os itens ou confirme a geração parcial.')
-            return gerar_pdf(escolhidos, parciais, nomes_das_etiquetas(), embalagem.embalagens_do_lote(STATE['items']))
+            marcados = {x for x in data.get('marcados') or [] if isinstance(x, str)}  # conferidos e entregues: saem com X
+            return gerar_pdf(escolhidos, parciais, nomes_das_etiquetas(), embalagem.embalagens_do_lote(STATE['items']), marcados)
         raise ErroImportacao('Operação não reconhecida.')
 
 

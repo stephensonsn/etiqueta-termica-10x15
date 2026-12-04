@@ -1,101 +1,199 @@
-// Configurações > Embalagens (04/12/2026): os envelopes e caixas usados para despachar. A Separação do dia
-// sugere, por pacote, a menor embalagem desta lista que comporta o peso e as medidas dos produtos.
-import { useEffect, useState } from 'react'
+// Configurações > Embalagens (04/12/2026, refeita no mesmo dia com referência Etsy/Shopify do Mobbin): os envelopes
+// e caixas que vocês têm, em cartões iguais, e o que fazer quando o pedido não fecha em nenhum envelope.
+// O ícone é desenhado pelo próprio sistema (tipo + sigla); a Separação calcula a embalagem de cada pacote.
+import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Plus, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { type Embalagem, ErroPonte, salvarEmbalagens, useEmbalagens } from '@/lib/ponte'
+import { type Embalagem, ErroPonte, type QuandoNaoCabe, salvarEmbalagens, useEmbalagens } from '@/lib/ponte'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Label } from '@/components/ui/label'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DesenhoEmbalagem } from '@/features/separacao/IconeEmbalagem'
 
-type Linha = { numero: string; tipo: 'envelope' | 'caixa'; nome: string; c: string; l: string; a: string; peso: string }
-const br = (n: number) => String(n).replace('.', ',')
-const paraLinha = (e: Embalagem): Linha => ({ numero: String(e.numero), tipo: e.tipo, nome: e.nome, c: br(e.medidas[0]), l: br(e.medidas[1]), a: br(e.medidas[2]), peso: br(e.peso_max) })
+const br = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
 const num = (s: string) => Number(s.replace(',', '.'))
+
+export function medidasTexto(e: Pick<Embalagem, 'tipo' | 'medidas'>) {
+  return e.tipo === 'envelope'
+    ? `${br(e.medidas[0])} × ${br(e.medidas[1])} cm (largura × comprimento)`
+    : `${br(e.medidas[0])} × ${br(e.medidas[1])} × ${br(e.medidas[2])} cm`
+}
+
+type Rascunho = { numero: number; tipo: 'envelope' | 'caixa'; nome: string; sigla: string; m: [string, string, string]; peso: string }
+const vazio = (numero: number): Rascunho => ({ numero, tipo: 'envelope', nome: '', sigla: '', m: ['', '', ''], peso: '' })
+const paraRascunho = (e: Embalagem): Rascunho => ({
+  numero: e.numero, tipo: e.tipo, nome: e.nome, sigla: e.sigla,
+  m: [br(e.medidas[0]), br(e.medidas[1]), e.medidas[2] != null ? br(e.medidas[2]) : ''], peso: e.peso_max != null ? br(e.peso_max) : '',
+})
+
+function CartaoTipo({ valor, titulo, detalhe, atual }: { valor: 'envelope' | 'caixa'; titulo: string; detalhe: string; atual: string }) {
+  return (
+    <Label htmlFor={`tipo-${valor}`} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 ${atual === valor ? 'border-primary bg-primary/5' : ''}`}>
+      <RadioGroupItem id={`tipo-${valor}`} value={valor} className='sr-only' />
+      <DesenhoEmbalagem tipo={valor} sigla={valor === 'envelope' ? 'P' : 'CX'} />
+      <span className='flex flex-col'><span className='font-medium'>{titulo}</span><span className='text-xs font-normal text-muted-foreground'>{detalhe}</span></span>
+    </Label>
+  )
+}
+
+function DialogoEmbalagem({ aberto, inicial, aoFechar, aoSalvar, salvando }: {
+  aberto: boolean; inicial: Rascunho; aoFechar: () => void; aoSalvar: (r: Rascunho) => void; salvando: boolean
+}) {
+  const [r, setR] = useState(inicial)
+  const envelope = r.tipo === 'envelope'
+  const medidasOk = (envelope ? r.m.slice(0, 2) : r.m).every((x) => num(x) > 0)
+  const valido = medidasOk && (!r.peso || num(r.peso) > 0)
+  const campoMedida = (i: 0 | 1 | 2, rotulo: string) => (
+    <div className='flex flex-col gap-1.5'>
+      <Label htmlFor={`m${i}`}>{rotulo}</Label>
+      <Input id={`m${i}`} inputMode='decimal' value={r.m[i]} onChange={(e) => { const m = [...r.m] as Rascunho['m']; m[i] = e.target.value; setR({ ...r, m }) }} />
+    </div>
+  )
+  return (
+    <Dialog open={aberto} onOpenChange={(v) => { if (!v) aoFechar() }}>
+      <DialogContent className='sm:max-w-lg'>
+        <DialogHeader>
+          <DialogTitle>{inicial.nome ? 'Editar embalagem' : 'Adicionar embalagem'}</DialogTitle>
+          <DialogDescription>Medidas internas, em centímetros. No envelope, sem contar a aba de fechar.</DialogDescription>
+        </DialogHeader>
+        <form className='flex flex-col gap-4' onSubmit={(e) => { e.preventDefault(); if (valido) aoSalvar(r) }}>
+          <RadioGroup value={r.tipo} onValueChange={(v) => setR({ ...r, tipo: v as Rascunho['tipo'] })} className='grid grid-cols-2 gap-3'>
+            <CartaoTipo valor='envelope' titulo='Envelope' detalhe='Plástico de segurança' atual={r.tipo} />
+            <CartaoTipo valor='caixa' titulo='Caixa' detalhe='Papelão' atual={r.tipo} />
+          </RadioGroup>
+          <div className='grid grid-cols-3 gap-3'>
+            <div className='col-span-2 flex flex-col gap-1.5'>
+              <Label htmlFor='nome'>Nome</Label>
+              <Input id='nome' placeholder={envelope ? 'Envelope M' : 'Caixa P'} value={r.nome} onChange={(e) => setR({ ...r, nome: e.target.value })} />
+            </div>
+            <div className='flex flex-col gap-1.5'>
+              <Label htmlFor='sigla'>Sigla no ícone</Label>
+              <Input id='sigla' maxLength={3} placeholder='M' value={r.sigla} onChange={(e) => setR({ ...r, sigla: e.target.value.toUpperCase() })} />
+            </div>
+          </div>
+          <div className='grid grid-cols-3 gap-3'>
+            {envelope ? <>{campoMedida(0, 'Largura')}{campoMedida(1, 'Comprimento')}</> : <>{campoMedida(0, 'Comprimento')}{campoMedida(1, 'Largura')}{campoMedida(2, 'Altura')}</>}
+            {envelope && (
+              <div className='flex flex-col gap-1.5'>
+                <Label htmlFor='peso'>Peso máx. (kg)</Label>
+                <Input id='peso' inputMode='decimal' placeholder='Opcional' value={r.peso} onChange={(e) => setR({ ...r, peso: e.target.value })} />
+              </div>
+            )}
+          </div>
+          {!envelope && (
+            <div className='grid grid-cols-3 gap-3'>
+              <div className='flex flex-col gap-1.5'>
+                <Label htmlFor='peso'>Peso máx. (kg)</Label>
+                <Input id='peso' inputMode='decimal' placeholder='Opcional' value={r.peso} onChange={(e) => setR({ ...r, peso: e.target.value })} />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button type='button' variant='outline' onClick={aoFechar}>Cancelar</Button>
+            <Button type='submit' disabled={!valido || salvando}>{salvando ? 'Salvando…' : 'Salvar embalagem'}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 export function SecaoEmbalagens() {
   const { data, isLoading } = useEmbalagens()
   const qc = useQueryClient()
-  const [linhas, setLinhas] = useState<Linha[]>([])
+  const [editando, setEditando] = useState<Rascunho | null>(null)
   const [salvando, setSalvando] = useState(false)
-  useEffect(() => { if (data) setLinhas(data.embalagens.map(paraLinha)) }, [data])
+  const lista = data?.embalagens ?? []
+  const modo: QuandoNaoCabe = data?.quando_nao_cabe ?? 'caixa'
 
-  const mudar = (i: number, k: keyof Linha, v: string) => setLinhas((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: v } : l)))
-  const proximo = () => String(Math.max(0, ...linhas.map((l) => Number(l.numero) || 0)) + 1)
-  const salvar = async () => {
-    const lista = linhas.map((l) => ({ numero: Number(l.numero), tipo: l.tipo, nome: l.nome, medidas: [num(l.c), num(l.l), num(l.a)] as [number, number, number], peso_max: num(l.peso) }))
+  const gravar = async (nova: Embalagem[], novoModo: QuandoNaoCabe, aviso: string) => {
     setSalvando(true)
     try {
-      await salvarEmbalagens(lista)
+      await salvarEmbalagens(nova, novoModo)
       await Promise.all([qc.invalidateQueries({ queryKey: ['embalagens'] }), qc.invalidateQueries({ queryKey: ['separacao'] })])
-      toast.success('Embalagens salvas')
+      toast.success(aviso)
+      return true
     } catch (e) {
       toast.error(e instanceof ErroPonte ? e.message : 'Não foi possível salvar as embalagens.')
+      return false
     } finally { setSalvando(false) }
   }
+  const salvarRascunho = async (r: Rascunho) => {
+    const medidas = (r.tipo === 'envelope' ? r.m.slice(0, 2) : r.m).map(num)
+    const e: Embalagem = { numero: r.numero, tipo: r.tipo, nome: r.nome.trim(), sigla: r.sigla.trim(), medidas, peso_max: r.peso ? num(r.peso) : null }
+    const nova = lista.some((x) => x.numero === r.numero) ? lista.map((x) => (x.numero === r.numero ? e : x)) : [...lista, e]
+    if (await gravar(nova, modo, 'Embalagem salva')) setEditando(null)
+  }
+  const proximo = Math.max(0, ...lista.map((e) => e.numero)) + 1
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className='text-base'>Embalagens</CardTitle>
-        <CardDescription>
-          Os envelopes e caixas que você usa. A Separação sugere, por pacote, a menor que comporta o peso e as medidas dos produtos;
-          o número aparece dentro do ícone. No envelope, a altura é a espessura que ele aguenta cheio.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className='flex flex-col gap-3'>
-        {isLoading ? <Skeleton className='h-40 w-full' /> : (
-          <div className='overflow-x-auto'>
-            <table className='w-full min-w-[640px] text-sm'>
-              <thead className='text-xs text-muted-foreground'>
-                <tr className='text-start'>
-                  <th className='pb-2 text-start font-medium'>Ícone</th>
-                  <th className='pb-2 text-start font-medium'>Nº</th>
-                  <th className='pb-2 text-start font-medium'>Tipo</th>
-                  <th className='pb-2 text-start font-medium'>Nome</th>
-                  <th className='pb-2 text-start font-medium'>Comp. × Larg. × Alt. (cm)</th>
-                  <th className='pb-2 text-start font-medium'>Peso máx. (kg)</th>
-                  <th className='pb-2'><span className='sr-only'>Remover</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {linhas.map((l, i) => (
-                  <tr key={i} className='border-t'>
-                    <td className='py-2 pe-2'><DesenhoEmbalagem tipo={l.tipo} numero={l.numero || '?'} /></td>
-                    <td className='py-2 pe-2'><Input aria-label='Número' inputMode='numeric' className='w-14' value={l.numero} onChange={(e) => mudar(i, 'numero', e.target.value)} /></td>
-                    <td className='py-2 pe-2'>
-                      <Select value={l.tipo} onValueChange={(v) => mudar(i, 'tipo', v)}>
-                        <SelectTrigger aria-label='Tipo' className='w-28'><SelectValue /></SelectTrigger>
-                        <SelectContent><SelectItem value='envelope'>Envelope</SelectItem><SelectItem value='caixa'>Caixa</SelectItem></SelectContent>
-                      </Select>
-                    </td>
-                    <td className='py-2 pe-2'><Input aria-label='Nome' className='min-w-28' value={l.nome} onChange={(e) => mudar(i, 'nome', e.target.value)} /></td>
-                    <td className='py-2 pe-2'>
-                      <div className='flex items-center gap-1'>
-                        <Input aria-label='Comprimento (cm)' inputMode='decimal' className='w-14' value={l.c} onChange={(e) => mudar(i, 'c', e.target.value)} />×
-                        <Input aria-label='Largura (cm)' inputMode='decimal' className='w-14' value={l.l} onChange={(e) => mudar(i, 'l', e.target.value)} />×
-                        <Input aria-label='Altura (cm)' inputMode='decimal' className='w-14' value={l.a} onChange={(e) => mudar(i, 'a', e.target.value)} />
-                      </div>
-                    </td>
-                    <td className='py-2 pe-2'><Input aria-label='Peso máximo (kg)' inputMode='decimal' className='w-16' value={l.peso} onChange={(e) => mudar(i, 'peso', e.target.value)} /></td>
-                    <td className='py-2 text-end'>
-                      <Button variant='ghost' size='icon' aria-label={`Remover ${l.nome || 'embalagem'}`} disabled={linhas.length <= 1} onClick={() => setLinhas((ls) => ls.filter((_, j) => j !== i))}><Trash2 className='size-4' /></Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+    <div className='flex flex-col gap-4'>
+      <Card>
+        <CardHeader className='flex flex-row items-start justify-between gap-4'>
+          <div className='flex flex-col gap-1.5'>
+            <CardTitle className='text-base'>Embalagens</CardTitle>
+            <CardDescription>Os envelopes e caixas que vocês têm. A Separação calcula, pelo tamanho e pela quantidade dos produtos, a menor que fecha o pacote.</CardDescription>
           </div>
-        )}
-        <div className='flex flex-wrap gap-2'>
-          <Button variant='outline' onClick={() => setLinhas((ls) => [...ls, { numero: proximo(), tipo: 'caixa', nome: '', c: '', l: '', a: '', peso: '' }])}><Plus className='size-4' /> Adicionar embalagem</Button>
-          <Button onClick={salvar} disabled={salvando || !linhas.length}>{salvando ? 'Salvando…' : 'Salvar embalagens'}</Button>
-        </div>
-      </CardContent>
-    </Card>
+          <Button variant='outline' onClick={() => setEditando(vazio(proximo))} disabled={isLoading}><Plus className='size-4' /> Adicionar embalagem</Button>
+        </CardHeader>
+        <CardContent>
+          {isLoading ? (
+            <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-3'>{[0, 1, 2].map((i) => <Skeleton key={i} className='h-28' />)}</div>
+          ) : (
+            <ul className='grid gap-3 sm:grid-cols-2 lg:grid-cols-3'>
+              {lista.map((e) => (
+                <li key={e.numero} className='flex h-full items-center gap-4 rounded-lg border p-4'>
+                  <DesenhoEmbalagem tipo={e.tipo} sigla={e.sigla} tamanho='grande' />
+                  <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
+                    <span className='truncate font-medium'>{e.nome}</span>
+                    <span className='text-xs text-muted-foreground tabular-nums'>{medidasTexto(e)}</span>
+                    <span className='text-xs text-muted-foreground'>{e.peso_max != null ? `Até ${br(e.peso_max)} kg` : 'Sem limite de peso'}</span>
+                  </div>
+                  <div className='flex flex-col gap-1'>
+                    <Button variant='ghost' size='icon' aria-label={`Editar ${e.nome}`} onClick={() => setEditando(paraRascunho(e))}><Pencil className='size-4' /></Button>
+                    <Button variant='ghost' size='icon' aria-label={`Remover ${e.nome}`} disabled={lista.length <= 1 || salvando}
+                      onClick={() => gravar(lista.filter((x) => x.numero !== e.numero), modo, `${e.nome} removida`)}><Trash2 className='size-4' /></Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className='text-base'>Quando não fecha em nenhuma</CardTitle>
+          <CardDescription>Pedido grande ou atacado, ou produto maior que o maior envelope.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <RadioGroup value={modo} onValueChange={(v) => gravar(lista, v as QuandoNaoCabe, 'Preferência salva')} className='grid gap-3 sm:grid-cols-2'>
+            {([['caixa', 'Caixa no tamanho calculado', 'O sistema soma os produtos e mostra as medidas da caixa (com 2 cm de folga em cada lado).', 'caixa', 'CX'],
+              ['maior', 'Maior envelope, em mais volumes', 'Divide o pedido em quantos envelopes maiores forem precisos (×2, ×3…). Se nem 1 unidade couber, vai para caixa.', 'envelope', 'G']] as const)
+              .map(([valor, titulo, detalhe, tipo, sigla]) => (
+                <Label key={valor} htmlFor={`modo-${valor}`} className={`flex h-full cursor-pointer items-start gap-3 rounded-lg border p-4 ${modo === valor ? 'border-primary bg-primary/5' : ''}`}>
+                  <RadioGroupItem id={`modo-${valor}`} value={valor} className='mt-1' />
+                  <span className='flex flex-col gap-1'>
+                    <span className='flex items-center gap-2 font-medium'><DesenhoEmbalagem tipo={tipo} sigla={sigla} volumes={valor === 'maior' ? 2 : 1} />{titulo}</span>
+                    <span className='text-xs font-normal text-muted-foreground'>{detalhe}</span>
+                  </span>
+                </Label>
+              ))}
+          </RadioGroup>
+          <details className='mt-4 text-xs text-muted-foreground'>
+            <summary className='cursor-pointer'>Como o sistema calcula</summary>
+            <p className='mt-2'>Envelope plano: largura do envelope ≥ largura do pacote + altura do pacote + 2,5 cm; comprimento do envelope ≥ comprimento do pacote + altura + 5 cm (regra dos fabricantes de envelope de segurança). Com várias unidades, testa as arrumações lado a lado e em camadas e fica com a que cabe no menor envelope.</p>
+            <p className='mt-1'>O tamanho de cada produto vem do anúncio (pedido do TikTok, API do Mercado Livre) ou da medida que vocês informam no "?" da Separação; a medida de vocês vale mais.</p>
+          </details>
+        </CardContent>
+      </Card>
+
+      {editando && <DialogoEmbalagem key={editando.numero + editando.nome} aberto inicial={editando} aoFechar={() => setEditando(null)} aoSalvar={salvarRascunho} salvando={salvando} />}
+    </div>
   )
 }

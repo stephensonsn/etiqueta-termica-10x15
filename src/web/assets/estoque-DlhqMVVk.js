@@ -1,1 +1,0 @@
-import{t as e}from"./embutida-cF6zMDnu.js";import{B as t}from"./index-BMnTc3VS.js";var n=t(),r=()=>(0,n.jsx)(e,{titulo:`Estoque`,descricao:`Etiquetas de produto, loja e leitor de código de barras`,endereco:`/estoque`});export{r as component};

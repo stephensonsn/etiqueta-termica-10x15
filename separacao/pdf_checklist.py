@@ -48,57 +48,69 @@ def fontes():
 
 
 class Check(Flowable):
-    def __init__(self):
+    def __init__(self, marcado=False):
         super().__init__()
         self.width = self.height = 11
+        self.marcado = marcado
 
     def draw(self):
         self.canv.setStrokeColor(INK)
         self.canv.setLineWidth(.8)
         self.canv.rect(0, 0, 11, 11, stroke=1, fill=0)
+        if self.marcado:  # já conferido e entregue (reimpressão do dia)
+            self.canv.setLineWidth(1.3)
+            self.canv.lines([(2.2, 2.2, 8.8, 8.8), (2.2, 8.8, 8.8, 2.2)])
 
 
 class IconeEmbalagem(Flowable):
-    """Envelope ou caixa com o número da embalagem dentro; "×N" ao lado quando vai em mais de um volume.
-    Sem dado de algum produto: quadro tracejado com "?" (escolher na tela da Separação)."""
+    """Ícone da embalagem calculada para o pacote: envelope de segurança (corpo com a faixa adesiva em cima)
+    ou caixa, com a sigla dentro (P, M, G, CX). "×N" ao lado quando vai em mais de um volume; caixa sob
+    medida leva as medidas embaixo. Sem medida de algum produto: quadro tracejado com "?"."""
 
     def __init__(self, emb, fonte):
         super().__init__()
         self.emb, self.fonte = emb or {}, fonte
         self.volumes = self.emb.get('volumes') or 1
-        self.width, self.height = (46 if self.volumes > 1 else 30), 19
+        self.medidas = self.emb.get('medidas') if not self.emb.get('faltam') else None
+        self.width = 46 if self.volumes > 1 else 30
+        self.height = 27 if self.medidas else 19
 
     def wrap(self, *_):
         return self.width, self.height
 
     def draw(self):
         c, e = self.canv, self.emb
+        base = 8 if self.medidas else 0
         c.setStrokeColor(INK)
         c.setFillColor(INK)
         c.setLineWidth(1)
-        texto = str(e.get('numero') or '?')
-        if not e.get('numero'):
+        desconhecida = bool(e.get('faltam')) or not e.get('tipo')
+        texto = '?' if desconhecida else str(e.get('sigla') or e.get('numero') or '?')
+        if desconhecida:
             c.setDash(2, 1.5)
-            c.rect(2, 1, 26, 16, stroke=1, fill=0)
+            c.rect(2, base + 1, 26, 16, stroke=1, fill=0)
             c.setDash()
-            cx, cy = 15, 5.2
+            cx, cy = 15, base + 5.2
         elif e.get('tipo') == 'envelope':
-            c.rect(1, 1, 28, 16, stroke=1, fill=0)
-            c.setLineWidth(.6)
-            c.lines([(1, 17, 15, 11.5), (15, 11.5, 29, 17)])  # aba
-            cx, cy = 15, 3.2
+            c.rect(4, base + 0.5, 22, 18, stroke=1, fill=0)   # corpo do envelope, em pé como o da foto
+            c.rect(4, base + 15, 22, 3.5, stroke=0, fill=1)    # faixa adesiva
+            cx, cy = 15, base + 4.5
         else:
-            c.rect(1, 1, 22, 13, stroke=1, fill=0)        # frente
-            c.lines([(1, 14, 6, 18), (6, 18, 28, 18), (28, 18, 28, 5), (28, 5, 23, 1), (23, 14, 28, 18)])
-            cx, cy = 12, 4.3
-        c.setFont(self.fonte, 8.5 if len(texto) < 2 else 7.5)
+            c.rect(1, base + 1, 22, 13, stroke=1, fill=0)      # frente
+            c.lines([(1, base + 14, 6, base + 18), (6, base + 18, 28, base + 18), (28, base + 18, 28, base + 5),
+                     (28, base + 5, 23, base + 1), (23, base + 14, 28, base + 18)])
+            cx, cy = 12, base + 4.3
+        c.setFont(self.fonte, 8.5 if len(texto) < 2 else 7)
         c.drawCentredString(cx, cy, texto)
         if self.volumes > 1:
             c.setFont(self.fonte, 9)
-            c.drawString(31, 5, f'\u00d7{self.volumes}')
+            c.drawString(31, base + 5, f'\u00d7{self.volumes}')
+        if self.medidas:
+            c.setFont(self.fonte, 6.3)
+            c.drawString(0, 1, '\u00d7'.join(str(int(m)) for m in self.medidas))
 
 
-def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None):
+def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=()):
     if len({(i['group'], i.get('final')) for i in itens if i.get('final')}) != len({i.get('final') for i in itens if i.get('final')}):
         itens = finais_unicos([dict(i) for i in itens])
     if not itens:
@@ -190,7 +202,7 @@ def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None):
         referencia = ('SKU: ' + item['sku'] if item['sku'] else
                       ('Anúncio: ' if item['channel'] == 'Mercado Livre' else 'ID SKU: ') + (item['product_id'] or 'não informado'))
         detalhe = ' · '.join(x for x in (seguro(item['variation']) if item['variation'] else '', seguro(referencia)) if x)
-        dados.append([celula, rotulo, [p(seguro(item['title'])), p(detalhe, pequeno)], p(str(item['quantity']), numero), Check(), Check()])
+        dados.append([celula, rotulo, [p(seguro(item['title'])), p(detalhe, pequeno)], p(str(item['quantity']), numero), Check(item['id'] in marcados), Check(item['id'] in marcados)])
         linha = len(dados) - 1
         if indices[chave] % 2:
             comandos.append(('BACKGROUND', (0, linha), (-1, linha), colors.HexColor('#F1F5F6')))
