@@ -178,7 +178,6 @@ def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=(), moda
             return '<b>DESPACHO ATRASADO</b>'
         return 'Despachar: <b>hoje</b>' if data == hoje_iso else f'Despachar: {data[8:]}/{data[5:7]}'
     modalidades = modalidades or {}
-    usadas = [m for m in MODALIDADES if any(modalidades.get(str(i.get('code'))) == m for i in itens)]
 
     def modalidade(item):
         m = modalidades.get(str(item.get('code')))
@@ -264,10 +263,6 @@ def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=(), moda
     comandos += [('LINEBEFORE', (4, 0), (5, 0), .9, colors.white), ('BOX', (0, 0), (-1, -1), .6, MUTED)]
     tabela.setStyle(TableStyle(comandos))
     historia += [tabela, Spacer(1, 6), p('Separado e embalado por: ____________________ &nbsp; Despachado por: ____________________ &nbsp; Hora: ________', pequeno)]
-    legenda = ParagraphStyle('legenda', parent=pequeno, leading=11)
-    if usadas:  # o que é cada modalidade do Mercado Livre que aparece na folha
-        historia += [Spacer(1, 4), p('<br/>'.join(f'<font color="{COR_MODALIDADE[m]}"><b>{m}</b></font>:{MODALIDADES[m].split(":", 1)[1]}' for m in usadas), legenda)]
-
     def rodape(canvas, doc):
         canvas.setStrokeColor(LINE)
         canvas.line(LADO, RODAPE + 3 * mm, A4[0] - LADO, RODAPE + 3 * mm)
