@@ -572,6 +572,45 @@
     log(`Impresso de novo (não tinha saído na térmica): ${linhas.map((i) => 'pedido …' + i.pedido.slice(-6)).join(', ')}`);
   }
 
+  // ---------- vigia leve (05/12/2026) ----------
+  // Recarregar Pedidos a cada minuto baixa ~250 arquivos; com Wi-Fi instável o TikTok dava "falha ao
+  // carregar". Entre as rodadas a página fica parada e a automação consulta só a lista "Para enviar"
+  // pela API (1 chamada por minuto). Recarrega e roda a rodada completa só quando a lista mudou
+  // (pedido novo, saiu, NF-e ou etiqueta mudou), quando uma etiqueta não saiu na térmica, a cada
+  // 15 min por garantia, ou quando a API falhou 3 vezes seguidas (volta ao jeito antigo, nunca fica cega).
+  const VIGIA_TETO = 15 * 60 * 1000;
+  const VIGIA_FALHAS = 3;
+  const TAB_PARA_ENVIAR = '101';
+  // impressão digital da lista: id + status + ações (ordenadas: o TikTok embaralha) + etiqueta
+  async function digitalDaLista() {
+    try {
+      const corpo = { search_condition: { condition_list: { search_tab: { value: [TAB_PARA_ENVIAR] } } }, offset: 0, count: 50, sort_info: '1', search_cursor: '', pagination_type: 0 };
+      const r = await fetch('/api/fulfillment/order/list?aid=4068&locale=pt-BR', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
+      const j = await r.json();
+      if (!j || j.code !== 0 || !j.data) return null;
+      const linhas = (j.data.main_orders || []).map((o) => [String(o.main_order_id), JSON.stringify(o.order_status_module || null),
+        JSON.stringify(((o.action_module || {}).action_list || []).slice().sort((a, b) => a - b)), JSON.stringify(o.print_label_module || null)].join('|')).sort();
+      return `${Number(j.data.total_count) || 0}\n${linhas.join('\n')}`;
+    } catch (_) { return null; }
+  }
+  // devolve o motivo de voltar a recarregar: mudou, reimprimir, teto, falhou ou desligada
+  async function vigiar(base, inicio, ativo = ligado) {
+    let falhas = 0;
+    for (;;) {
+      await esperar(INTERVALO);
+      if (!ativo()) return 'desligada';
+      if (Date.now() - inicio >= VIGIA_TETO) return 'teto';
+      const falta = await faltandoImprimir(3 * 60 * 1000);
+      if (falta && falta.length) return 'reimprimir';
+      const d = await digitalDaLista();
+      if (d === null) { if (++falhas >= VIGIA_FALHAS) return 'falhou'; continue; }
+      falhas = 0;
+      if (base === null) base = d;
+      else if (d !== base) return 'mudou';
+      desenhar(`Tudo em dia. Vigiando pela API, sem recarregar (última conferência ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}).`);
+    }
+  }
+
   // ---------- rodada ----------
   let rodando = false;
   let emitiuAgora = false;
@@ -593,6 +632,7 @@
       return;
     }
     rodando = true;
+    let rodadaOk = false;
     try {
       desenhar('Conferindo pedidos…');
       // 0) etiqueta criada há 3 min ou mais e que não saiu na térmica: vai reimprimir
@@ -683,13 +723,19 @@
       // nada novo não vira linha no histórico (só a frase de estado abaixo): o histórico é só do que aconteceu
       avisarTravados(avisos.length >= 3 ? avisos : null); // lentidão isolada não acende o vermelho
       desenhar(fraseRodada(emitiuAgora, conferencia, new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })));
+      rodadaOk = conferencia === 'ok';
     } catch (e) {
       log('Parei: ' + e.message);
       avisarTravados([e.message]);
       desenhar('Parou nesta rodada: ' + e.message + '. Tenta de novo em 1 minuto.');
     } finally {
       rodando = false;
-      esperar(emitiuAgora ? RAPIDO : INTERVALO).then(() => { if (ligado()) irPedidos(); });
+      // NF-e saindo ou rodada com problema: recarrega como antes; tudo em dia: vigia leve pela API
+      if (emitiuAgora || !rodadaOk) esperar(emitiuAgora ? RAPIDO : INTERVALO).then(() => { if (ligado()) irPedidos(); });
+      else {
+        const inicio = Date.now();
+        digitalDaLista().then((base) => vigiar(base, inicio)).then((motivo) => { if (ligado() && motivo !== 'desligada') irPedidos(); });
+      }
     }
   }
   // estado global: carrega e acompanha (desligar em outra aba ou no ícone para esta na hora)
@@ -731,5 +777,5 @@
     } catch (_) { /* extensão recarregada */ }
   }
   // testes automáticos (teste/ambiente-extensao.js): expõe as funções puras; no Chrome não existe __TESTE__
-  if (globalThis.__TESTE__) globalThis.__teste = { semResolvidos, PELO_ICONE, donaSumiu, ORFA, meuId, listaCarregada, contador, linhasDePedido, statusNfe, emitirNfeApi, faltandoImprimir, produtosDe, publicar, URL_PRODUTO, atualizarTravados, fraseRodada, aConferir, lerConferir, travados, feitos, URL_PEDIDOS, URL_COLETA, aguardandoColeta, recente };
+  if (globalThis.__TESTE__) globalThis.__teste = { semResolvidos, PELO_ICONE, donaSumiu, ORFA, meuId, listaCarregada, contador, linhasDePedido, statusNfe, emitirNfeApi, faltandoImprimir, produtosDe, publicar, URL_PRODUTO, atualizarTravados, fraseRodada, aConferir, lerConferir, travados, feitos, URL_PEDIDOS, URL_COLETA, aguardandoColeta, recente, digitalDaLista, vigiar, VIGIA_TETO };
 })();
