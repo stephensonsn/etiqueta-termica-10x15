@@ -3,6 +3,7 @@
 // ou automação que parou (Mercado Livre na ponte; TikTok avisa por mensagem desta extensão).
 'use strict';
 const PONTE = 'http://127.0.0.1:9100';
+try { importScripts('robo-tiktok.js'); } catch (_) { /* ambiente de teste sem importScripts */ }
 
 async function atualizar() {
   let lista;
@@ -201,7 +202,10 @@ chrome.storage.onChanged.addListener((m, area) => {
 const ORIGENS_ML = ['https://vendedores.mercadolivre.com.br/*', 'https://myaccount.mercadolivre.com.br/*'];
 async function temAcessoMl() { try { return await chrome.permissions.contains({ origins: ORIGENS_ML }); } catch (_) { return true; } }
 async function pulso() {
-  const { ttAuto, ttAutoEm, ttConferencia, ttFiscais, mlAuto, mlFiscais } = await chrome.storage.local.get(['ttAuto', 'ttAutoEm', 'ttConferencia', 'ttFiscais', 'mlAuto', 'mlFiscais']);
+  const { ttAuto, ttAutoEm, ttConferencia, ttFiscais: fiscaisAba, ttRobo, mlAuto, mlFiscais } = await chrome.storage.local.get(['ttAuto', 'ttAutoEm', 'ttConferencia', 'ttFiscais', 'ttRobo', 'mlAuto', 'mlFiscais']);
+  // pedidos travados por cadastro: os da aba e os do robô sem aba (um pedido só uma vez)
+  const roboFiscais = Object.entries((ttRobo && ttRobo.travados) || {}).map(([pedido, t]) => ({ pedido, motivo: t.motivo || '', quando: t.quando || 0, produtos: [] }));
+  const ttFiscais = [...(Array.isArray(fiscaisAba) ? fiscaisAba : []), ...roboFiscais.filter((r) => !(fiscaisAba || []).some((f) => f.pedido === r.pedido))];
   const corpo = {
     automacao: !!(ttAuto && ttAuto.dono), automacaoEm: Number(ttAutoEm) || 0, sinalAba: (ttAuto && Number(ttAuto.quando)) || 0,
     conferencia: (ttConferencia && ttConferencia.res) || '', fiscais: Array.isArray(ttFiscais) ? ttFiscais.slice(0, 50) : [],
@@ -271,6 +275,32 @@ async function versaoNova(agora = Date.now()) {
     return true;
   } catch (_) { return false; }
 }
+
+// ---------- robô do TikTok sem aba (06/12/2026, robo-tiktok.js) ----------
+// Com a impressão automática do TikTok ligada, a cada minuto emite a NF-e e imprime pela API, sem aba.
+// Pedidos de impressão à mão (painel da ponte) chegam por /api/tiktok/robo-imprimir.
+const roboTT = globalThis.RoboTikTok ? globalThis.RoboTikTok.criarRobo({
+  fetch: (...a) => fetch(...a),
+  ler: async (k) => (await chrome.storage.local.get(k))[k],
+  gravar: (o) => chrome.storage.local.set(o),
+  agora: () => Date.now(),
+  esperar: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+}) : null;
+async function rodadaRobo() {
+  if (!roboTT) return;
+  const { ttAuto } = await chrome.storage.local.get('ttAuto');
+  if (!(ttAuto && ttAuto.dono)) return; // desligada: o robô também para
+  let imprimir = [];
+  try { const r = await fetch(`${PONTE}/api/tiktok/robo-imprimir`, { cache: 'no-store' }); imprimir = ((await r.json()) || {}).rastreios || []; } catch (_) { /* ponte fora */ }
+  await roboTT.rodada({ imprimir, forcar: imprimir.length > 0 }).catch(() => {});
+}
+chrome.alarms.create('roboTiktok', { periodInMinutes: 1 });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'roboTiktok') rodadaRobo(); });
+// gravador passivo (captura.js): chamadas de criação de etiqueta feitas pela aba, para o robô aprender
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg || msg.tipo !== 'roboCaptura' || !Array.isArray(msg.linhas)) return;
+  fetch(`${PONTE}/api/tiktok/robo-log`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ captura: msg.linhas.slice(0, 10) }) }).catch(() => {});
+});
 
 chrome.alarms.create('pendencias', { periodInMinutes: 1 });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pendencias') { versaoNova().then((nova) => { if (nova) return; atualizar(); garantirAbaAuto().then(agruparLojas); pulso().catch(() => {}); }); } });

@@ -63,9 +63,14 @@ async function desenharTikTok() {
     };
     return;
   }
-  const { ttAuto } = await chrome.storage.local.get('ttAuto');
+  const { ttAuto, ttRobo } = await chrome.storage.local.get(['ttAuto', 'ttRobo']);
   const lig = !!(ttAuto && ttAuto.dono);
-  est.textContent = lig ? 'Ligada: emite a nota e imprime os pedidos novos, na aba do grupo Automação.' : 'Desligada: não emite nota nem imprime.';
+  // robô sem aba (robo-tiktok.js): em dia ou o motivo de a aba ter assumido
+  const hm = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const robo = !lig || !ttRobo ? '' : ttRobo.saude === 'ok' && Date.now() - (Number(ttRobo.em) || 0) < 3 * 60 * 1000
+    ? ` Robô sem aba: em dia (última conferência ${hm(ttRobo.em)}).`
+    : ttRobo.saude === 'falhou' ? ` Robô sem aba parado: ${ttRobo.motivo || 'sem resposta do TikTok'}; a aba faz tudo.` : '';
+  est.textContent = (lig ? 'Ligada: emite a nota e imprime os pedidos novos, na aba do grupo Automação.' : 'Desligada: não emite nota nem imprime.') + robo;
   bt.textContent = lig ? 'Desligar' : 'Ligar';
   bt.classList.add(lig ? 'desl' : 'prim');
   bt.onclick = async () => {
@@ -75,7 +80,7 @@ async function desenharTikTok() {
     desenharTikTok();
   };
 }
-try { chrome.storage.onChanged.addListener((m, a) => { if (a === 'local' && m.ttAuto) desenharTikTok(); }); } catch (_) { /* nada */ }
+try { chrome.storage.onChanged.addListener((m, a) => { if (a === 'local' && (m.ttAuto || m.ttRobo)) desenharTikTok(); }); } catch (_) { /* nada */ }
 desenharTikTok();
 
 // ---------- monitor de status (quadrinho na página do TikTok) ----------

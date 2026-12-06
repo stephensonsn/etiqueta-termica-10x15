@@ -44,6 +44,37 @@
     return clicar.call(this);
   };
 
+  // Gravador passivo (06/12/2026): o robô sem aba ainda não cria etiqueta. Quando a aba cria uma
+  // ("Criar e imprimir etiqueta"), registra o corpo e a resposta das chamadas de envio para o robô
+  // aprender o formato. Só observa: a chamada da página segue igual, e qualquer erro aqui é ignorado.
+  const ROTA_ENVIO = /\/api\/(v\d\/)?fulfillment\/(na\/)?(shipping\/(send_by_platform|send_by_seller)\/rts|package_view\/unit\/shipping\/(create_label|arrange_shipment)|shipping\/label\/status|shipping\/package\/calc|shipping\/platform_label\/shipping_service|shipping\/options)/;
+  const gravar = (url, corpo, resposta) => {
+    try { window.postMessage({ __etiqueta: 'rede', url: String(url).slice(0, 300), corpo: String(corpo || '').slice(0, 20000), resposta: String(resposta || '').slice(0, 20000) }, location.origin); } catch (_) { /* nada */ }
+  };
+  try {
+    const fetchOriginal = window.fetch;
+    window.fetch = function (entrada, init) {
+      const p = fetchOriginal.apply(this, arguments);
+      try {
+        const url = typeof entrada === 'string' ? entrada : (entrada && entrada.url) || '';
+        if (ROTA_ENVIO.test(url)) p.then((r) => r.clone().text()).then((t) => gravar(url, init && init.body, t)).catch(() => {});
+      } catch (_) { /* nada */ }
+      return p;
+    };
+    const abrir = XMLHttpRequest.prototype.open;
+    const enviar = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function (metodo, url) { try { this.__etiquetaUrl = String(url || ''); } catch (_) { /* nada */ } return abrir.apply(this, arguments); };
+    XMLHttpRequest.prototype.send = function (corpo) {
+      try {
+        if (ROTA_ENVIO.test(this.__etiquetaUrl || '')) {
+          const url = this.__etiquetaUrl;
+          this.addEventListener('loadend', () => { try { gravar(url, typeof corpo === 'string' ? corpo : '', typeof this.responseText === 'string' ? this.responseText : ''); } catch (_) { /* nada */ } });
+        }
+      } catch (_) { /* nada */ }
+      return enviar.apply(this, arguments);
+    };
+  } catch (_) { /* nada */ }
+
   // resposta da extensão: ok = a ponte recebeu; senão baixa como antes
   window.addEventListener('message', (e) => {
     const d = e.data;

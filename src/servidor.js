@@ -123,6 +123,7 @@ const STATUS_OK = (() => {
 
 // ---------- app do painel (React, build em src/web) ----------
 const WEB = path.join(__dirname, 'web');
+const roboImprimir = new Set(); // rastreios do TikTok que o robô da extensão imprime na próxima rodada
 const ROTAS_APP = new Set(['/', '/fila', '/separacao', '/estoque', '/mercado-livre', '/impressora', '/impressora/configurar', '/configuracoes']);
 const TIPOS = { '.html': 'text/html;charset=UTF-8', '.js': 'text/javascript;charset=UTF-8', '.css': 'text/css;charset=UTF-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2' };
 const SEGURANCA = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'no-referrer' };
@@ -182,7 +183,7 @@ const servidor = http.createServer(async (req, res) => {
       const host = (req.headers.host || '').toLowerCase();
       const proprio = [`127.0.0.1:${cfg.porta}`, `localhost:${cfg.porta}`];
       // a extensão do Chrome (ícone de pendências) só pode ler e avisar pendências; o resto é só do painel
-      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso' || rota === '/api/ml/impressos' || rota === '/api/automacao/abertos' || rota === '/api/ml/compradores' || rota === '/api/produtos/medidas');
+      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso' || rota === '/api/ml/impressos' || rota === '/api/automacao/abertos' || rota === '/api/ml/compradores' || rota === '/api/produtos/medidas' || rota === '/api/tiktok/robo-log' || rota === '/api/tiktok/robo-imprimir');
       if (!proprio.includes(host) || (origem && !daExtensao && !proprio.map((x) => `http://${x}`).includes(origem))) {
         res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('acesso negado');
       }
@@ -259,6 +260,24 @@ const servidor = http.createServer(async (req, res) => {
       if (req.method === 'GET' && rota === '/api/pendencias') return json({ pendencias: pendencias() });
       if (req.method === 'GET' && rota === '/api/saude/detalhe') return json(watchdog.detalhe());
       if (req.method === 'GET' && rota === '/api/pendencias-fiscais') return json(pendenciasFiscais());
+      // robô do TikTok sem aba: pedidos de impressão à mão (por rastreio), entregues uma vez só
+      if (req.method === 'GET' && rota === '/api/tiktok/robo-imprimir') { const lista = [...roboImprimir]; if (daExtensao) roboImprimir.clear(); return json({ rastreios: lista }); }
+      if (req.method === 'POST' && rota === '/api/tiktok/robo-imprimir' && !daExtensao) {
+        const { rastreios } = JSON.parse(await corpo(req) || '{}');
+        for (const r of (Array.isArray(rastreios) ? rastreios : []).map(String).filter((x) => /^[0-9A-Z]{8,30}$/.test(x)).slice(0, 20)) roboImprimir.add(r);
+        log(`robô TikTok: impressão à mão pedida para ${[...roboImprimir].join(', ')}`);
+        return json({ rastreios: [...roboImprimir] });
+      }
+      if (req.method === 'POST' && rota === '/api/tiktok/robo-log') {
+        // log do robô (uma linha por passo, com data e hora) e o gravador passivo da criação de etiqueta
+        const b = JSON.parse(await corpo(req, 2 * 1024 * 1024) || '{}');
+        const pasta = path.join(require('./impressora').DADOS, 'logs');
+        const linhas = (Array.isArray(b.linhas) ? b.linhas : []).map((l) => String(l).replace(/[\r\n]+/g, ' ').slice(0, 500)).slice(0, 100);
+        if (linhas.length) fs.appendFileSync(path.join(pasta, 'robo-tiktok.log'), linhas.join('\n') + '\n');
+        const cap = (Array.isArray(b.captura) ? b.captura : []).slice(0, 10).map((c) => JSON.stringify({ quando: new Date().toISOString(), ...c }).slice(0, 60000));
+        if (cap.length) fs.appendFileSync(path.join(pasta, 'robo-tiktok-captura.jsonl'), cap.join('\n') + '\n');
+        return json({ ok: true });
+      }
       if (req.method === 'GET' && rota === '/api/tiktok/impressos') return json({ rastreios: require('./impressora').rastreiosImpressosTikTok() });
       if (req.method === 'GET' && rota === '/api/ml/impressos') {
         // envios do ML já impressos: a lista própria (3 dias) mais o histórico da fila (o que veio antes dela)

@@ -93,6 +93,12 @@
       });
     } catch (_) { responder(false); } // extensão recarregada: a página baixa como antes
   }
+  // gravador passivo do captura.js: manda para a ponte (logs/robo-tiktok-captura.jsonl)
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (e.source !== window || !d || d.__etiqueta !== 'rede') return;
+    try { chrome.runtime.sendMessage({ tipo: 'roboCaptura', linhas: [{ url: d.url, corpo: d.corpo, resposta: d.resposta }] }); } catch (_) { /* extensão recarregada */ }
+  });
   window.addEventListener('message', (e) => {
     const d = e.data;
     if (e.source !== window || !d || d.__etiqueta !== 'arquivo' || typeof d.conteudo !== 'string') return;

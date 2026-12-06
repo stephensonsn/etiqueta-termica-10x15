@@ -572,6 +572,11 @@
     log(`Impresso de novo (não tinha saído na térmica): ${linhas.map((i) => 'pedido …' + i.pedido.slice(-6)).join(', ')}`);
   }
 
+  // robô do TikTok sem aba (background, robo-tiktok.js) rodou com sucesso nos últimos 3 min?
+  async function roboEmDia(agora = Date.now()) {
+    try { const est = (await chrome.storage.local.get('ttRobo')).ttRobo; return !!est && est.saude === 'ok' && agora - (Number(est.em) || 0) < 3 * 60 * 1000; } catch (_) { return false; }
+  }
+
   // ---------- vigia leve (05/12/2026) ----------
   // Recarregar Pedidos a cada minuto baixa ~250 arquivos; com Wi-Fi instável o TikTok dava "falha ao
   // carregar". Entre as rodadas a página fica parada e a automação consulta só a lista "Para enviar"
@@ -600,7 +605,7 @@
       await esperar(INTERVALO);
       if (!ativo()) return 'desligada';
       if (Date.now() - inicio >= VIGIA_TETO) return 'teto';
-      const falta = await faltandoImprimir(3 * 60 * 1000);
+      const falta = (await roboEmDia()) ? [] : await faltandoImprimir(3 * 60 * 1000); // robô em dia reimprime sozinho
       if (falta && falta.length) return 'reimprimir';
       const d = await digitalDaLista();
       if (d === null) { if (++falhas >= VIGIA_FALHAS) return 'falhou'; continue; }
@@ -636,7 +641,9 @@
     try {
       desenhar('Conferindo pedidos…');
       // 0) etiqueta criada há 3 min ou mais e que não saiu na térmica: vai reimprimir
-      const falta = await faltandoImprimir(3 * 60 * 1000);
+      // robô sem aba em dia (robo-tiktok.js): ele emite a NF-e e reimprime; esta aba só cria a etiqueta
+      const robo = await roboEmDia();
+      const falta = robo ? [] : await faltandoImprimir(3 * 60 * 1000);
       conferencia = falta === null ? 'sem-ponte' : 'ok';
       publicar({ ttConferencia: { res: conferencia, quando: Date.now() } });
       if (falta && falta.length) {
@@ -652,7 +659,7 @@
       //     outro caminho): entra na conferência e é impresso na próxima rodada (até 3 tentativas)
       let conferirLogo = false;
       const coleta = linhasDePedido().filter((i) => aguardandoColeta(i.linha) && recente(i.linha) && !lerConferir()[i.pedido]).map((i) => i.pedido);
-      if (coleta.length) {
+      if (coleta.length && !robo) {
         const ponte = await impressosNaPonte();
         let rast = null; try { rast = ponte ? await rastreiosDe(coleta) : null; } catch (_) { rast = null; }
         if (ponte && rast) {
@@ -684,7 +691,7 @@
       if (semProduto.length) { const pr = await produtosDe(semProduto); for (const id of semProduto) if (pr[id]) trav[id].produtos = pr[id]; }
       // travado há 5 min ou mais (ou o produto acabou de ser salvo): tenta de novo pela API
       const repetir = linhas.filter((i) => statusNfe(i.linha) === 'sem' && trav[i.pedido] && Date.now() - (trav[i.pedido].tentativa || trav[i.pedido].quando || 0) >= REPETIR_TRAVADO).map((i) => i.pedido);
-      const semNota = linhas.filter((i) => statusNfe(i.linha) === 'sem' && (!trav[i.pedido] || repetir.includes(i.pedido))).slice(0, MAX_POR_RODADA);
+      const semNota = robo ? [] : linhas.filter((i) => statusNfe(i.linha) === 'sem' && (!trav[i.pedido] || repetir.includes(i.pedido))).slice(0, MAX_POR_RODADA);
       let emitidas = 0;
       const avisos = [];
       // primeiro pela API (rápido, todos de uma vez); o que ela não resolver vai pelos cliques
@@ -777,5 +784,5 @@
     } catch (_) { /* extensão recarregada */ }
   }
   // testes automáticos (teste/ambiente-extensao.js): expõe as funções puras; no Chrome não existe __TESTE__
-  if (globalThis.__TESTE__) globalThis.__teste = { semResolvidos, PELO_ICONE, donaSumiu, ORFA, meuId, listaCarregada, contador, linhasDePedido, statusNfe, emitirNfeApi, faltandoImprimir, produtosDe, publicar, URL_PRODUTO, atualizarTravados, fraseRodada, aConferir, lerConferir, travados, feitos, URL_PEDIDOS, URL_COLETA, aguardandoColeta, recente, digitalDaLista, vigiar, VIGIA_TETO };
+  if (globalThis.__TESTE__) globalThis.__teste = { semResolvidos, PELO_ICONE, donaSumiu, ORFA, meuId, listaCarregada, contador, linhasDePedido, statusNfe, emitirNfeApi, faltandoImprimir, produtosDe, publicar, URL_PRODUTO, atualizarTravados, fraseRodada, aConferir, lerConferir, travados, feitos, URL_PEDIDOS, URL_COLETA, aguardandoColeta, recente, digitalDaLista, vigiar, VIGIA_TETO, roboEmDia };
 })();
