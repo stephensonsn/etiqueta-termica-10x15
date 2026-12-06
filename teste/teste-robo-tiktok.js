@@ -109,6 +109,9 @@ function tiktok(pedidosEm, extra = {}) {
   assert.equal(a.ponte.arquivos.length, 1);
   await a.robo.rodada({ forcar: true });
   assert.equal(a.ponte.arquivos.length, 1, 'antiga sem pedido à mão não imprime de novo');
+  // o mesmo pedido à mão chegando de novo (ponte que não apagou) não imprime outra vez dentro de 1 h
+  for (let i = 0; i < 5; i++) { a.passar(H); await a.robo.rodada({ imprimir: ['BR6'], forcar: true }); }
+  assert.equal(a.ponte.arquivos.length, 1, 'pedido à mão repetido imprime uma vez só');
 
   // 7) lista igual e nada pendente: só 1 chamada (a lista), sem detalhes
   a = ambiente({ impressos: ['BR7'], tiktok: tiktok((ag) => [pedido({ id: '7', nfe: 11, rastreio: 'BR7', etiquetaHa: 10 * H, agora: ag })]) });

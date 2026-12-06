@@ -261,7 +261,7 @@ const servidor = http.createServer(async (req, res) => {
       if (req.method === 'GET' && rota === '/api/saude/detalhe') return json(watchdog.detalhe());
       if (req.method === 'GET' && rota === '/api/pendencias-fiscais') return json(pendenciasFiscais());
       // robô do TikTok sem aba: pedidos de impressão à mão (por rastreio), entregues uma vez só
-      if (req.method === 'GET' && rota === '/api/tiktok/robo-imprimir') { const lista = [...roboImprimir]; if (daExtensao) roboImprimir.clear(); return json({ rastreios: lista }); }
+      if (req.method === 'GET' && rota === '/api/tiktok/robo-imprimir') { const lista = [...roboImprimir]; roboImprimir.clear(); return json({ rastreios: lista }); } // entrega uma vez só (o fetch do fundo da extensão vai sem Origin)
       if (req.method === 'POST' && rota === '/api/tiktok/robo-imprimir' && !daExtensao) {
         const { rastreios } = JSON.parse(await corpo(req) || '{}');
         for (const r of (Array.isArray(rastreios) ? rastreios : []).map(String).filter((x) => /^[0-9A-Z]{8,30}$/.test(x)).slice(0, 20)) roboImprimir.add(r);

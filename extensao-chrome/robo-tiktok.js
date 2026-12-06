@@ -144,7 +144,7 @@
     // ---------- rodada ----------
     async function rodada(opcoes = {}) {
       const est = (await amb.ler(ESTADO)) || {};
-      est.tentativas = est.tentativas || {}; est.travados = est.travados || {}; est.falhas = est.falhas || 0;
+      est.tentativas = est.tentativas || {}; est.travados = est.travados || {}; est.falhas = est.falhas || 0; est.manuais = est.manuais || {};
       if (est.rodandoDesde && agora() - est.rodandoDesde < 5 * 60 * 1000 && !opcoes.forcar) return 'ocupado';
       est.rodandoDesde = agora(); await amb.gravar({ [ESTADO]: est });
       let resultado = 'ok';
@@ -172,7 +172,11 @@
         if (semEtiqueta.length && digital(pedidos) !== est.digital) log(`NF-e pronta, etiqueta a criar pela aba de reserva: ${semEtiqueta.map((p) => 'pedido …' + p.id.slice(-6)).join(', ')}`);
         // 2) etiqueta criada que não saiu na térmica (ou pedido para imprimir já: opcoes.imprimir = rastreios)
         const ponte = await impressosNaPonte();
-        const pedidosJa = new Set(opcoes.imprimir || []);
+        // impressão à mão: uma vez por rastreio a cada 1 h, mesmo que o pedido chegue repetido (06/12: a ponte
+        // não apagava o pedido e a Veronica saiu várias vezes)
+        for (const k of Object.keys(est.manuais)) if (agora() - est.manuais[k] > 60 * 60 * 1000) delete est.manuais[k];
+        const pedidosJa = new Set((opcoes.imprimir || []).filter((r) => !est.manuais[r]));
+        for (const r of pedidosJa) est.manuais[r] = agora();
         const imprimirAgora = lista.filter((p) => p.rastreio && p.unidade && (pedidosJa.has(p.rastreio)
           || (!ponte.has(p.rastreio) && p.etiquetaEm && agora() - p.etiquetaEm >= MIN_IDADE_IMPRIMIR && agora() - p.etiquetaEm <= JANELA_IMPRIMIR)));
         for (const p of imprimirAgora.slice(0, 10)) {
