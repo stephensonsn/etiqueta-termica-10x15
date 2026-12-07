@@ -65,7 +65,7 @@ export function Arquivos() {
   const regras = data?.regras || []
   const ligadas = regras.filter((r) => r.ligada)
   const prox = ligadas.map((r) => ({ r, t: r.proxima })).filter((x) => x.t).sort((a, b) => String(a.t).localeCompare(String(b.t)))[0]
-  const ult = data?.historico[0]
+  const ult = data?.historico[0] || regras.filter((r) => r.ultima).map((r) => ({ ...r.ultima!, nome: r.nome })).sort((a, b) => String(b.em).localeCompare(String(a.em)))[0]
   const falhou = regras.filter((r) => r.ultima?.situacao === 'falhou')
 
   return (
