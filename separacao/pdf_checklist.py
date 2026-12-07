@@ -174,9 +174,9 @@ def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=(), moda
         data = item.get('ship_date') or ''
         if not data:
             return 'Despacho: confira o prazo'
-        if item.get('ship_late') or data < hoje_iso:
-            return '<b>DESPACHO ATRASADO</b>'
-        return 'Despachar: <b>hoje</b>' if data == hoje_iso else f'Despachar: {data[8:]}/{data[5:7]}'
+        if item.get('ship_late') or data <= hoje_iso:  # vencido conta como hoje (07/12/2026)
+            return 'Despachar: <b>hoje</b>'
+        return f'Despachar: {data[8:]}/{data[5:7]}'
     modalidades = modalidades or {}
 
     def modalidade(item):

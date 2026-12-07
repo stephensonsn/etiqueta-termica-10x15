@@ -42,7 +42,6 @@ function SeloPrazo({ item }: { item: ItemSeparacao }) {
   const p = prazo(item)
   const base = 'inline-flex rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap'
   if (p === 'hoje') return <span className={cn(base, 'border-emerald-600/30 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300')}>Hoje</span>
-  if (p === 'atrasado') return <span className={cn(base, 'border-destructive/30 bg-destructive/10 text-destructive')}>Atrasado</span>
   if (p === 'sem') return <span className={cn(base, 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300')}>Confira o prazo</span>
   const [a, m, d] = item.ship_date!.split('-')
   return <span className={cn(base, 'bg-muted text-muted-foreground')}>{SEMANA[new Date(+a, +m - 1, +d).getDay()]} {d}/{m}</span>
@@ -70,7 +69,7 @@ export function Separacao() {
   const entrada = useRef<HTMLInputElement>(null)
   const vistos = useRef<Set<string>>(new Set())
 
-  // Marca só os pacotes do dia (hoje e atrasados): ao abrir e também o que chegar com a tela aberta
+  // Marca só os pacotes do dia (hoje, inclusive prazo vencido): ao abrir e também o que chegar com a tela aberta
   // (planilha nova, etiqueta que acabou de sair). O que a pessoa desmarcou continua desmarcado.
   useEffect(() => {
     if (!data) return
@@ -195,7 +194,7 @@ export function Separacao() {
 
       {/* 4 números do lote, mesma grade das outras telas */}
       <section className='grid grid-cols-2 gap-4 xl:grid-cols-4' aria-label='Resumo da seleção'>
-        <Numero titulo='Pacotes do dia' valor={doDia.size} detalhe='hoje ou atrasados' />
+        <Numero titulo='Pacotes do dia' valor={doDia.size} detalhe='para despachar hoje' />
         <Numero titulo='Pacotes marcados' valor={new Set(escolhidos.map((i) => i.group)).size} detalhe={parciais ? `${parciais} incompleto(s)` : 'vão para o PDF'} alerta={parciais > 0} />
         <Numero titulo='Itens marcados' valor={escolhidos.length} detalhe='linhas do checklist' />
         <Numero titulo='Unidades' valor={escolhidos.reduce((s, i) => s + i.quantity, 0)} detalhe='kit conta como 1' />
@@ -260,7 +259,7 @@ export function Separacao() {
         <Select value={despacho} onValueChange={(v) => setDespacho(v as typeof despacho)}>
           <SelectTrigger className='w-64' aria-label='Despacho'><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value='dia'>Despacho: hoje e atrasados</SelectItem>
+            <SelectItem value='dia'>Despacho: hoje</SelectItem>
             <SelectItem value='outros'>Despacho: outros dias</SelectItem>
             <SelectItem value='todos'>Despacho: todos</SelectItem>
           </SelectContent>

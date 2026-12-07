@@ -6,10 +6,10 @@ const item = (p: Partial<ItemSeparacao>): ItemSeparacao => ({ id: 'i', group: 'g
 const HOJE = '2026-11-26'
 
 describe('Separação: prazo de despacho', () => {
-  it('classifica hoje, atrasado, futuro e sem prazo', () => {
+  it('classifica hoje (inclusive vencido), futuro e sem prazo', () => {
     expect(prazo(item({ ship_date: HOJE }), HOJE)).toBe('hoje')
-    expect(prazo(item({ ship_date: '2026-11-25' }), HOJE)).toBe('atrasado')
-    expect(prazo(item({ ship_date: HOJE, ship_late: true }), HOJE)).toBe('atrasado')
+    expect(prazo(item({ ship_date: '2026-11-25' }), HOJE)).toBe('hoje')
+    expect(prazo(item({ ship_date: HOJE, ship_late: true }), HOJE)).toBe('hoje')
     expect(prazo(item({ ship_date: '2026-11-27' }), HOJE)).toBe('futuro')
     expect(prazo(item({}), HOJE)).toBe('sem')
   })
