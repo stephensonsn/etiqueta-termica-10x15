@@ -190,7 +190,7 @@ function SecaoCalibracao({ c, limites, ultima }: { c: Config; limites: Record<st
 
 function SecaoHistorico({ c, total, maisAntiga }: { c: Config; total: number; maisAntiga?: string }) {
   const salvar = useSalvar()
-  const [dias, setDias] = useState(String(c.historicoDias ?? 2)) // a seção remonta (key) quando o valor salvo muda
+  const [dias, setDias] = useState(String(c.historicoDias ?? 3)) // a seção remonta (key) quando o valor salvo muda
   const n = Number(dias)
   const erro = !Number.isInteger(n) || n < 1 || n > 30 ? 'De 1 a 30 dias' : ''
   return (

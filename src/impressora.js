@@ -21,9 +21,9 @@ const cfg = JSON.parse(fs.readFileSync(ARQ_CFG, 'utf8'));
 if (Number(process.env.ETIQUETA_PORTA)) cfg.porta = Number(process.env.ETIQUETA_PORTA); // testes: porta própria (não grava)
 if (!cfg.conexao) cfg.conexao = { tipo: 'usb', dispositivo: '', host: '', portaRede: 9100 };
 for (const d of ['logs', 'recebidos', 'previa']) fs.mkdirSync(path.join(DADOS, d), { recursive: true });
-// Histórico da fila (o que chegou e o que imprimiu) fica em disco por cfg.historicoDias (padrão 2),
+// Histórico da fila (o que chegou e o que imprimiu) fica em disco por cfg.historicoDias (padrão 3),
 // com a prévia de cada etiqueta, para reimprimir mesmo depois de a ponte reiniciar.
-if (!Number.isInteger(cfg.historicoDias)) cfg.historicoDias = 2;
+if (!Number.isInteger(cfg.historicoDias)) cfg.historicoDias = 3; // 3 dias (07/12/2026): etiqueta de sexta à noite ainda conta na segunda
 
 const ultimasLinhas = [];
 // Registro: sempre fica na memória (o painel mostra as últimas linhas). Só vai para arquivo
