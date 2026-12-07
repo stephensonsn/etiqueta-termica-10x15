@@ -902,6 +902,12 @@ function modulosCode128(txt) {
 // posições verticais da etiqueta de produto, em pontos, para 25 mm de altura (200 pontos)
 const LAYOUT_SKU = { nome: 30, cor: 52, barras: 80, altBarras: 58, codigo: 142, sku: 166 };
 
+// Etiqueta de produto do Mercado Livre Full, na mesma ordem da etiqueta que o ML entrega (foto oficial
+// em centrodefornecedores.mercadolivre.com.br/ajuda/54155, "A etiqueta deve ser legível"):
+// barras no topo, Código ML grande e em negrito, título em até 2 linhas, variação em negrito e "SKU: ...".
+// Texto alinhado à esquerda, como no original. Posições em pontos para 25 mm (200 pontos).
+const LAYOUT_FULL = { barras: 10, altBarras: 60, codigo: 76, titulo1: 106, titulo2: 120, variacao: 136, sku: 158 };
+
 function paraTsplSku(etiquetas, opts = {}) {
   const {
     larguraMm = 35, alturaMm = 25, colunas = 3,
@@ -934,6 +940,34 @@ function paraTsplSku(etiquetas, opts = {}) {
   const esc = hEt / 200;
   const Y = {}; for (const [k, v] of Object.entries(LAYOUT_SKU)) Y[k] = Math.round(v * esc);
 
+  // etiqueta Full: sem passar para maiúsculas (o ML mantém o título como no anúncio), só sem acento
+  const limparFull = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '').replace(/["\\]/g, '').trim();
+  const FY = {}; for (const [k, v] of Object.entries(LAYOUT_FULL)) FY[k] = Math.round(v * (hEt / 200));
+  const esq = (cmds, col, y, fonte, txt, negrito = false) => {
+    const max = Math.floor((wCol - 16) / FONTE_TSPL[fonte][0]);
+    const t = txt.slice(0, max);
+    cmds.push(`TEXT ${col + 8},${y},"${fonte}",0,1,1,"${t}"`);
+    if (negrito) cmds.push(`TEXT ${col + 9},${y},"${fonte}",0,1,1,"${t}"`); // negrito: mesmo texto 1 ponto ao lado
+  };
+  // quebra o título em 2 linhas no fim de uma palavra; a 2ª linha é cortada se não couber
+  const duasLinhas = (txt, max) => {
+    if (txt.length <= max) return [txt, ''];
+    let corte = txt.lastIndexOf(' ', max); if (corte < max / 2) corte = max;
+    return [txt.slice(0, corte).trim(), txt.slice(corte).trim().slice(0, max)];
+  };
+  function desenharFull(cmds, col, et, codigo) {
+    const xb = col + Math.round((wCol - et.code128.modulos * 2) / 2);
+    cmds.push(`BARCODE ${xb},${FY.barras},"128M",${FY.altBarras},0,0,2,2,"${et.code128.tspl}"`);
+    const [cw] = FONTE_TSPL[3];
+    const xc = col + Math.max(8, Math.round((wCol - codigo.length * cw) / 2));
+    cmds.push(`TEXT ${xc},${FY.codigo},"3",0,1,1,"${codigo}"`, `TEXT ${xc + 1},${FY.codigo},"3",0,1,1,"${codigo}"`);
+    const [l1, l2] = duasLinhas(limparFull(et.nome || 'Produto'), Math.floor((wCol - 16) / FONTE_TSPL[1][0]));
+    esq(cmds, col, FY.titulo1, 1, l1);
+    if (l2) esq(cmds, col, FY.titulo2, 1, l2);
+    if (et.variacao) esq(cmds, col, FY.variacao, 1, limparFull(et.variacao), true);
+    if (et.sku) esq(cmds, col, et.variacao ? FY.sku : FY.variacao + 6, 1, limparFull(et.sku));
+  }
+
   const cmds = [
     '\r\n'.repeat(1024) + `SIZE ${larguraTotalMm} mm,${alturaMm} mm`,
     `GAP ${gapMm} mm,0 mm`,
@@ -945,6 +979,10 @@ function paraTsplSku(etiquetas, opts = {}) {
     etiquetas.slice(i, i + colunas).forEach((et, c) => {
       const col = x0 + c * passo;
       const codigo = String(et.barcode || '').replace(/[^\x20-\x7e]/g, '').replace(/"/g, '');
+      if (et.modelo === 'full' && et.code128 && /^[!0-9A-Za-z]+$/.test(et.code128.tspl) && et.code128.modulos * 2 <= wCol - 16) {
+        desenharFull(cmds, col, et, codigo);
+        return;
+      }
       // nome: fonte média se couber; senão fonte pequena, cortado no fim de uma palavra
       const nome = limpar(et.nome || 'PRODUTO', 80);
       const cabe = (f) => Math.floor((wCol - 32) / FONTE_TSPL[f][0]);
@@ -956,6 +994,12 @@ function paraTsplSku(etiquetas, opts = {}) {
         const xb = col + Math.round((wCol - 95 * 2) / 2);
         // BARCODE x,y,"EAN13",altura,texto legível (0 = não; os números vão logo abaixo, centralizados),rotação,estreita,larga,"12 dígitos"
         cmds.push(`BARCODE ${xb},${Y.barras},"EAN13",${Y.altBarras},0,0,2,2,"${codigo.slice(0, 12)}"`);
+        texto(cmds, col, Y.codigo, 2, codigo);
+      } else if (codigo && et.code128 && /^[!0-9A-Za-z]+$/.test(et.code128.tspl) && et.code128.modulos * 2 <= wCol - 16) {
+        // código do Mercado Livre Full (letras + números): Code 128 com a troca B/C escolhida em src/full.js
+        // ("128M" = subconjunto manual), barra de 2 pontos; é o mesmo desenho que a prova de leitura conferiu
+        const xb = col + Math.round((wCol - et.code128.modulos * 2) / 2);
+        cmds.push(`BARCODE ${xb},${Y.barras},"128M",${Y.altBarras},0,0,2,2,"${et.code128.tspl}"`);
         texto(cmds, col, Y.codigo, 2, codigo);
       } else if (codigo) {
         // código que não é EAN-13: Code 128, barra estreita de 2 pontos (1 se não couber)
@@ -971,4 +1015,4 @@ function paraTsplSku(etiquetas, opts = {}) {
   return Buffer.from(cmds.join('\r\n') + '\r\n', 'latin1');
 }
 
-module.exports = { protegerMargem, faixasDeBarras, MARGEM_SEGURA_MM, textoEnderecoTikTok: textoEndereco, registrarEnderecosTikTok, reescreverEnderecoTikTok, _destacarFinalTikTok: destacarFinalTikTok, caixaEnderecoTikTok, casarTikTok, casarTikTokCompleto, ehTikTok, ehImagemPronta, paraTsplZlib, LAYOUT_SKU, chaveValida, acharChave, montar, separarEnvios, separarPaginas, paraPng, paraTspl, paraTsplCompacto, paraTsplSku, lerFiscal, etiquetaRegua, PREAMBULO };
+module.exports = { protegerMargem, faixasDeBarras, MARGEM_SEGURA_MM, textoEnderecoTikTok: textoEndereco, registrarEnderecosTikTok, reescreverEnderecoTikTok, _destacarFinalTikTok: destacarFinalTikTok, caixaEnderecoTikTok, casarTikTok, casarTikTokCompleto, ehTikTok, ehImagemPronta, paraTsplZlib, LAYOUT_SKU, LAYOUT_FULL, chaveValida, acharChave, montar, separarEnvios, separarPaginas, paraPng, paraTspl, paraTsplCompacto, paraTsplSku, lerFiscal, etiquetaRegua, PREAMBULO };

@@ -141,4 +141,4 @@ function confereCodigo(img, y0, y1, digitos) {
   return melhor;
 }
 
-module.exports = { lerCodigos, decodificarLarguras, confereCodigo };
+module.exports = { lerCodigos, decodificarLarguras, confereCodigo, PADROES };

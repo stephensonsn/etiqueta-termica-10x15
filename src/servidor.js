@@ -81,6 +81,17 @@ if (!emTeste) { setTimeout(() => watchdog.rodar(), 15000).unref(); setInterval((
 // pedidos parados (sem NF-e) e automações que pararam (Mercado Livre aqui, TikTok pela extensão).
 const pendenciasExtensao = new Map(); // fonte -> { texto, quando }
 const cancelados = require('./cancelados').criar({ dados: DADOS, log });
+// Mercado Livre Full: lista de preparação, análise, etiqueta do produto e conferência por volume
+const full = require('./full');
+const fullEnvios = full.criar({ dados: DADOS, log });
+const mlFull = require('./mlFull').criar({ chamar: ml.chamar, conectado: ml.conectado, dados: DADOS, log });
+const produtosLoja = () => { try { return loja.estadoLoja().produtos || []; } catch { return []; } };
+// medidas do rolo vindas da tela (as mesmas do Estoque); só números dentro de limites
+function medidasRolo(o = {}) {
+  const n = (v, min, max, pad) => (Number.isFinite(Number(v)) ? Math.min(max, Math.max(min, Number(v))) : pad);
+  return { larguraMm: n(o.larguraMm, 20, 108, 35), alturaMm: n(o.alturaMm, 15, 60, 25), colunas: Math.round(n(o.colunas, 1, 3, 3)), espacoColunasMm: n(o.espacoColunasMm, 0, 10, 2.2),
+    margemEsqMm: n(o.margemEsqMm, 0, 10, 1), gapMm: n(o.gapMm, 0, 10, 2), densidade: Math.round(n(o.densidade, 1, 15, 8)), velocidade: Math.round(n(o.velocidade, 1, 6, 4)) };
+}
 function pendencias() {
   const out = [...cancelados.pendencias()]; // cancelado depois de impresso vem primeiro: a etiqueta não pode sair
   const e = estado();
@@ -149,7 +160,7 @@ const STATUS_OK = (() => {
 // ---------- app do painel (React, build em src/web) ----------
 const WEB = path.join(__dirname, 'web');
 const roboImprimir = new Set(); // rastreios do TikTok que o robô da extensão imprime na próxima rodada
-const ROTAS_APP = new Set(['/', '/fila', '/separacao', '/arquivos', '/estoque', '/mercado-livre', '/impressora', '/impressora/configurar', '/configuracoes']);
+const ROTAS_APP = new Set(['/', '/fila', '/separacao', '/arquivos', '/estoque', '/full', '/mercado-livre', '/impressora', '/impressora/configurar', '/configuracoes']);
 const TIPOS = { '.html': 'text/html;charset=UTF-8', '.js': 'text/javascript;charset=UTF-8', '.css': 'text/css;charset=UTF-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2' };
 const SEGURANCA = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'no-referrer' };
 function arquivoDoApp(rota) {
@@ -226,6 +237,10 @@ const servidor = http.createServer(async (req, res) => {
       if (req.method === 'GET' && (rota === '/painel' || (rota === '/' && semApp))) {
         res.writeHead(200, { 'Content-Type': 'text/html;charset=UTF-8', 'Cache-Control': 'no-store', ...SEGURANCA });
         return res.end(fs.readFileSync(path.join(__dirname, 'painel.html')));
+      }
+      if (req.method === 'GET' && rota === '/full' && (embutida || semApp)) {
+        res.writeHead(200, { 'Content-Type': 'text/html;charset=UTF-8', 'Cache-Control': 'no-store', ...SEGURANCA });
+        return res.end(fs.readFileSync(path.join(__dirname, 'full.html')));
       }
       if (req.method === 'GET' && rota === '/estoque' && (embutida || semApp)) {
         res.writeHead(200, { 'Content-Type': 'text/html;charset=UTF-8', 'Cache-Control': 'no-store', ...SEGURANCA });
@@ -337,6 +352,30 @@ const servidor = http.createServer(async (req, res) => {
         catch (e) { return json({ erro: e.message }, e.definitivo ? 400 : 502); }
       }
       if (req.method === 'GET' && rota === '/api/cancelados') return json({ cancelados: cancelados.todos() });
+      if (req.method === 'GET' && rota.startsWith('/api/full/')) {
+        const q = new URL(req.url, 'http://x').searchParams;
+        try {
+          if (rota === '/api/full/envios') return json({ envios: fullEnvios.listar(), contaMl: ml.conectado(), checklist: full.CHECKLIST });
+          if (rota === '/api/full/envio') {
+            const e = fullEnvios.ler(q.get('id'));
+            if (!e) return json({ erro: 'envio não encontrado' }, 404);
+            const { leituras, ...resto } = e;
+            const barras = {};
+            for (const it of e.itens) { try { barras[it.codigoMl] = full.codificar128(it.codigoMl).larguras; } catch { /* código sem barras */ } }
+            return json({ envio: resto, ultimas: leituras.slice(-8).reverse(), analise: full.analisar(e, produtosLoja()), avisosEtiqueta: full.etiquetas(e).avisos, barras, contaMl: ml.conectado() });
+          }
+          if (rota === '/api/full/estoque') {
+            const e = fullEnvios.ler(q.get('id'));
+            if (!e) return json({ erro: 'envio não encontrado' }, 404);
+            const r = [];
+            for (const it of e.itens) r.push(await mlFull.estoqueFull(it.codigoMl).catch((x) => ({ codigoMl: it.codigoMl, erro: x.message })));
+            return json({ estoque: r });
+          }
+          if (rota === '/api/full/concorrencia') {
+            return json(await mlFull.ficha({ ean: q.get('ean') || '', item: q.get('item') || '', titulo: q.get('titulo') || '' }, { forcar: q.get('forcar') === '1' }));
+          }
+        } catch (e) { return json({ erro: e.message, semConta: !!e.semConta }, e.semConta ? 409 : 400); }
+      }
       if (req.method === 'POST' && rota === '/api/cancelados') {
         // o robô do TikTok avisa os pedidos cancelados depois de a etiqueta sair (o fetch do fundo da extensão vai sem Origin)
         const b = JSON.parse(await corpo(req, 64 * 1024) || '{}');
@@ -372,6 +411,13 @@ const servidor = http.createServer(async (req, res) => {
           log(`ERRO no painel (${rota}): ${e.message}`);
           return json({ erro: e.message }, 400);
         } finally { fs.rmSync(tmp, { force: true }); }
+      }
+      if (req.method === 'POST' && rota === '/api/full/importar-pdf') {
+        // lista de preparação do envio Full (PDF que o Mercado Livre entrega), lida aqui no computador
+        try {
+          const lido = full.lerPreparacao(await full.textoDoPdf(await corpo(req, 15 * 1024 * 1024, true)));
+          return json({ envio: fullEnvios.importar(lido), avisos: lido.avisos });
+        } catch (e) { log(`ERRO Full importar PDF: ${e.message}`); return json({ erro: e.message }, 400); }
       }
       if (req.method === 'POST' && rota === '/api/tiktok/arquivos') {
         // arquivos da janela "Imprimir resultado" do TikTok, lidos pela extensão sem baixar
@@ -503,6 +549,40 @@ const servidor = http.createServer(async (req, res) => {
             f.unref();
             log('driver do fabricante: baixando e abrindo o instalador (log em ~/Downloads/driver-etiqueta/baixar-driver.log)');
             return json({ ok: true });
+          }
+          if (rota.startsWith('/api/full/')) {
+            const b = JSON.parse(txt || '{}');
+            const imprimirLista = async (lista) => {
+              const { paraTsplSku } = require('./etiqueta');
+              await enviarBruto(paraTsplSku(lista, medidasRolo(b.opts)));
+              return lista.length;
+            };
+            if (rota === '/api/full/salvar') return json(fullEnvios.salvar(b.id, b));
+            if (rota === '/api/full/conferir') return json(fullEnvios.conferir(b.id, b.codigo, produtosLoja()));
+            if (rota === '/api/full/desfazer') return json(fullEnvios.desfazer(b.id));
+            if (rota === '/api/full/zerar') return json(fullEnvios.zerarConferencia(b.id));
+            if (rota === '/api/full/remover') return json(fullEnvios.remover(b.id));
+            if (rota === '/api/full/fechar-volume') {
+              const r = fullEnvios.fecharVolume(b.id);
+              if (b.imprimir) await imprimirLista([r.etiqueta]);
+              return json(r);
+            }
+            if (rota === '/api/full/imprimir') {
+              const e = fullEnvios.ler(b.id);
+              if (!e) return json({ erro: 'envio não encontrado' }, 404);
+              const an = full.analisar(e, produtosLoja());
+              if (!an.podeEtiquetar && !b.mesmoComErro) return json({ erro: 'há produto com erro na análise; corrija antes de etiquetar' }, 400);
+              const quantidades = {};
+              for (const [k, v] of Object.entries(b.quantidades || {})) quantidades[String(k)] = Math.max(0, Math.min(999, Math.floor(Number(v) || 0)));
+              let { etiquetas: lista, avisos } = full.etiquetas(e, { sobraPct: Number(b.sobra ?? 2), quantidades });
+              if (b.so) lista = lista.filter((x) => x.barcode === String(b.so));
+              if (b.teste) lista = lista.slice(0, medidasRolo(b.opts).colunas);
+              if (!lista.length) return json({ erro: 'nenhuma etiqueta para imprimir' }, 400);
+              const n = await imprimirLista(lista);
+              log(`Full: envio ${e.id}: ${n} etiqueta(s) de produto${b.teste ? ' (teste)' : ''}`);
+              return json({ ok: true, quantidade: n, avisos });
+            }
+            return json({ erro: 'rota do Full desconhecida' }, 404);
           }
           if (rota === '/api/sku/imprimir') {
             const { etiquetas, opts } = JSON.parse(txt || '{}');

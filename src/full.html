@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<link rel="icon" type="image/svg+xml" href="/icone.svg">
+<link rel="alternate icon" href="/favicon.ico">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Envio Full</title>
+<style>
+  :root {
+    --bg: #F8FAFC; --card: #FFFFFF; --text: #0F172A; --muted: #64748B; --border: #E2E8F0;
+    --primary: #2563EB; --primary-hover: #1D4ED8; --primary-light: #EFF6FF;
+    --ok: #166534; --ok-bg: #DCFCE7; --warn: #9A3412; --warn-bg: #FFEDD5; --erro: #B91C1C; --erro-bg: #FEE2E2;
+    --radius: 12px; --shadow: 0 1px 3px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font: 15px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif; min-height: 100vh; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  button, input, select { font: inherit; }
+  header { background: var(--card); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; align-items: center; gap: 16px; position: sticky; top: 0; z-index: 100; }
+  header h1 { font-size: 18px; font-weight: 700; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header a { color: var(--muted); text-decoration: none; font-weight: 600; font-size: 14px; padding: 8px 12px; border-radius: 8px; }
+  header a:hover { background: var(--primary-light); color: var(--primary); }
+  main { max-width: 1240px; margin: 0 auto; padding: 24px; display: grid; gap: 24px; padding-bottom: 80px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 24px; box-shadow: var(--shadow); min-width: 0; }
+  .card-title { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .card-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .topo { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+
+  .selo { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .selo.ok { background: var(--ok-bg); color: var(--ok); } .selo.alerta { background: var(--warn-bg); color: var(--warn); } .selo.erro { background: var(--erro-bg); color: var(--erro); } .selo.neutro { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+
+  .btn { border: 1px solid transparent; padding: 10px 18px; border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; white-space: nowrap; transition: background .2s, border-color .2s; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-primary { background: var(--primary); color: #fff; } .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+  .btn-sec { background: var(--card); color: var(--text); border-color: var(--border); } .btn-sec:hover:not(:disabled) { border-color: var(--muted); }
+  .btn-link { background: none; border: 0; color: var(--primary); font-weight: 600; cursor: pointer; padding: 4px 6px; font-size: 13px; }
+  .btn-perigo { background: none; border: 0; color: var(--erro); font-weight: 600; cursor: pointer; padding: 4px 6px; font-size: 13px; }
+  :focus-visible { outline: 3px solid rgba(37,99,235,.45); outline-offset: 2px; }
+
+  /* envios: grade única de cartões iguais */
+  .envios { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; margin-top: 16px; }
+  .envio { text-align: left; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; cursor: pointer; display: grid; gap: 4px; min-height: 108px; }
+  .envio:hover { border-color: var(--primary); }
+  .envio[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
+  .envio .t { font-weight: 700; } .envio .d { font-size: 13px; color: var(--muted); }
+  .soltar { border: 2px dashed var(--border); border-radius: var(--radius); padding: 18px; text-align: center; color: var(--muted); font-size: 14px; margin-top: 16px; }
+  .soltar.sobre { border-color: var(--primary); background: var(--primary-light); color: var(--primary); }
+
+  .indicadores { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+  .ind { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 20px; box-shadow: var(--shadow); }
+  .ind .v { font-size: 26px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ind .r { font-size: 13px; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* passos: 4 abas de mesma largura */
+  .passos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .passo { border: 1px solid var(--border); background: var(--card); border-radius: 10px; padding: 10px 12px; cursor: pointer; text-align: left; min-height: 56px; display: grid; gap: 2px; }
+  .passo .n { font-size: 12px; color: var(--muted); font-weight: 600; } .passo .x { font-weight: 700; font-size: 14px; }
+  .passo[aria-selected="true"] { border-color: var(--primary); background: var(--primary-light); }
+  .passo[aria-selected="true"] .x { color: var(--primary); }
+
+  .linhas { display: grid; margin-top: 12px; }
+  .linha { display: grid; grid-template-columns: 120px minmax(0, 1fr) 150px 70px 140px; gap: 12px; align-items: start; padding: 12px 4px; border-bottom: 1px solid var(--border); }
+  .linha.cab { font-size: 12px; font-weight: 600; color: var(--muted); padding-top: 4px; padding-bottom: 8px; align-items: end; }
+  .linha .nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .linha .det { font-size: 12px; color: var(--muted); }
+  .linha .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .avisos { grid-column: 2 / -1; display: grid; gap: 4px; margin-top: -4px; }
+  .av { font-size: 13px; padding: 6px 10px; border-radius: 8px; }
+  .av.alerta { background: var(--warn-bg); color: var(--warn); } .av.erro { background: var(--erro-bg); color: var(--erro); }
+  .checklist { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; margin-top: 12px; }
+  .check { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; cursor: pointer; font-size: 14px; min-height: 44px; }
+  .check input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+
+  .etiquetas { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start; }
+  .rolo { background: #CBD5E1; border-radius: 8px; padding: 10px 8px; }
+  .rolo canvas { display: block; width: 100%; height: auto; background: transparent; }
+  .qtd { width: 88px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; text-align: right; font-weight: 700; min-height: 40px; justify-self: end; }
+  .acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
+
+  /* conferência */
+  .conf { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+  #leitor { width: 100%; font-size: 22px; padding: 14px; border: 2px solid var(--border); border-radius: 10px; font-family: ui-monospace, monospace; min-height: 56px; }
+  #leitor:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
+  #resultado { margin-top: 12px; padding: 14px 16px; border-radius: 10px; background: var(--bg); font-weight: 700; font-size: 16px; min-height: 56px; display: flex; align-items: center; }
+  #resultado.ok { background: var(--ok-bg); color: var(--ok); } #resultado.alerta { background: var(--warn-bg); color: var(--warn); } #resultado.erro { background: var(--erro-bg); color: var(--erro); }
+  .prog { height: 8px; background: var(--bg); border-radius: 999px; overflow: hidden; margin-top: 6px; border: 1px solid var(--border); }
+  .prog > i { display: block; height: 100%; background: var(--primary); transition: width .2s; }
+  .prog.cheio > i { background: #16A34A; }
+  .linhaconf { display: grid; grid-template-columns: 120px minmax(0, 1fr) 90px; gap: 12px; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--border); }
+  .linhaconf.atual { background: var(--primary-light); }
+  .vol { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+  .vol + .vol { margin-top: 8px; }
+
+  table.ficha { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 12px; }
+  table.ficha th { text-align: left; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  table.ficha td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  table.ficha td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rolagem { overflow-x: auto; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; border: 1px solid var(--border); }
+  .chip.tem { background: var(--ok-bg); color: var(--ok); border-color: transparent; } .chip.falta { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+  .depara { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; font-size: 14px; margin-top: 8px; }
+  .vazio { padding: 28px 16px; text-align: center; color: var(--muted); }
+  .vazio strong { display: block; color: var(--text); margin-bottom: 4px; }
+  .rodape { font-size: 12px; color: var(--muted); }
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--text); color: #fff; padding: 12px 20px; border-radius: 10px; font-weight: 600; font-size: 14px; z-index: 200; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: calc(100% - 32px); }
+  .toast.show { opacity: 1; }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+  @media (max-width: 1080px) {
+    .etiquetas, .conf { grid-template-columns: minmax(0, 1fr); }
+    .indicadores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 760px) {
+    main { padding: 16px; gap: 16px; }
+    header { padding: 12px 16px; gap: 8px 14px; flex-wrap: wrap; }
+    header h1 { flex-basis: 100%; }
+    .passos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .linha { grid-template-columns: minmax(0, 1fr) 90px; }
+    .linha.cab { display: none; }
+    .linha .c-cod { grid-column: 1 / -1; order: -1; }
+    .linha .c-ean { grid-column: 1; }
+    .avisos { grid-column: 1 / -1; }
+    .linhaconf { grid-template-columns: minmax(0, 1fr) 80px; }
+    .linhaconf .c-cod { grid-column: 1 / -1; }
+    .ind { padding: 12px 14px; } .ind .v { font-size: 22px; }
+    .acoes .btn { flex: 1 1 100%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Envio para o Full</h1>
+  <span class="selo neutro" id="impressora">Impressora…</span>
+  <a href="/estoque">Estoque</a>
+  <a href="/painel">Painel</a>
+</header>
+
+<main>
+  <section class="card">
+    <div class="topo">
+      <div>
+        <div class="card-title">Envios</div>
+        <div class="card-sub">Importe a lista de preparação que o Mercado Livre gera ao criar o envio (PDF "Inbound-…-preparation-instructions").</div>
+      </div>
+      <label class="btn btn-primary" for="arquivo">Importar lista de preparação (PDF)</label>
+      <input type="file" id="arquivo" accept="application/pdf,.pdf" hidden>
+    </div>
+    <div class="soltar" id="soltar">Ou solte o PDF aqui. A leitura é feita neste computador.</div>
+    <div class="envios" id="envios"></div>
+  </section>
+
+  <div id="painel-envio" hidden>
+    <div class="indicadores">
+      <div class="ind"><div class="v" id="i-prod">0</div><div class="r">produtos no envio</div></div>
+      <div class="ind"><div class="v" id="i-un">0</div><div class="r" id="i-un-r">unidades</div></div>
+      <div class="ind"><div class="v" id="i-conf">0 de 0</div><div class="r">unidades conferidas</div></div>
+      <div class="ind"><div class="v" id="i-vol">0</div><div class="r">volumes fechados</div></div>
+    </div>
+  </div>
+
+  <nav class="passos" id="passos" role="tablist" hidden>
+    <button class="passo" role="tab" data-aba="analise" aria-selected="true"><span class="n">Passo 1</span><span class="x">Análise</span></button>
+    <button class="passo" role="tab" data-aba="etiquetas" aria-selected="false"><span class="n">Passo 2</span><span class="x">Etiquetas</span></button>
+    <button class="passo" role="tab" data-aba="conferencia" aria-selected="false"><span class="n">Passo 3</span><span class="x">Conferir e fechar volumes</span></button>
+    <button class="passo" role="tab" data-aba="concorrencia" aria-selected="false"><span class="n">Extra</span><span class="x">Concorrência</span></button>
+  </nav>
+
+  <!-- 1. análise antes de etiquetar -->
+  <section class="card aba" id="aba-analise" hidden>
+    <div class="topo">
+      <div>
+        <div class="card-title">Análise antes de etiquetar <span class="selo" id="selo-analise"></span></div>
+        <div class="card-sub">Código ML, código universal (EAN) e o que o centro de distribuição recusa.</div>
+      </div>
+      <button class="btn-perigo" id="remover">Remover envio</button>
+    </div>
+    <div class="linhas" id="lista-analise"></div>
+    <div class="card-title" style="margin-top:20px">Preparação das unidades <span class="selo neutro" id="selo-check"></span></div>
+    <div class="checklist" id="checklist"></div>
+  </section>
+
+  <!-- 2. etiquetas -->
+  <section class="aba" id="aba-etiquetas" hidden>
+    <div class="etiquetas">
+      <div class="card">
+        <div class="card-title">Etiquetas de produto</div>
+        <div class="card-sub">Uma por unidade, com o Código ML em código de barras. Cole por fora da embalagem translúcida, sem cobrir o EAN de fábrica.</div>
+        <div class="acoes">
+          <label class="rodape" for="sobra">Sobra para perdas</label>
+          <select id="sobra" class="qtd" style="width:auto"><option value="0">0%</option><option value="2" selected>2%</option><option value="5">5%</option><option value="10">10%</option></select>
+        </div>
+        <div class="linhas" id="lista-etiquetas"></div>
+        <div id="avisos-etiqueta"></div>
+        <div class="acoes">
+          <button class="btn btn-sec" id="btn-teste">Imprimir linha de teste</button>
+          <button class="btn btn-primary" id="btn-imprimir">Imprimir etiquetas</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Prévia</div>
+        <div class="card-sub" id="previa-sub">Rolo do Estoque</div>
+        <div class="rolo" style="margin-top:12px"><canvas id="previa"></canvas></div>
+        <p class="rodape" style="margin-top:12px">As medidas do rolo são as mesmas da tela Estoque. Antes do lote, imprima a linha de teste e leia com o leitor.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. conferência -->
+  <section class="aba" id="aba-conferencia" hidden>
+    <div class="conf">
+      <div class="card">
+        <div class="card-title">Leia a etiqueta de cada unidade</div>
+        <div class="card-sub">Leia a etiqueta do ML já colada. Unidade de fora do envio ou sem etiqueta é barrada aqui, antes de ir para a caixa.</div>
+        <input id="leitor" class="mono" autocomplete="off" spellcheck="false" placeholder="Leia ou digite o código e Enter" aria-label="Código lido" style="margin-top:12px">
+        <div id="resultado" role="status" aria-live="polite">Aguardando leitura</div>
+        <div class="linhas" id="lista-conf"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Volume <span id="vol-n">1</span> <span class="selo neutro" id="vol-un">0 un.</span></div>
+        <div class="card-sub">Feche o volume quando a caixa encher. A etiqueta interna sai só com texto (sem barras, para não confundir a leitura no centro).</div>
+        <div id="vol-atual" style="margin-top:10px"></div>
+        <div class="acoes">
+          <button class="btn btn-primary" id="btn-fechar">Fechar volume e imprimir</button>
+          <button class="btn btn-sec" id="btn-desfazer">Desfazer última leitura</button>
+        </div>
+        <div class="card-title" style="margin-top:16px;font-size:14px">Volumes fechados</div>
+        <div id="vols" style="margin-top:8px"></div>
+        <div class="acoes"><button class="btn-perigo" id="btn-zerar">Recomeçar a conferência</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- extra: concorrência -->
+  <section class="card aba" id="aba-concorrencia" hidden>
+    <div class="card-title">Ficha de concorrência</div>
+    <div class="card-sub">Quem vende o mesmo produto (pelo EAN no catálogo), se está no Full, que EAN usa, quantos campos da ficha preenche e as palavras dos títulos. Só dados públicos da API oficial.</div>
+    <div id="sem-conta" class="vazio" hidden><strong>Conecte a conta do Mercado Livre</strong>A ficha usa a API oficial com a sua conta. Abra Mercado Livre no menu e conecte; depois volte aqui.</div>
+    <div class="linhas" id="lista-conc"></div>
+    <div id="ficha" style="margin-top:16px"></div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ler = (k, pad) => { try { return JSON.parse(localStorage.getItem(k)) ?? pad; } catch (_) { return pad; } };
+const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* sem armazenamento */ } };
+const num = (n) => Number(n || 0).toLocaleString('pt-BR');
+const PADRAO = { larguraMm: 35, alturaMm: 25, espacoColunasMm: 2.2, margemEsqMm: 1, colunas: 3, gapMm: 2, densidade: 8, velocidade: 4 };
+const medidas = () => ({ ...PADRAO, ...ler('sku-medidas', {}) });
+let toastT;
+function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('show'), 3500); }
+async function api(rota, corpo) {
+  const op = corpo === undefined ? {} : corpo instanceof Blob ? { method: 'POST', body: corpo } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) };
+  const r = await fetch(rota, op);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.erro || `erro ${r.status}`), { semConta: j.semConta });
+  return j;
+}
+
+// sons: acerto agudo curto, aviso médio, erro grave longo
+let audio;
+function tom(tipo) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const [f, d] = tipo === 'ok' ? [1320, .09] : tipo === 'alerta' ? [660, .25] : [220, .5];
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = f; o.type = tipo === 'erro' ? 'square' : 'sine'; g.gain.value = .15;
+    o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + d);
+  } catch (_) { /* sem som */ }
+}
+
+let atual = null, dados = null, aba = ler('full-aba', 'analise');
+
+async function carregarEnvios(escolher) {
+  const j = await api('/api/full/envios');
+  const box = $('envios');
+  if (!j.envios.length) { box.innerHTML = '<div class="vazio" style="grid-column:1/-1"><strong>Nenhum envio ainda</strong>Importe a lista de preparação do seu envio Full.</div>'; return; }
+  if (escolher) atual = escolher; else if (!atual) atual = ler('full-envio', j.envios[0].id);
+  if (!j.envios.some((e) => e.id === atual)) atual = j.envios[0].id;
+  box.innerHTML = j.envios.map((e) => `<button class="envio" data-id="${esc(e.id)}" aria-pressed="${e.id === atual}">
+    <span class="t">${esc(e.nome)}</span>
+    <span class="d">${num(e.produtos)} produtos · ${num(e.unidades)} unidades</span>
+    <span class="d">${e.conferidas >= e.unidades && e.unidades ? '<span class="selo ok">Conferido</span>' : `${num(e.conferidas)} de ${num(e.unidades)} conferidas`} · ${num(e.volumes)} vol.</span></button>`).join('');
+  box.querySelectorAll('.envio').forEach((b) => { b.onclick = () => { atual = b.dataset.id; guardar('full-envio', atual); carregarEnvios(atual).then(abrir); }; });
+}
+
+async function abrir() {
+  if (!atual) return;
+  dados = await api(`/api/full/envio?id=${encodeURIComponent(atual)}`);
+  guardar('full-envio', atual);
+  const e = dados.envio, un = e.itens.reduce((a, b) => a + b.unidades, 0), conf = e.itens.reduce((a, b) => a + (b.conferido || 0), 0);
+  $('painel-envio').hidden = false; $('passos').hidden = false;
+  $('i-prod').textContent = num(e.itens.length);
+  $('i-un').textContent = num(un); $('i-un-r').textContent = `unidades${e.frete ? ` · Frete #${e.frete}` : ''}`;
+  $('i-conf').textContent = `${num(conf)} de ${num(un)}`;
+  $('i-vol').textContent = num(e.volumes.filter((v) => v.fechado).length);
+  desenharAnalise(); desenharEtiquetas(); desenharConferencia(); desenharConcorrencia();
+  mostrarAba(aba);
+}
+
+function mostrarAba(a) {
+  aba = a; guardar('full-aba', a);
+  document.querySelectorAll('.passo').forEach((p) => p.setAttribute('aria-selected', String(p.dataset.aba === a)));
+  document.querySelectorAll('.aba').forEach((s) => { s.hidden = s.id !== `aba-${a}`; });
+  if (a === 'conferencia') setTimeout(() => $('leitor').focus(), 50);
+}
+document.querySelectorAll('.passo').forEach((p) => { p.onclick = () => mostrarAba(p.dataset.aba); });
+
+// ---------- 1. análise ----------
+function desenharAnalise() {
+  const { envio: e, analise: an } = dados;
+  const porCod = new Map(an.itens.map((i) => [i.codigoMl, i]));
+  const s = $('selo-analise');
+  s.className = `selo ${an.resumo.erro ? 'erro' : an.resumo.alerta ? 'alerta' : 'ok'}`;
+  s.textContent = an.resumo.erro ? `${an.resumo.erro} com erro: corrija antes de etiquetar` : an.resumo.alerta ? `Pronto, com ${an.resumo.alerta} aviso(s)` : 'Pronto para etiquetar';
+  $('lista-analise').innerHTML = `<div class="linha cab"><span>Código ML</span><span>Produto</span><span>EAN</span><span class="num">Unid.</span><span>Situação</span></div>` +
+    e.itens.map((it) => {
+      const a = porCod.get(it.codigoMl) || { nivel: 'ok', avisos: [] };
+      const selo = a.nivel === 'erro' ? '<span class="selo erro">Recusaria</span>' : a.nivel === 'alerta' ? '<span class="selo alerta">Atenção</span>' : '<span class="selo ok">Pronto</span>';
+      return `<div class="linha"><span class="c-cod mono">${esc(it.codigoMl)}</span>
+        <span><span class="nome">${esc(it.titulo)}</span><span class="det">${it.sku ? `SKU ${esc(it.sku)} · ` : ''}${esc(it.identificacao || '')}</span></span>
+        <span class="c-ean mono det">${it.ean ? esc(it.ean) : 'sem EAN'}</span><span class="num">${num(it.unidades)}</span><span>${selo}</span>
+        ${a.avisos.length ? `<div class="avisos">${a.avisos.map((v) => `<div class="av ${v.nivel}">${esc(v.texto)}</div>`).join('')}</div>` : ''}</div>`;
+    }).join('') + (e.avisosImportacao && e.avisosImportacao.length ? `<div class="avisos" style="grid-column:auto;margin-top:8px">${e.avisosImportacao.map((t) => `<div class="av alerta">${esc(t)}</div>`).join('')}</div>` : '');
+  $('selo-check').textContent = `${an.resumo.marcados} de ${an.resumo.total}`;
+  $('selo-check').className = `selo ${an.resumo.marcados === an.resumo.total ? 'ok' : 'neutro'}`;
+  $('checklist').innerHTML = an.checklist.map((c) => `<label class="check"><input type="checkbox" data-id="${c.id}" ${c.ok ? 'checked' : ''}><span>${esc(c.texto)}</span></label>`).join('');
+  $('checklist').querySelectorAll('input').forEach((i) => { i.onchange = async () => { await api('/api/full/salvar', { id: atual, checklist: { [i.dataset.id]: i.checked } }); abrir(); }; });
+}
+$('remover').onclick = async () => {
+  if (!confirm('Remover este envio da lista? O arquivo vai para a pasta de removidos (não se apaga de vez).')) return;
+  await api('/api/full/remover', { id: atual }); atual = null; guardar('full-envio', null); $('painel-envio').hidden = true; $('passos').hidden = true;
+  document.querySelectorAll('.aba').forEach((s) => { s.hidden = true; }); carregarEnvios();
+};
+
+// ---------- 2. etiquetas ----------
+let qtds = {};
+const qtdPadrao = (it) => Math.ceil(it.unidades * (1 + Number($('sobra').value) / 100));
+const qtdDe = (it) => (Number.isInteger(qtds[it.codigoMl]) ? qtds[it.codigoMl] : qtdPadrao(it));
+function desenharEtiquetas() {
+  qtds = ler(`full-qtd-${atual}`, {});
+  const e = dados.envio;
+  $('lista-etiquetas').innerHTML = `<div class="linha cab"><span>Código ML</span><span>Produto</span><span>Abaixo das barras</span><span class="num">Unid.</span><span class="num">Etiquetas</span></div>` +
+    e.itens.map((it) => `<div class="linha"><span class="c-cod mono">${esc(it.codigoMl)}</span><span class="nome">${esc(it.titulo)}</span>
+      <span class="c-ean mono det">${it.ean ? `EAN ${esc(it.ean)}` : it.sku ? `SKU ${esc(it.sku)}` : '—'}</span><span class="num">${num(it.unidades)}</span>
+      <input class="qtd" type="number" min="0" max="999" inputmode="numeric" data-cod="${esc(it.codigoMl)}" value="${qtdDe(it)}" aria-label="Etiquetas de ${esc(it.codigoMl)}"></div>`).join('');
+  $('lista-etiquetas').querySelectorAll('input').forEach((i) => {
+    i.onchange = () => { const n = Math.max(0, Math.min(999, Math.floor(Number(i.value) || 0))); qtds[i.dataset.cod] = n; i.value = n; guardar(`full-qtd-${atual}`, qtds); totalEtiquetas(); };
+  });
+  $('avisos-etiqueta').innerHTML = (dados.avisosEtiqueta || []).map((t) => `<div class="av alerta" style="margin-top:8px">${esc(t)}</div>`).join('') +
+    (dados.analise.podeEtiquetar ? '' : '<div class="av erro" style="margin-top:8px">Há produto com erro na análise. Corrija no anúncio e importe a lista de novo.</div>');
+  totalEtiquetas(); previa();
+}
+function totalEtiquetas() {
+  const n = dados.envio.itens.reduce((a, it) => a + qtdDe(it), 0);
+  $('btn-imprimir').textContent = `Imprimir ${num(n)} etiquetas`;
+  $('btn-imprimir').disabled = !n || !dados.analise.podeEtiquetar;
+}
+$('sobra').onchange = () => { qtds = {}; guardar(`full-qtd-${atual}`, qtds); desenharEtiquetas(); };
+
+// prévia: mesmas posições do src/etiqueta.js (LAYOUT_FULL, na ordem da etiqueta do Mercado Livre)
+// e as mesmas barras que a ponte vai mandar
+function previa() {
+  const m = medidas(), PM = 8, cv = $('previa'), ctx = cv.getContext('2d');
+  const wCol = Math.round(m.larguraMm * PM), hEt = Math.round(m.alturaMm * PM), passo = Math.round((m.larguraMm + m.espacoColunasMm) * PM);
+  cv.width = Math.round((m.margemEsqMm * 2 + m.colunas * m.larguraMm + (m.colunas - 1) * m.espacoColunasMm) * PM); cv.height = hEt;
+  $('previa-sub').textContent = `${m.larguraMm} x ${m.alturaMm} mm · ${m.colunas} coluna(s) · modelo da etiqueta do Mercado Livre`;
+  const esc2 = hEt / 200, Y = { barras: 10, altBarras: 60, codigo: 76, titulo1: 106, titulo2: 120, variacao: 136, sku: 158 };
+  Object.keys(Y).forEach((k) => { Y[k] = Math.round(Y[k] * esc2); });
+  const sem = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const max = Math.floor((wCol - 16) / 8);
+  const linhas = (t) => { if (t.length <= max) return [t, '']; let c = t.lastIndexOf(' ', max); if (c < max / 2) c = max; return [t.slice(0, c).trim(), t.slice(c).trim().slice(0, max)]; };
+  const itens = dados.envio.itens.filter((it) => it.codigoMl).slice(0, m.colunas);
+  for (let c = 0; c < m.colunas; c++) {
+    const x = Math.round(m.margemEsqMm * PM) + c * passo, it = itens[c];
+    ctx.fillStyle = '#fff'; ctx.fillRect(x, 0, wCol, hEt);
+    if (!it) continue;
+    ctx.fillStyle = '#000'; ctx.textBaseline = 'top';
+    const w = dados.barras[it.codigoMl];
+    if (w) {
+      const tot = w.reduce((a, b) => a + b, 0) * 2;
+      let bx = x + Math.round((wCol - tot) / 2);
+      w.forEach((v, i) => { if (i % 2 === 0) ctx.fillRect(bx, Y.barras, v * 2, Y.altBarras); bx += v * 2; });
+    }
+    ctx.textAlign = 'center'; ctx.font = 'bold 24px monospace'; ctx.fillText(it.codigoMl, x + wCol / 2, Y.codigo);
+    ctx.textAlign = 'left'; ctx.font = '12px monospace';
+    const [l1, l2] = linhas(sem(it.titulo));
+    ctx.fillText(l1, x + 8, Y.titulo1); if (l2) ctx.fillText(l2, x + 8, Y.titulo2);
+    if (it.variacao) { ctx.font = 'bold 12px monospace'; ctx.fillText(sem(it.variacao).slice(0, max), x + 8, Y.variacao); ctx.font = '12px monospace'; }
+    const ult = it.sku ? `SKU: ${it.sku}` : it.ean ? `EAN: ${it.ean}` : '';
+    if (ult) ctx.fillText(ult.slice(0, max), x + 8, it.variacao ? Y.sku : Y.variacao + 6);
+  }
+}
+async function imprimir(corpo, botao, texto) {
+  botao.disabled = true;
+  try {
+    const r = await api('/api/full/imprimir', { id: atual, sobra: Number($('sobra').value), quantidades: qtds, opts: medidas(), ...corpo });
+    toast(`${texto}: ${num(r.quantidade)} etiqueta(s)`);
+  } catch (e) { toast(e.message); } finally { botao.disabled = false; totalEtiquetas(); }
+}
+$('btn-teste').onclick = () => imprimir({ teste: true }, $('btn-teste'), 'Linha de teste enviada');
+$('btn-imprimir').onclick = () => {
+  const n = dados.envio.itens.reduce((a, it) => a + qtdDe(it), 0);
+  if (confirm(`Imprimir ${n} etiquetas do envio ${dados.envio.nome}?`)) imprimir({}, $('btn-imprimir'), 'Enviadas para a impressora');
+};
+
+// ---------- 3. conferência ----------
+let ultimoCod = '';
+function desenharConferencia() {
+  const e = dados.envio, aberto = e.volumes.find((v) => !v.fechado) || { n: e.volumes.length + 1, itens: {} };
+  const titulo = new Map(e.itens.map((i) => [i.codigoMl, i.titulo]));
+  $('lista-conf').innerHTML = e.itens.map((it) => {
+    const c = it.conferido || 0, p = it.unidades ? Math.round((c / it.unidades) * 100) : 0;
+    return `<div class="linhaconf ${it.codigoMl === ultimoCod ? 'atual' : ''}"><span class="c-cod mono">${esc(it.codigoMl)}</span>
+      <span><span class="nome" style="font-weight:600">${esc(it.titulo)}</span><span class="prog ${c >= it.unidades ? 'cheio' : ''}"><i style="width:${p}%"></i></span></span>
+      <span class="num" style="text-align:right;font-weight:700">${num(c)} de ${num(it.unidades)}</span></div>`;
+  }).join('');
+  const unAb = Object.values(aberto.itens).reduce((a, b) => a + b, 0);
+  $('vol-n').textContent = aberto.n; $('vol-un').textContent = `${num(unAb)} un.`;
+  $('vol-atual').innerHTML = unAb ? Object.entries(aberto.itens).map(([k, v]) => `<div class="det" style="font-size:13px"><span class="mono">${esc(k)}</span> · ${num(v)} un. · ${esc((titulo.get(k) || '').slice(0, 40))}</div>`).join('') : '<div class="rodape">Nenhuma unidade neste volume ainda.</div>';
+  $('btn-fechar').disabled = !unAb;
+  const fechados = e.volumes.filter((v) => v.fechado);
+  $('vols').innerHTML = fechados.length ? fechados.map((v) => `<div class="vol"><strong>Volume ${v.n}</strong> · ${num(Object.values(v.itens).reduce((a, b) => a + b, 0))} un. · ${num(Object.keys(v.itens).length)} produto(s)</div>`).join('') : '<div class="rodape">Nenhum ainda.</div>';
+  const falta = e.itens.reduce((a, b) => a + (b.unidades - (b.conferido || 0)), 0);
+  if (!falta && e.itens.length) { const r = $('resultado'); if (!r.dataset.fixo) { r.className = 'ok'; r.textContent = `Envio conferido: ${num(e.itens.reduce((a, b) => a + b.unidades, 0))} unidades. Feche o último volume.`; } }
+}
+$('leitor').addEventListener('keydown', async (ev) => {
+  if (ev.key !== 'Enter') return;
+  const codigo = $('leitor').value.trim(); $('leitor').value = '';
+  if (!codigo) return;
+  const r = $('resultado');
+  try {
+    const j = await api('/api/full/conferir', { id: atual, codigo });
+    const nivel = j.tipo === 'ok' || j.tipo === 'completo' ? 'ok' : j.tipo === 'sem-etiqueta' ? 'alerta' : 'erro';
+    r.className = nivel; r.dataset.fixo = '1';
+    r.textContent = j.tipo === 'completo' ? `${j.item} completo: ${j.texto}${j.falta ? ` · faltam ${j.falta} no envio` : ' · envio todo conferido'}` : j.item && nivel === 'ok' ? `${j.item}: ${j.texto}` : j.texto;
+    tom(nivel); ultimoCod = j.item || '';
+    await abrir(); delete r.dataset.fixo;
+  } catch (e) { r.className = 'erro'; r.textContent = e.message; tom('erro'); }
+  $('leitor').focus();
+});
+$('btn-desfazer').onclick = async () => { try { const j = await api('/api/full/desfazer', { id: atual }); toast(`Desfeita a leitura de ${j.desfeito}`); await abrir(); } catch (e) { toast(e.message); } };
+$('btn-fechar').onclick = async () => {
+  try { const j = await api('/api/full/fechar-volume', { id: atual, imprimir: true, opts: medidas() }); toast(`Volume ${j.volume.n} fechado; etiqueta interna enviada`); await abrir(); } catch (e) { toast(e.message); }
+};
+$('btn-zerar').onclick = async () => { if (!confirm('Zerar todas as leituras e volumes deste envio?')) return; await api('/api/full/zerar', { id: atual }); await abrir(); };
+
+// ---------- extra: concorrência ----------
+function desenharConcorrencia() {
+  $('sem-conta').hidden = !!dados.contaMl;
+  $('lista-conc').innerHTML = dados.envio.itens.map((it) => `<div class="linha"><span class="c-cod mono">${esc(it.codigoMl)}</span><span class="nome">${esc(it.titulo)}</span>
+    <span class="c-ean mono det">${it.ean ? esc(it.ean) : 'sem EAN'}</span><span></span><button class="btn btn-sec" data-cod="${esc(it.codigoMl)}" ${dados.contaMl ? '' : 'disabled'}>Ver ficha</button></div>`).join('');
+  $('lista-conc').querySelectorAll('button').forEach((b) => { b.onclick = () => ficha(dados.envio.itens.find((i) => i.codigoMl === b.dataset.cod), b); });
+}
+async function ficha(it, botao) {
+  botao.disabled = true; $('ficha').innerHTML = '<div class="vazio">Consultando o Mercado Livre…</div>';
+  try {
+    const f = await api(`/api/full/concorrencia?ean=${encodeURIComponent(it.ean || '')}&titulo=${encodeURIComponent(it.titulo)}`);
+    const moeda = (v) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
+    const lin = (a, meu) => `<tr${meu ? ' style="background:var(--primary-light)"' : ''}><td>${meu ? '<strong>Meu anúncio</strong><br>' : ''}${a.link ? `<a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.titulo)}</a>` : esc(a.titulo)}</td>
+      <td class="n">${moeda(a.preco)}</td><td>${a.full ? '<span class="selo ok">Full</span>' : '<span class="selo neutro">Não</span>'}</td><td class="mono">${a.ean ? esc(a.ean) : '—'}</td>
+      <td class="n">${a.preenchidos} de ${a.totalCampos}</td><td>${a.faltaObrigatorio.length ? `<span class="selo alerta">${a.faltaObrigatorio.length} obrigatório(s)</span>` : '<span class="selo ok">Completo</span>'}</td></tr>`;
+    $('ficha').innerHTML = `<div class="card-title" style="font-size:15px">${esc(it.titulo)} <span class="rodape">${f.doCache ? 'da consulta de hoje' : 'consultado agora'}</span></div>
+      ${f.concorrentes.length ? `<div class="rolagem"><table class="ficha"><thead><tr><th>Anúncio</th><th>Preço</th><th>Full</th><th>EAN usado</th><th>Campos da ficha</th><th>Obrigatórios</th></tr></thead><tbody>
+      ${f.meu ? lin(f.meu, true) : ''}${f.concorrentes.map((a) => lin(a)).join('')}</tbody></table></div>` : '<div class="vazio"><strong>Nenhum concorrente achado</strong>Sem produto de catálogo para este EAN e sem anúncio Full parecido.</div>'}
+      ${f.faltaNoMeu.length ? `<div class="card-title" style="font-size:14px;margin-top:16px">Campos que os concorrentes preenchem e o meu não</div>
+      <div class="depara">${f.faltaNoMeu.map((x) => `<span>${esc(x.campo)}: De vazio → Para preencher</span><span class="selo alerta">${x.concorrentes} de ${f.concorrentes.length}</span>`).join('')}</div>` : ''}
+      ${f.palavrasChave.length ? `<div class="card-title" style="font-size:14px;margin-top:16px">Palavras dos títulos dos concorrentes</div>
+      <div class="rodape">Verde: já está no título. Laranja: está nos títulos deles e falta no seu.</div>
+      <div class="chips">${f.palavrasChave.map((p) => `<span class="chip ${p.noMeu ? 'tem' : 'falta'}">${esc(p.palavra)} · ${p.anuncios}</span>`).join('')}</div>` : ''}
+      ${f.tendencias.length ? `<div class="card-title" style="font-size:14px;margin-top:16px">Buscas em alta na categoria</div><div class="chips">${f.tendencias.map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</div>` : ''}`;
+  } catch (e) {
+    $('ficha').innerHTML = e.semConta ? '' : `<div class="av erro">${esc(e.message)}</div>`;
+    if (e.semConta) $('sem-conta').hidden = false;
+  } finally { botao.disabled = !dados.contaMl; }
+}
+
+// ---------- importar PDF ----------
+async function importar(arq) {
+  if (!arq) return;
+  if (arq.size > 15 * 1024 * 1024) return toast('PDF grande demais (máximo 15 MB)');
+  try {
+    const j = await api('/api/full/importar-pdf', arq);
+    toast(`${j.envio.nome}: ${j.envio.itens.length} produtos importados${j.avisos.length ? ' (com avisos)' : ''}`);
+    atual = j.envio.id; aba = 'analise';
+    await carregarEnvios(atual); await abrir();
+  } catch (e) { toast(e.message); }
+}
+$('arquivo').onchange = () => { importar($('arquivo').files[0]); $('arquivo').value = ''; };
+const zona = $('soltar');
+['dragenter', 'dragover'].forEach((t) => zona.addEventListener(t, (e) => { e.preventDefault(); zona.classList.add('sobre'); }));
+['dragleave', 'drop'].forEach((t) => zona.addEventListener(t, (e) => { e.preventDefault(); zona.classList.remove('sobre'); }));
+zona.addEventListener('drop', (e) => importar(e.dataTransfer.files[0]));
+
+async function impressora() {
+  const s = $('impressora');
+  try { const d = await api('/api/estado'); s.textContent = d.fila && d.fila.texto ? d.fila.texto : 'Impressora'; s.className = 'selo ' + (d.fila && d.fila.ok ? 'ok' : 'alerta'); }
+  catch (_) { s.textContent = 'Ponte fora do ar'; s.className = 'selo erro'; }
+}
+impressora();
+carregarEnvios().then(() => (atual ? abrir() : null)).catch((e) => toast(e.message));
+</script>
+</body>
+</html>
