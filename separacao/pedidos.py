@@ -448,6 +448,19 @@ def importar_documento(documento, origem, canceladas=None, pendentes=None, venda
 PARTICULAS = {'de', 'da', 'do', 'das', 'dos', 'e', 'di', 'del', 'della'}
 
 
+def nomes_diferentes(a, b):
+    """Mesma pessoa quando primeiro e último nome batem (Fernando Lobo = Fernando Henrique Liermann Lobo).
+    Com um nome só (apelido), basta uma palavra em comum. Partículas e iniciais não contam."""
+    def palavras(t):
+        return [p for p in re.split(r'[^a-z0-9]+', normalizar(t or '')) if len(p) >= 3 and p not in PARTICULAS]
+    x, y = palavras(a), palavras(b)
+    if not x or not y:
+        return False
+    if len(x) >= 2 and len(y) >= 2:
+        return x[0] != y[0] or x[-1] != y[-1]
+    return not set(x) & set(y)
+
+
 def nome_proprio(texto):
     # "CAROLINA DE SOUZA" ou "carolina de souza" -> "Carolina de Souza". Casos em teste/nomes-casos.json
     # (mesma regra de src/endereco/padrao.js e web/src/lib/formato.ts). Grafia mista (McDonald) fica como veio.

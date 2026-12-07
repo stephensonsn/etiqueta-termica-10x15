@@ -357,7 +357,8 @@ class Handler(BaseHTTPRequestHandler):
             if parciais and data.get('allow_partial') is not True:
                 raise ErroImportacao('Seleção parcial de pacote. Selecione todos os itens ou confirme a geração parcial.')
             marcados = {x for x in data.get('marcados') or [] if isinstance(x, str)}  # conferidos e entregues: saem com X
-            marcados |= {i['id'] for i in escolhidos if i.get('enviado')}  # já saiu da fila da loja: entregue
+            # 07/12/2026: 'enviado' (sumiu da lista aberta da loja) não marca mais X: o TikTok tira o pedido de
+            # 'Para enviar' quando a etiqueta é gerada (vai para 'Aguardando coleta') e o ML também some da aba.
             return gerar_pdf(escolhidos, parciais, nomes_das_etiquetas(), embalagem.embalagens_do_lote(STATE['items']), marcados, modalidades_das_etiquetas())
         raise ErroImportacao('Operação não reconhecida.')
 

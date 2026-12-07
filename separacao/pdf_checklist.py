@@ -8,7 +8,7 @@ from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo
 
 import embalagem
-from pedidos import finais_unicos, nome_proprio, normalizar, ordenar_separacao
+from pedidos import finais_unicos, nome_proprio, nomes_diferentes, normalizar, ordenar_separacao
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4
@@ -233,7 +233,7 @@ def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=(), moda
             # em destaque, o nome como está impresso na etiqueta; o comprador só aparece se for outra pessoa
             impresso = nome_proprio((nomes or {}).get(item['code'], ''))
             comprador = nome_proprio(item['buyer'])
-            if impresso and comprador and normalizar(impresso) != normalizar(comprador):
+            if impresso and comprador and nomes_diferentes(impresso, comprador):
                 extra += f'<br/>Comprador: {seguro(comprador)}'
             rotulo = [p(seguro(impresso or comprador or 'Destinatário não informado'), nome_est),
                       p(f'{seguro(item["channel"])} {"envio" if item["channel"] == "Mercado Livre" else "rastreio"} {marcado}<br/>'

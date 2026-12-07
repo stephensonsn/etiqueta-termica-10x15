@@ -177,6 +177,12 @@ export type Folha = { filas: string[]; escolhida: string }
 export const useFolha = () => useQuery({ queryKey: ['folha'], queryFn: () => api<Folha>('/api/folha/impressoras'), refetchInterval: 60000 })
 export const nomeImpressora = (f: string) => f.replace(/__.*$/, '').replace(/_\d+$/, '').replace(/_/g, ' ').trim()
 
+// ---------- arquivos fixos (cartinha da loja) na impressora de folha ----------
+export type ArquivoFixo = { id: string; nome: string; arquivo: string; tipo: string; bytes: number; em: string }
+export type Execucao = { dia: string; em: string | null; qtd: number; situacao: 'enviando' | 'impresso' | 'nada' | 'falhou' | 'pulado'; motivo?: string; fila?: string; erro?: string }
+export type EstadoArquivos = { arquivos: ArquivoFixo[]; agenda: { ligado: boolean; hora: string; fila: string; acompanha: string; ultima: Execucao | null }; previa: number; limite: string }
+export const useArquivos = () => useQuery({ queryKey: ['arquivos'], queryFn: () => api<EstadoArquivos>('/api/arquivos'), refetchInterval: 30000 })
+
 // ---------- configuração e Mercado Livre (impressão automática) ----------
 export const salvarConfig = (parcial: Record<string, unknown>) => api<Config>('/api/config', parcial)
 

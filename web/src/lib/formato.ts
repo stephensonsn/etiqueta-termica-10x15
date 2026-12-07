@@ -30,13 +30,14 @@ export function nomeProprio(texto?: string) {
   }).join(' ')
 }
 
-// Comprador e quem recebe são pessoas diferentes quando os nomes não têm nenhuma palavra em comum
-// (03/12/2026: Lucas Rezende comprou, a etiqueta saiu para Maria Beatriz). Partículas e iniciais não contam.
-const palavrasDoNome = (t?: string) => new Set(String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-  .split(/[^a-z0-9]+/).filter((p) => p.length >= 3 && !PARTICULAS.has(p)))
+// Comprador e quem recebe são a mesma pessoa quando primeiro e último nome batem (07/12/2026: Fernando Lobo
+// = Fernando Henrique Liermann Lobo). Com um nome só (apelido), basta uma palavra em comum. Partículas e
+// iniciais não contam. Exemplo de pessoas diferentes: Lucas Rezende comprou, a etiqueta saiu para Maria Beatriz.
+const palavrasDoNome = (t?: string) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .split(/[^a-z0-9]+/).filter((p) => p.length >= 3 && !PARTICULAS.has(p))
 export function nomesDiferentes(a?: string, b?: string) {
   const x = palavrasDoNome(a), y = palavrasDoNome(b)
-  if (!x.size || !y.size) return false
-  for (const p of x) if (y.has(p)) return false
-  return true
+  if (!x.length || !y.length) return false
+  if (x.length >= 2 && y.length >= 2) return x[0] !== y[0] || x[x.length - 1] !== y[y.length - 1]
+  return !x.some((p) => y.includes(p))
 }

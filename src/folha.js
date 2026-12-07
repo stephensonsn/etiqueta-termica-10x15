@@ -67,4 +67,27 @@ async function imprimirPdf(pdf, fila, lados = 'longo') {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-module.exports = { impressoras, imprimirPdf, ordenar, argsLp, argsSumatra, LADOS };
+// Arquivo fixo (cartinha, folheto) na impressora de folha: o arquivo sai como é, N cópias, em rascunho
+// (cupsPrintQuality=Draft: mais rápido e gasta menos tinta). PDF ou imagem; nunca na térmica.
+const argsLpArquivo = (fila, arq, copias = 1, rascunho = true) => ['-d', fila, '-t', 'Arquivo fixo', '-n', String(copias),
+  ...(rascunho ? ['-o', 'cupsPrintQuality=Draft', '-o', 'print-quality=3'] : []), '-o', 'print-scaling=none', arq];
+async function imprimirArquivo(conteudo, nome, fila, { copias = 1, rascunho = true } = {}) {
+  const n = Math.max(1, Math.min(500, Math.floor(Number(copias) || 1)));
+  const { filas } = await impressoras();
+  if (!filas.includes(fila)) throw new Error(`escolha uma impressora de folha instalada neste ${plataforma.WINDOWS ? 'computador' : 'Mac'}`);
+  const ext = (path.extname(String(nome)).toLowerCase().match(/^\.(pdf|png|jpe?g)$/) || ['.pdf'])[0];
+  if (SAIDA_TESTE) { fs.writeFileSync(path.join(SAIDA_TESTE, `arquivo-${fila}-${n}x-${Date.now()}${ext}`), conteudo); return { fila, copias: n, trabalho: `${fila}-1`, situacao: 'impresso', args: argsLpArquivo(fila, 'x' + ext, n, rascunho) }; }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arquivo-'));
+  const arq = path.join(dir, 'Arquivo' + ext);
+  try {
+    fs.writeFileSync(arq, conteudo, { mode: 0o600 });
+    if (plataforma.WINDOWS) {
+      await rodar(SUMATRA, ['-print-to', fila, '-print-settings', `${n}x,noscale`, '-silent', '-exit-when-done', arq], 120000);
+      return { fila, copias: n, trabalho: '', situacao: 'impresso' };
+    }
+    const saida = await rodar('/usr/bin/lp', argsLpArquivo(fila, arq, n, rascunho), 30000);
+    return { fila, copias: n, trabalho: (saida.match(/\b(\S+-\d+)\b/) || [])[1] || '', situacao: 'fila' };
+  } finally { setTimeout(() => fs.rmSync(dir, { recursive: true, force: true }), 60000).unref(); }
+}
+
+module.exports = { impressoras, imprimirPdf, imprimirArquivo, ordenar, argsLp, argsLpArquivo, argsSumatra, LADOS };

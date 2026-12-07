@@ -339,3 +339,14 @@ class TestPedidos(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestNomesDiferentes(unittest.TestCase):
+    # 07/12/2026: comprador só aparece quando primeiro ou último nome mudam
+    def test_primeiro_e_ultimo_nome(self):
+        from pedidos import nomes_diferentes
+        self.assertFalse(nomes_diferentes('Fernando Lobo', 'Fernando Henrique Liermann Lobo'))
+        self.assertFalse(nomes_diferentes('Jose da Silva', 'José Silva'))
+        self.assertTrue(nomes_diferentes('Ana Silva', 'Maria Silva'))
+        self.assertTrue(nomes_diferentes('Maria Beatriz', 'Lucas Rezende'))
+        self.assertFalse(nomes_diferentes('', 'Lucas Rezende'))

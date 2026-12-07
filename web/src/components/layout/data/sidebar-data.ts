@@ -1,4 +1,4 @@
-import { Boxes, ClipboardCheck, House, Printer, Settings2, Store, TicketCheck } from 'lucide-react'
+import { Boxes, ClipboardCheck, FileStack, House, Printer, Settings2, Store, TicketCheck } from 'lucide-react'
 import { type SidebarData } from '../types'
 
 export const sidebarData: SidebarData = {
@@ -9,6 +9,7 @@ export const sidebarData: SidebarData = {
         { title: 'Início', url: '/', icon: House },
         { title: 'Fila de impressão', url: '/fila', icon: Printer },
         { title: 'Separação', url: '/separacao', icon: ClipboardCheck },
+        { title: 'Arquivos', url: '/arquivos', icon: FileStack },
       ],
     },
     {

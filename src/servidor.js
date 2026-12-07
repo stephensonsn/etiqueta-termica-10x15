@@ -20,6 +20,8 @@ const separacao = require('./separacao');
 const vendas = require('./vendas');
 const folha = require('./folha');
 separacao.iniciar({ log, RAIZ, nomeDoEnvio: (c) => require('./impressora').nomeDoEnvio(c) });
+// arquivos fixos (cartinha da loja) na impressora de folha, com o agendamento das 07:00
+const arquivos = require('./arquivos').iniciar({ dados: DADOS, log, folha, pedidos: () => estado().pedidos, filaPadrao: () => cfg.impressoraFolha || '' });
 const mlEtiquetas = require('./mlEtiquetas');
 mlEtiquetas.iniciar({ cfg, log, RAIZ: DADOS, receberZpl, salvarConfig: () => salvarConfig({}) });
 // o Mercado Livre segue a chave geral + a caixa da loja (Configurações > Impressão automática). A caixa liga a
@@ -124,7 +126,7 @@ const STATUS_OK = (() => {
 // ---------- app do painel (React, build em src/web) ----------
 const WEB = path.join(__dirname, 'web');
 const roboImprimir = new Set(); // rastreios do TikTok que o robô da extensão imprime na próxima rodada
-const ROTAS_APP = new Set(['/', '/fila', '/separacao', '/estoque', '/mercado-livre', '/impressora', '/impressora/configurar', '/configuracoes']);
+const ROTAS_APP = new Set(['/', '/fila', '/separacao', '/arquivos', '/estoque', '/mercado-livre', '/impressora', '/impressora/configurar', '/configuracoes']);
 const TIPOS = { '.html': 'text/html;charset=UTF-8', '.js': 'text/javascript;charset=UTF-8', '.css': 'text/css;charset=UTF-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2' };
 const SEGURANCA = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'no-referrer' };
 function arquivoDoApp(rota) {
@@ -219,6 +221,27 @@ const servidor = http.createServer(async (req, res) => {
       }
       // separação do dia: repassa para o app Python (planilhas -> checklist A4)
       // checklist direto na impressora de folha (Brother, HP...), sem baixar
+      if (req.method === 'GET' && rota === '/api/arquivos') return json(arquivos.estado());
+      if (req.method === 'GET' && rota === '/api/arquivos/ver') {
+        try {
+          const a = arquivos.ler(new URL(req.url, 'http://x').searchParams.get('id') || '');
+          res.writeHead(200, { 'Content-Type': a.tipo, 'Content-Disposition': `inline; filename="${encodeURIComponent(a.nome)}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+          return res.end(a.conteudo);
+        } catch (e) { return json({ erro: e.message }, 404); }
+      }
+      if (req.method === 'POST' && rota.startsWith('/api/arquivos/')) {
+        try {
+          const b = JSON.parse((await corpo(req, 30 * 1024 * 1024)) || '{}');
+          const acao = rota.slice('/api/arquivos/'.length);
+          if (acao === 'enviar') arquivos.adicionar(String(b.nome || ''), Buffer.from(String(b.base64 || ''), 'base64'));
+          else if (acao === 'remover') arquivos.remover(String(b.id || ''));
+          else if (acao === 'agenda') arquivos.salvarAgenda(b);
+          else if (acao === 'imprimir') return json({ ...(await arquivos.imprimir(String(b.id || ''), b.copias, String(b.fila || ''))), estado: arquivos.estado() });
+          else if (acao === 'agora') { const u = await arquivos.rodar('imprimir agora'); if (u.situacao === 'falhou') return json({ erro: u.erro, estado: arquivos.estado() }, 400); }
+          else return json({ erro: 'ação desconhecida' }, 404);
+          return json(arquivos.estado());
+        } catch (e) { log(`ERRO em arquivos: ${e.message}`); return json({ erro: e.message }, 400); }
+      }
       if (req.method === 'GET' && rota === '/api/folha/impressoras') return json(await folha.impressoras(cfg.impressoraFolha));
       if (req.method === 'POST' && rota === '/api/folha/separacao') {
         try {

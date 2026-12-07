@@ -20,7 +20,7 @@ import { Pagina } from '@/components/layout/pagina'
 import { gruposDoDia, prazo } from './prazo'
 import { IconeEmbalagem } from './IconeEmbalagem'
 
-// Comprador e quem recebe são pessoas diferentes (nenhuma palavra do nome em comum): observação embaixo do
+// Comprador e quem recebe são pessoas diferentes (primeiro ou último nome diferente): observação embaixo do
 // nome, para não se perder na hora de achar a etiqueta (03/12/2026). Mercado Livre: a planilha traz o
 // comprador e a etiqueta impressa traz quem recebe. TikTok: a planilha traz os dois.
 function outraPessoa(i: ItemSeparacao) {
