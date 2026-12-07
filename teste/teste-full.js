@@ -105,7 +105,14 @@ function listaSintetica(itens, frete = '11112222') {
   assert.strictEqual((folha.match(/^BAR /gm) || []).length, 12 * 8, '4 cantos em L por etiqueta');
   const ys = [...folha.matchAll(/BARCODE \d+,(\d+),/g)].slice(0, 10).map((m) => Number(m[1]));
   assert.strictEqual(new Set(ys).size, 5, '5 linhas por folha');
-  console.log('ok folha 10x15 para recortar e aviso de rolo estreito');
+  // folha com 60 x 40 (padrão): 3 por folha, barras de 3 pontos, letras maiores e sem linhas encostadas
+  const g = paraTsplSku(Array.from({ length: 4 }, () => etiquetas[0]), { larguraMm: 60, alturaMm: 40, folha: true }).toString('latin1');
+  assert.strictEqual((g.match(/PRINT 1,1/g) || []).length, 2, '4 etiquetas = 2 folhas de 3');
+  assert.ok(/BARCODE \d+,\d+,"128M",100,0,0,3,3,/.test(g), 'barras de 3 pontos por módulo');
+  assert.ok(/TEXT \d+,\d+,"4",/.test(g) && /TEXT \d+,\d+,"2",/.test(g), 'código em fonte 4, texto em fonte 2');
+  const linhasY = [...new Set([...g.split('PRINT')[0].matchAll(/TEXT \d+,(\d+),"(\d)"/g)].map((m) => `${m[1]}:${m[2]}`))].map((x) => x.split(':').map(Number)).sort((a, b) => a[0] - b[0]);
+  for (let i = 1; i < linhasY.length; i++) assert.ok(linhasY[i][0] - linhasY[i - 1][0] >= { 1: 12, 2: 20, 3: 24, 4: 32 }[linhasY[i - 1][1]] + 4, 'pelo menos 4 pontos entre uma linha e a outra');
+  console.log('ok folha 10x15 para recortar (40 x 25 e 60 x 40) e aviso de rolo estreito');
 
   // ---- envio salvo, conferência e volumes ----
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'full-teste-'));

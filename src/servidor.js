@@ -591,7 +591,7 @@ const servidor = http.createServer(async (req, res) => {
               for (const [k, v] of Object.entries(b.quantidades || {})) quantidades[String(k)] = Math.max(0, Math.min(999, Math.floor(Number(v) || 0)));
               let { etiquetas: lista, avisos } = full.etiquetas(e, { sobraPct: Number(b.sobra ?? 2), quantidades, larguraMm: medidasRolo(b.opts).larguraMm });
               if (b.so) lista = lista.filter((x) => x.barcode === String(b.so));
-              if (b.teste) lista = lista.slice(0, medidasRolo(b.opts).folha ? 10 : medidasRolo(b.opts).colunas);
+              if (b.teste) { const m = medidasRolo(b.opts); const g = require('./etiqueta').gradeFolha(m.larguraMm, m.alturaMm); lista = lista.slice(0, m.folha ? g.cols * g.lins : m.colunas); }
               if (!lista.length) return json({ erro: 'nenhuma etiqueta para imprimir' }, 400);
               const n = await imprimirLista(lista);
               log(`Full: envio ${e.id}: ${n} etiqueta(s) de produto${b.teste ? ' (teste)' : ''}`);

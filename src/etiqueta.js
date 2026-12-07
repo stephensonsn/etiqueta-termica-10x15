@@ -890,7 +890,7 @@ function separarEnvios(zpl) {
 //  - texto alinhado à esquerda ficava torto entre as colunas: agora cada linha é centralizada pela
 //    largura real da fonte da impressora.
 // Fontes internas TSPL (largura x altura do caractere, em pontos): "1" 8x12, "2" 12x20, "3" 16x24.
-const FONTE_TSPL = { 1: [8, 12], 2: [12, 20], 3: [16, 24] };
+const FONTE_TSPL = { 1: [8, 12], 2: [12, 20], 3: [16, 24], 4: [24, 32] };
 
 // Largura do Code 128 em módulos: início (11) + símbolos (11 cada) + verificador (11) + fim (13).
 // Só dígitos em quantidade par usa o subconjunto C (2 dígitos por símbolo).
@@ -907,6 +907,14 @@ const LAYOUT_SKU = { nome: 30, cor: 52, barras: 80, altBarras: 58, codigo: 142, 
 // barras no topo, Código ML grande e em negrito, título em até 2 linhas, variação em negrito e "SKU: ...".
 // Texto alinhado à esquerda, como no original. Posições em pontos para 25 mm (200 pontos).
 const LAYOUT_FULL = { barras: 10, altBarras: 60, codigo: 76, titulo1: 106, titulo2: 120, variacao: 136, sku: 158 };
+// Etiqueta 60 x 40 mm (tamanho 6x4 do download do ML), em pontos de 203 dpi: barras de 3 pontos por módulo
+// (0,375 mm), código em fonte 4 e texto em fonte 2, com folga entre as linhas. Usada na folha 10 x 15.
+const LAYOUT_FULL_G = { barras: 16, altBarras: 100, codigo: 128, titulo1: 172, titulo2: 198, variacao: 228, sku: 258 };
+// quantas etiquetas cabem numa folha 10 x 15 (célula = etiqueta + 6 mm para as marcas de corte)
+function gradeFolha(larguraMm, alturaMm) {
+  const celW = larguraMm + (larguraMm >= 60 ? 6 : 8), celH = alturaMm + (alturaMm >= 40 ? 6 : 4);
+  return { celW, celH, cols: Math.max(1, Math.floor(100 / celW)), lins: Math.max(1, Math.floor(150 / celH)) };
+}
 
 function paraTsplSku(etiquetas, opts = {}) {
   const {
@@ -955,25 +963,31 @@ function paraTsplSku(etiquetas, opts = {}) {
     let corte = txt.lastIndexOf(' ', max); if (corte < max / 2) corte = max;
     return [txt.slice(0, corte).trim(), txt.slice(corte).trim().slice(0, max)];
   };
+  // etiqueta grande (60 x 40): barras de 3 pontos e letras maiores; pequena (40 x 25): modelo de antes
+  const grande = hEt >= 300 && wCol >= 440;
+  const GY = {}; for (const [k, v] of Object.entries(LAYOUT_FULL_G)) GY[k] = Math.round(v * (hEt / 320));
   function desenharFull(cmds, col, et, codigo, oy = 0) {
-    const xb = col + Math.round((wCol - et.code128.modulos * 2) / 2);
-    cmds.push(`BARCODE ${xb},${FY.barras + oy},"128M",${FY.altBarras},0,0,2,2,"${et.code128.tspl}"`);
-    const [cw] = FONTE_TSPL[3];
+    const mod = grande && (et.code128.modulos + 20) * 3 <= wCol ? 3 : 2;
+    const L = grande ? GY : FY, fTit = grande ? 2 : 1, fCod = grande ? 4 : 3;
+    const xb = col + Math.round((wCol - et.code128.modulos * mod) / 2);
+    cmds.push(`BARCODE ${xb},${L.barras + oy},"128M",${L.altBarras},0,0,${mod},${mod},"${et.code128.tspl}"`);
+    const [cw] = FONTE_TSPL[fCod];
     const xc = col + Math.max(8, Math.round((wCol - codigo.length * cw) / 2));
-    cmds.push(`TEXT ${xc},${FY.codigo + oy},"3",0,1,1,"${codigo}"`, `TEXT ${xc + 1},${FY.codigo + oy},"3",0,1,1,"${codigo}"`);
-    const [l1, l2] = duasLinhas(limparFull(et.nome || 'Produto'), Math.floor((wCol - 16) / FONTE_TSPL[1][0]));
-    esq(cmds, col, FY.titulo1 + oy, 1, l1);
-    if (l2) esq(cmds, col, FY.titulo2 + oy, 1, l2);
-    if (et.variacao) esq(cmds, col, FY.variacao + oy, 1, limparFull(et.variacao), true);
-    if (et.sku) esq(cmds, col, et.variacao ? FY.sku + oy : FY.variacao + 6 + oy, 1, limparFull(et.sku));
+    cmds.push(`TEXT ${xc},${L.codigo + oy},"${fCod}",0,1,1,"${codigo}"`, `TEXT ${xc + 1},${L.codigo + oy},"${fCod}",0,1,1,"${codigo}"`);
+    const [l1, l2] = duasLinhas(limparFull(et.nome || 'Produto'), Math.floor((wCol - 16) / FONTE_TSPL[fTit][0]));
+    esq(cmds, col, L.titulo1 + oy, fTit, l1);
+    if (l2) esq(cmds, col, L.titulo2 + oy, fTit, l2);
+    if (et.variacao) esq(cmds, col, L.variacao + oy, fTit, limparFull(et.variacao), true);
+    if (et.sku) esq(cmds, col, et.variacao ? L.sku + oy : L.variacao + 6 + oy, fTit, limparFull(et.sku));
   }
 
   // Folha 10 x 15 para recortar (07/12/2026): enquanto não chega o rolo 40 x 25, as etiquetas do Full
-  // saem no rolo de envio que já está na impressora, 2 colunas x 5 linhas por folha. Cada etiqueta de
-  // 40 x 25 mm fica no meio de uma célula de 48 x 29 mm, com marcas só nos cantos para guiar a tesoura
-  // (linha inteira perto do código de barras poderia ser lida como barra).
+  // saem no rolo de envio que já está na impressora. 40 x 25: 2 x 5 por folha (célula 48 x 29 mm);
+  // 60 x 40 (padrão desde 07/12, a de 40 x 25 saiu apertada demais para ler): 3 por folha (célula 66 x 46).
+  // Marcas só nos cantos para guiar a tesoura (linha inteira perto do código de barras viraria barra).
   if (opts.folha) {
-    const CEL_W = 48 * PM, CEL_H = 29 * PM, COLS = 2, LINS = 5;
+    const g = gradeFolha(larguraMm, alturaMm);
+    const CEL_W = g.celW * PM, CEL_H = g.celH * PM, COLS = g.cols, LINS = g.lins;
     const ox = Math.round((100 * PM - COLS * CEL_W) / 2), oy0 = Math.round((150 * PM - LINS * CEL_H) / 2);
     const marca = 3 * PM;
     const out = ['\r\n'.repeat(1024) + 'SIZE 100 mm,150 mm', `GAP ${gapMm} mm,0 mm`, 'REFERENCE 0,0', 'DIRECTION 0', 'OFFSET 0 mm', `DENSITY ${densidade}`, `SPEED ${velocidade}`];
@@ -1041,4 +1055,4 @@ function paraTsplSku(etiquetas, opts = {}) {
   return Buffer.from(cmds.join('\r\n') + '\r\n', 'latin1');
 }
 
-module.exports = { protegerMargem, faixasDeBarras, MARGEM_SEGURA_MM, textoEnderecoTikTok: textoEndereco, registrarEnderecosTikTok, reescreverEnderecoTikTok, _destacarFinalTikTok: destacarFinalTikTok, caixaEnderecoTikTok, casarTikTok, casarTikTokCompleto, ehTikTok, ehImagemPronta, paraTsplZlib, LAYOUT_SKU, LAYOUT_FULL, chaveValida, acharChave, montar, separarEnvios, separarPaginas, paraPng, paraTspl, paraTsplCompacto, paraTsplSku, lerFiscal, etiquetaRegua, PREAMBULO };
+module.exports = { protegerMargem, faixasDeBarras, MARGEM_SEGURA_MM, textoEnderecoTikTok: textoEndereco, registrarEnderecosTikTok, reescreverEnderecoTikTok, _destacarFinalTikTok: destacarFinalTikTok, caixaEnderecoTikTok, casarTikTok, casarTikTokCompleto, ehTikTok, ehImagemPronta, paraTsplZlib, LAYOUT_SKU, LAYOUT_FULL, LAYOUT_FULL_G, gradeFolha, chaveValida, acharChave, montar, separarEnvios, separarPaginas, paraPng, paraTspl, paraTsplCompacto, paraTsplSku, lerFiscal, etiquetaRegua, PREAMBULO };
