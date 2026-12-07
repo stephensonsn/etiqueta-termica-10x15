@@ -178,9 +178,27 @@ export const useFolha = () => useQuery({ queryKey: ['folha'], queryFn: () => api
 export const nomeImpressora = (f: string) => f.replace(/__.*$/, '').replace(/_\d+$/, '').replace(/_/g, ' ').trim()
 
 // ---------- arquivos fixos (cartinha da loja) na impressora de folha ----------
-export type ArquivoFixo = { id: string; nome: string; arquivo: string; tipo: string; bytes: number; em: string }
-export type Execucao = { dia: string; em: string | null; qtd: number; situacao: 'enviando' | 'impresso' | 'nada' | 'falhou' | 'pulado'; motivo?: string; fila?: string; erro?: string }
-export type EstadoArquivos = { arquivos: ArquivoFixo[]; agenda: { ligado: boolean; hora: string; fila: string; acompanha: string; ultima: Execucao | null }; previa: number; limite: string }
+export type ArquivoFixo = { id: string; nome: string; arquivo: string; tipo: string; bytes: number; em: string; usadoEm: string[] }
+export type Canal = 'ml' | 'tiktok'
+export type Papel = 'A4' | '10x15' | 'A6'
+export type AcaoArquivo = { tipo: 'arquivo'; arquivo: string; copias: { modo: 'por_etiqueta' | 'fixo'; n: number }; fila: string; qualidade: 'rascunho' | 'normal'; papel: Papel; escala: 'ajustar' | 'real' }
+export type AcaoChecklist = { tipo: 'checklist'; fila: string; copias: number; escopo: 'hoje' | 'todos' }
+export type Acao = AcaoArquivo | AcaoChecklist
+export type Situacao = 'enviando' | 'impresso' | 'nada' | 'falhou' | 'pulado'
+export type Execucao = { chave?: string; em: string | null; qtd: number; situacao: Situacao; motivo?: string; erro?: string; acoes?: { tipo: string; situacao: Situacao; copias?: number; itens?: number; fila?: string; erro?: string }[] }
+export type Regra = {
+  id: string; nome: string; ligada: boolean
+  quando: { horarios: string[]; dias: number[] }
+  se: { canais: Canal[]; contas: string[] }
+  entao: Acao[]
+  previa: number; copiasAgora: number; proxima: string | null; ultima: Execucao | null
+}
+export type RegraNova = Omit<Regra, 'id' | 'previa' | 'copiasAgora' | 'proxima' | 'ultima'> & { id?: string }
+export type EstadoArquivos = {
+  arquivos: ArquivoFixo[]; regras: Regra[]
+  historico: (Execucao & { regra: string; nome: string; chave: string })[]
+  opcoes: { contas: string[]; papeis: Papel[]; tolerancia: number }
+}
 export const useArquivos = () => useQuery({ queryKey: ['arquivos'], queryFn: () => api<EstadoArquivos>('/api/arquivos'), refetchInterval: 30000 })
 
 // ---------- configuração e Mercado Livre (impressão automática) ----------

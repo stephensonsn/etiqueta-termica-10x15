@@ -20,8 +20,23 @@ const separacao = require('./separacao');
 const vendas = require('./vendas');
 const folha = require('./folha');
 separacao.iniciar({ log, RAIZ, nomeDoEnvio: (c) => require('./impressora').nomeDoEnvio(c) });
-// arquivos fixos (cartinha da loja) na impressora de folha, com o agendamento das 07:00
-const arquivos = require('./arquivos').iniciar({ dados: DADOS, log, folha, pedidos: () => estado().pedidos, filaPadrao: () => cfg.impressoraFolha || '' });
+// arquivos fixos (cartinha da loja) e regras Quando/Se/Então, na impressora de folha (nunca na térmica)
+// ação "checklist" das regras: pacotes do lote da separação (de hoje ou todos) que passam no SE da regra
+async function checklistDaRegra({ fila, copias = 1, escopo = 'hoje', se = {} }) {
+  const r = await separacao.repassar('GET', 'state', null);
+  if (r.status !== 200) throw new Error('a separação não respondeu');
+  const d = new Date(), hoje = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const { passaSe } = require('./arquivos');
+  const itens = (JSON.parse(r.corpo).items || []).filter((i) => (escopo === 'todos' || i.ship_late || (i.ship_date && i.ship_date <= hoje)) && passaSe(i, se));
+  if (!itens.length) return { itens: 0 };
+  const pdf = await separacao.repassar('POST', 'pdf', JSON.stringify({ ids: itens.map((i) => i.id), allow_partial: true }));
+  if (pdf.status !== 200) throw new Error((() => { try { return JSON.parse(pdf.corpo).erro; } catch (_) { return 'checklist não gerado'; } })());
+  let feito;
+  for (let c = 0; c < copias; c++) feito = await folha.imprimirPdf(pdf.corpo, fila, 'longo');
+  return { itens: itens.length, fila: feito.fila || fila, trabalho: feito.trabalho };
+}
+const arquivos = require('./arquivos').iniciar({ dados: DADOS, log, folha, pedidos: () => estado().pedidos, filaPadrao: () => cfg.impressoraFolha || '', checklist: checklistDaRegra,
+  contasMl: () => ((cfg.mlEtiquetas && cfg.mlEtiquetas.contas) || []).map((c) => c.apelido) });
 const mlEtiquetas = require('./mlEtiquetas');
 mlEtiquetas.iniciar({ cfg, log, RAIZ: DADOS, receberZpl, salvarConfig: () => salvarConfig({}) });
 // o Mercado Livre segue a chave geral + a caixa da loja (Configurações > Impressão automática). A caixa liga a
@@ -235,9 +250,12 @@ const servidor = http.createServer(async (req, res) => {
           const acao = rota.slice('/api/arquivos/'.length);
           if (acao === 'enviar') arquivos.adicionar(String(b.nome || ''), Buffer.from(String(b.base64 || ''), 'base64'));
           else if (acao === 'remover') arquivos.remover(String(b.id || ''));
-          else if (acao === 'agenda') arquivos.salvarAgenda(b);
-          else if (acao === 'imprimir') return json({ ...(await arquivos.imprimir(String(b.id || ''), b.copias, String(b.fila || ''))), estado: arquivos.estado() });
-          else if (acao === 'agora') { const u = await arquivos.rodar('imprimir agora'); if (u.situacao === 'falhou') return json({ erro: u.erro, estado: arquivos.estado() }, 400); }
+          else if (acao === 'imprimir') return json({ ...(await arquivos.imprimir(String(b.id || ''), b.copias, String(b.fila || ''), { rascunho: b.qualidade !== 'normal', papel: b.papel || 'A4', ajustar: b.escala !== 'real' })), estado: arquivos.estado() });
+          else if (acao === 'regra') return json({ regra: arquivos.salvarRegra(b), estado: arquivos.estado() });
+          else if (acao === 'regra/ligar') arquivos.ligar(String(b.id || ''), b.ligada === true);
+          else if (acao === 'regra/excluir') arquivos.excluirRegra(String(b.id || ''));
+          else if (acao === 'regra/duplicar') arquivos.duplicarRegra(String(b.id || ''));
+          else if (acao === 'regra/executar') { const u = await arquivos.executarAgora(String(b.id || '')); if (u.situacao === 'falhou') return json({ erro: u.erro, estado: arquivos.estado() }, 400); return json({ execucao: u, estado: arquivos.estado() }); }
           else return json({ erro: 'ação desconhecida' }, 404);
           return json(arquivos.estado());
         } catch (e) { log(`ERRO em arquivos: ${e.message}`); return json({ erro: e.message }, 400); }

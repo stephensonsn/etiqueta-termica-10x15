@@ -1,29 +1,45 @@
-// Arquivos fixos (07/12/2026): cartinha da loja, folheto... ficam guardados e saem na impressora de folha
-// (nunca na térmica), em rascunho. Um deles "acompanha os pedidos": todo dia no horário (padrão 07:00) sai
-// uma cópia por etiqueta de envio impressa desde a última vez. Uma vez por dia; Mac desligado no horário
-// roda quando ligar, até 12:00. Log com data e hora em logs/arquivos.log.
+// Arquivos fixos + regras "Quando / Se / Então" (07/12/2026).
+// Arquivos (cartinha da loja, folheto...) ficam guardados e saem na impressora de folha, nunca na térmica.
+// Cada regra: QUANDO (horários + dias da semana), SE (canal e conta das etiquetas), ENTÃO (imprimir um arquivo
+// fixo, 1 por etiqueta ou número fixo; imprimir o checklist de separação). Cada horário roda uma vez por dia;
+// Mac desligado no horário roda quando ligar, até 5 h depois; passou disso fica "pulado" com o motivo no log.
+// Log com data e hora em logs/arquivos.log.
 'use strict';
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
-const LIMITE_DIA = '12:00'; // depois disso o agendamento do dia é pulado (não imprime cartinha à tarde)
+const TOLERANCIA_MIN = 5 * 60; // depois disso o horário perdido é pulado (não imprime cartinha da manhã à noite)
 const TIPOS = { '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
 const MAX_BYTES = 20 * 1024 * 1024;
+const CANAIS = ['ml', 'tiktok'];
+const PAPEIS = ['A4', '10x15', 'A6'];
+const TODOS_DIAS = [0, 1, 2, 3, 4, 5, 6];
+const MAX_HISTORICO = 60;
 
 // ---------- regras puras (testadas em teste/teste-arquivos.js) ----------
+const canalDe = (p) => (/tiktok/i.test(`${p.tipo || ''} ${p.origem || ''} ${p.channel || ''}`) ? 'tiktok' : 'ml');
+const contaDe = (p) => String(p.nick || '').trim();
+// SE: canais vazio = qualquer; contas vazio = qualquer conta do ML (conta só filtra pedidos do Mercado Livre)
+function passaSe(p, se = {}) {
+  const canal = canalDe(p);
+  if (se.canais && se.canais.length && !se.canais.includes(canal)) return false;
+  if (canal === 'ml' && se.contas && se.contas.length && !se.contas.includes(contaDe(p))) return false;
+  return true;
+}
 // hora de cada etiqueta de envio: a 1ª impressão (reimpressão não conta de novo)
 function primeiraImpressao(p) {
   const ev = (p.eventos || []).filter((e) => e.tipo === 'impressa').map((e) => Date.parse(e.quando)).filter(Number.isFinite);
   if (ev.length) return Math.min(...ev);
   return p.impressaEm ? Date.parse(p.impressaEm) : NaN;
 }
-// etiquetas de envio impressas pela 1ª vez em [desde, ate): uma por envio, sem página fiscal/extra
-function contarEtiquetas(pedidos, desde, ate) {
+// etiquetas de envio impressas pela 1ª vez em [desde, ate) que passam no SE: uma por envio, sem página fiscal
+function contarEtiquetas(pedidos, desde, ate, se) {
   const ids = new Set();
   for (const p of pedidos || []) {
     if (!p || !p.impressoes || !/^envio/i.test(String(p.tipo || ''))) continue;
+    if (!passaSe(p, se)) continue;
     const t = primeiraImpressao(p);
     if (t >= desde && t < ate) ids.add(String(p.id));
   }
@@ -32,17 +48,68 @@ function contarEtiquetas(pedidos, desde, ate) {
 const doisDig = (n) => String(n).padStart(2, '0');
 const diaLocal = (d) => `${d.getFullYear()}-${doisDig(d.getMonth() + 1)}-${doisDig(d.getDate())}`;
 const horaLocal = (d) => `${doisDig(d.getHours())}:${doisDig(d.getMinutes())}`;
-// o que fazer agora: 'rodar', 'pular' (passou do limite sem rodar) ou null
-function decidir(agenda, agora) {
-  if (!agenda || !agenda.ligado || !agenda.acompanha) return null;
-  const hoje = diaLocal(agora), h = horaLocal(agora);
-  if (agenda.ultima && agenda.ultima.dia === hoje) return null;
-  if (h < (agenda.hora || '07:00')) return null;
-  return h < LIMITE_DIA ? 'rodar' : 'pular';
+const minutos = (h) => { const [a, b] = String(h).split(':').map(Number); return a * 60 + b; };
+// horários de hoje que precisam de ação agora: [{ chave, hora, acao: 'rodar' | 'pular' }]
+function pendentes(regra, agora) {
+  if (!regra || !regra.ligada) return [];
+  const q = regra.quando || {};
+  if (!(q.dias || TODOS_DIAS).includes(agora.getDay())) return [];
+  const hoje = diaLocal(agora), m = agora.getHours() * 60 + agora.getMinutes();
+  const out = [];
+  for (const h of [...(q.horarios || [])].sort()) {
+    const chave = `${hoje} ${h}`;
+    if (minutos(h) > m || (regra.ultimas || {})[chave]) continue;
+    out.push({ chave, hora: h, acao: m - minutos(h) <= TOLERANCIA_MIN ? 'rodar' : 'pular' });
+  }
+  return out;
+}
+// próximo horário (até 8 dias à frente) que ainda não rodou
+function proxima(regra, agora) {
+  if (!regra || !regra.ligada) return null;
+  const q = regra.quando || {};
+  for (let d = 0; d <= 8; d++) {
+    const dia = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + d);
+    if (!(q.dias || TODOS_DIAS).includes(dia.getDay())) continue;
+    for (const h of [...(q.horarios || [])].sort()) {
+      const [a, b] = h.split(':').map(Number);
+      const t = new Date(dia.getFullYear(), dia.getMonth(), dia.getDate(), a, b);
+      if (d === 0 && (t < agora || (regra.ultimas || {})[`${diaLocal(t)} ${h}`])) continue;
+      return t.toISOString();
+    }
+  }
+  return null;
+}
+// cópias de uma ação "arquivo" para N etiquetas: 0 = não imprime
+const copiasDe = (acao, n) => (acao.copias && acao.copias.modo === 'fixo' ? Math.max(1, Number(acao.copias.n) || 1) : n);
+
+function validarRegra(r, arquivos) {
+  const nome = String(r.nome || '').trim().slice(0, 60);
+  if (!nome) throw new Error('dê um nome para a regra');
+  const q = r.quando || {};
+  const horarios = [...new Set((q.horarios || []).map(String))].sort();
+  if (!horarios.length) throw new Error('escolha pelo menos um horário');
+  for (const h of horarios) if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(h)) throw new Error(`horário inválido: ${h} (use HH:MM)`);
+  const dias = [...new Set((q.dias || []).map(Number))].filter((d) => TODOS_DIAS.includes(d)).sort();
+  if (!dias.length) throw new Error('escolha pelo menos um dia da semana');
+  const se = r.se || {};
+  const canais = [...new Set(se.canais || [])].filter((c) => CANAIS.includes(c));
+  const contas = [...new Set((se.contas || []).map((c) => String(c).trim()).filter(Boolean))];
+  const entao = (r.entao || []).map((a) => {
+    if (a.tipo === 'arquivo') {
+      if (!arquivos.some((x) => x.id === a.arquivo)) throw new Error('escolha um arquivo da biblioteca');
+      const modo = a.copias && a.copias.modo === 'fixo' ? 'fixo' : 'por_etiqueta';
+      const n = Math.max(1, Math.min(500, Math.floor(Number(a.copias && a.copias.n) || 1)));
+      return { tipo: 'arquivo', arquivo: a.arquivo, copias: { modo, n }, fila: String(a.fila || ''), qualidade: a.qualidade === 'normal' ? 'normal' : 'rascunho', papel: PAPEIS.includes(a.papel) ? a.papel : 'A4', escala: a.escala === 'real' ? 'real' : 'ajustar' };
+    }
+    if (a.tipo === 'checklist') return { tipo: 'checklist', fila: String(a.fila || ''), copias: Math.max(1, Math.min(10, Math.floor(Number(a.copias) || 1))), escopo: a.escopo === 'todos' ? 'todos' : 'hoje' };
+    throw new Error('ação desconhecida');
+  });
+  if (!entao.length) throw new Error('adicione pelo menos uma ação em "Então"');
+  return { nome, ligada: r.ligada !== false, quando: { horarios, dias }, se: { canais, contas }, entao };
 }
 
 // ---------- serviço ----------
-function criar({ dados, log = () => {}, pedidos = () => [], folha, filaPadrao = () => '', esperar = (ms) => new Promise((r) => setTimeout(r, ms)), agora = () => new Date(), downloads = process.env.ETIQUETA_DOWNLOADS || path.join(os.homedir(), 'Downloads') }) {
+function criar({ dados, log = () => {}, pedidos = () => [], folha, filaPadrao = () => '', checklist = null, contasMl = () => [], esperar = (ms) => new Promise((r) => setTimeout(r, ms)), agora = () => new Date(), downloads = process.env.ETIQUETA_DOWNLOADS || path.join(os.homedir(), 'Downloads') }) {
   const pasta = path.join(dados, 'arquivos');
   const meta = path.join(pasta, 'arquivos.json');
   const arqLog = path.join(dados, 'logs', 'arquivos.log');
@@ -52,10 +119,27 @@ function criar({ dados, log = () => {}, pedidos = () => [], folha, filaPadrao = 
     try { fs.appendFileSync(arqLog, `${diaLocal(d)} ${horaLocal(d)}:${doisDig(d.getSeconds())} ${txt}\n`); } catch (_) { /* sem disco */ }
     log(`Arquivos: ${txt}`);
   };
-  let st = { arquivos: [], agenda: { ligado: true, hora: '07:00', fila: '', acompanha: '', ultima: null } };
-  try { const lido = JSON.parse(fs.readFileSync(meta, 'utf8')); st = { arquivos: lido.arquivos || [], agenda: { ...st.agenda, ...(lido.agenda || {}) } }; } catch (_) { /* primeira vez */ }
+  let st = { arquivos: [], regras: [], historico: [] };
+  let lido = null;
+  try { lido = JSON.parse(fs.readFileSync(meta, 'utf8')); } catch (_) { /* primeira vez */ }
+  if (lido) st = { arquivos: lido.arquivos || [], regras: lido.regras || [], historico: lido.historico || [] };
   const gravar = () => { const tmp = meta + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(st, null, 2)); fs.renameSync(tmp, meta); };
   const caminho = (a) => path.join(pasta, a.arquivo);
+  const novoId = () => crypto.randomBytes(6).toString('hex');
+
+  // migração: o agendamento único (versão da manhã de 07/12) vira a 1ª regra
+  if (lido && lido.agenda && !lido.regras) {
+    const ag = lido.agenda;
+    if (ag.acompanha && st.arquivos.some((x) => x.id === ag.acompanha)) {
+      const nomeArq = (st.arquivos.find((x) => x.id === ag.acompanha).nome || 'Arquivo').replace(/\.(pdf|png|jpe?g)$/i, '');
+      const ultimas = {};
+      if (ag.ultima && ag.ultima.dia) ultimas[`${ag.ultima.dia} ${ag.hora || '07:00'}`] = { em: ag.ultima.em, qtd: ag.ultima.qtd, situacao: ag.ultima.situacao };
+      st.regras.push({ id: novoId(), nome: nomeArq, ligada: ag.ligado !== false, quando: { horarios: [ag.hora || '07:00'], dias: [...TODOS_DIAS] }, se: { canais: [], contas: [] },
+        entao: [{ tipo: 'arquivo', arquivo: ag.acompanha, copias: { modo: 'por_etiqueta', n: 1 }, fila: ag.fila || '', qualidade: 'rascunho', papel: 'A4', escala: 'ajustar' }],
+        desde: (ag.ultima && ag.ultima.em) || null, ultimas });
+    }
+    gravar(); registrar('agendamento antigo convertido em regra');
+  }
 
   function adicionar(nome, conteudo) {
     const ext = path.extname(String(nome)).toLowerCase();
@@ -63,20 +147,21 @@ function criar({ dados, log = () => {}, pedidos = () => [], folha, filaPadrao = 
     if (!conteudo || !conteudo.length) throw new Error('arquivo vazio');
     if (conteudo.length > MAX_BYTES) throw new Error('arquivo maior que 20 MB');
     if (ext === '.pdf' && conteudo.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error('o arquivo não é um PDF válido');
-    const id = crypto.randomBytes(6).toString('hex');
+    const id = novoId();
     const a = { id, nome: path.basename(String(nome)).slice(0, 120), arquivo: id + ext, tipo: TIPOS[ext], bytes: conteudo.length, em: agora().toISOString() };
     fs.writeFileSync(caminho(a), conteudo);
     st.arquivos.push(a);
-    if (!st.agenda.acompanha) st.agenda.acompanha = id;
     gravar(); registrar(`arquivo guardado: ${a.nome} (${Math.round(a.bytes / 1024)} KB)`);
     return a;
   }
+  const regrasQueUsam = (id) => st.regras.filter((r) => (r.entao || []).some((x) => x.tipo === 'arquivo' && x.arquivo === id));
   function remover(id) {
     const a = st.arquivos.find((x) => x.id === id);
     if (!a) throw new Error('arquivo não encontrado');
+    const usam = regrasQueUsam(id);
+    if (usam.length) throw new Error(`o arquivo está na regra "${usam[0].nome}"; tire ele da regra antes de remover`);
     fs.rmSync(caminho(a), { force: true });
     st.arquivos = st.arquivos.filter((x) => x.id !== id);
-    if (st.agenda.acompanha === id) st.agenda.acompanha = '';
     gravar(); registrar(`arquivo removido: ${a.nome}`);
   }
   function ler(id) {
@@ -85,80 +170,152 @@ function criar({ dados, log = () => {}, pedidos = () => [], folha, filaPadrao = 
     return { ...a, conteudo: fs.readFileSync(caminho(a)) };
   }
   // 3 tentativas com espera crescente (2 s, 4 s)
-  async function imprimir(id, copias, fila) {
-    const a = ler(id);
-    const f = fila || st.agenda.fila || filaPadrao();
+  async function tentar(rotulo, fn) {
     let ultimo;
     for (let t = 1; t <= 3; t++) {
-      try {
-        const r = await folha.imprimirArquivo(a.conteudo, a.arquivo, f, { copias, rascunho: true });
-        registrar(`${a.nome}: ${r.copias} cópia(s) para ${r.fila} (${r.trabalho || 'sem número'}, ${r.situacao})`);
-        return r;
-      } catch (e) {
-        ultimo = e; registrar(`${a.nome}: tentativa ${t} de 3 falhou (${e.message})`);
+      try { return await fn(); } catch (e) {
+        ultimo = e; registrar(`${rotulo}: tentativa ${t} de 3 falhou (${e.message})`);
         if (t < 3) await esperar(2000 * t);
       }
     }
     throw ultimo;
   }
-  function desde() {
-    const u = st.agenda.ultima;
-    return u && u.em ? Date.parse(u.em) : agora().getTime() - 864e5;
+  async function imprimir(id, copias, fila, { rascunho = true, papel = 'A4', ajustar = true } = {}) {
+    const a = ler(id);
+    const f = fila || filaPadrao();
+    const r = await tentar(a.nome, () => folha.imprimirArquivo(a.conteudo, a.arquivo, f, { copias, rascunho, papel, ajustar }));
+    registrar(`${a.nome}: ${r.copias} cópia(s) para ${r.fila}, ${papel}${ajustar ? ' ajustado à folha' : ' tamanho real'}${rascunho ? ', rascunho' : ''} (${r.trabalho || 'sem número'}, ${r.situacao})`);
+    return r;
   }
-  const previa = () => contarEtiquetas(pedidos(), desde(), agora().getTime());
 
-  // roda o agendamento (ou "imprimir agora"): grava o dia ANTES de mandar, para não repetir ao reiniciar
-  async function rodar(motivo = 'agendado') {
-    const a = st.arquivos.find((x) => x.id === st.agenda.acompanha);
-    if (!a) throw new Error('nenhum arquivo marcado para acompanhar os pedidos');
-    const fim = agora(), n = contarEtiquetas(pedidos(), desde(), fim.getTime());
-    st.agenda.ultima = { dia: diaLocal(fim), em: fim.toISOString(), qtd: n, situacao: 'enviando', motivo };
-    gravar();
-    if (!n) { st.agenda.ultima.situacao = 'nada'; gravar(); registrar(`${motivo}: nenhuma etiqueta de envio impressa desde a última vez; nada a imprimir`); return st.agenda.ultima; }
-    registrar(`${motivo}: ${n} etiqueta(s) de envio desde a última vez; imprimindo ${n} cópia(s) de ${a.nome}`);
-    try {
-      const r = await imprimir(a.id, n, st.agenda.fila);
-      Object.assign(st.agenda.ultima, { situacao: 'impresso', fila: r.fila, trabalho: r.trabalho });
-    } catch (e) {
-      Object.assign(st.agenda.ultima, { situacao: 'falhou', erro: e.message });
-      registrar(`${motivo}: não saiu depois de 3 tentativas (${e.message}); use "Imprimir agora" no painel`);
-    }
-    gravar();
-    return st.agenda.ultima;
+  const desdeDe = (r) => (r.desde ? Date.parse(r.desde) : agora().getTime() - 864e5);
+  const previaDe = (r) => contarEtiquetas(pedidos(), desdeDe(r), agora().getTime(), r.se);
+  function guardarHistorico(r, chave, u) {
+    st.historico.unshift({ regra: r.id, nome: r.nome, chave, ...u });
+    st.historico = st.historico.slice(0, MAX_HISTORICO);
+    // ultimas: só os últimos 14 dias
+    const corte = diaLocal(new Date(agora().getTime() - 14 * 864e5));
+    for (const k of Object.keys(r.ultimas || {})) if (k.slice(0, 10) < corte) delete r.ultimas[k];
   }
+
+  // executa uma regra (horário agendado ou "executar agora"): grava ANTES de mandar, para não repetir ao reiniciar
+  async function executar(r, chave, motivo) {
+    const fim = agora();
+    const n = contarEtiquetas(pedidos(), desdeDe(r), fim.getTime(), r.se);
+    r.ultimas = r.ultimas || {};
+    const u = { em: fim.toISOString(), qtd: n, situacao: 'enviando', motivo, acoes: [] };
+    r.ultimas[chave] = u; r.desde = fim.toISOString();
+    gravar();
+    registrar(`regra "${r.nome}" (${motivo}): ${n} etiqueta(s) desde a última vez`);
+    for (const a of r.entao || []) {
+      try {
+        if (a.tipo === 'arquivo') {
+          const c = copiasDe(a, n);
+          if (!c) { u.acoes.push({ tipo: 'arquivo', situacao: 'nada' }); registrar(`regra "${r.nome}": nenhuma etiqueta, arquivo não impresso`); continue; }
+          const feito = await imprimir(a.arquivo, c, a.fila, { rascunho: a.qualidade !== 'normal', papel: a.papel || 'A4', ajustar: a.escala !== 'real' });
+          u.acoes.push({ tipo: 'arquivo', situacao: 'impresso', copias: feito.copias, fila: feito.fila, trabalho: feito.trabalho });
+        } else if (a.tipo === 'checklist') {
+          if (!checklist) throw new Error('checklist indisponível neste computador');
+          const feito = await tentar('checklist', () => checklist({ fila: a.fila || filaPadrao(), copias: a.copias || 1, escopo: a.escopo || 'hoje', se: r.se }));
+          if (!feito || !feito.itens) { u.acoes.push({ tipo: 'checklist', situacao: 'nada' }); registrar(`regra "${r.nome}": nenhum pacote para o checklist`); continue; }
+          u.acoes.push({ tipo: 'checklist', situacao: 'impresso', itens: feito.itens, fila: feito.fila, trabalho: feito.trabalho });
+          registrar(`regra "${r.nome}": checklist com ${feito.itens} item(ns) para ${feito.fila} (${feito.trabalho || 'sem número'})`);
+        }
+      } catch (e) {
+        u.acoes.push({ tipo: a.tipo, situacao: 'falhou', erro: e.message });
+        registrar(`regra "${r.nome}": ${a.tipo} não saiu depois de 3 tentativas (${e.message}); use "Executar agora"`);
+      }
+    }
+    const sit = u.acoes.map((x) => x.situacao);
+    u.situacao = sit.includes('falhou') ? 'falhou' : sit.includes('impresso') ? 'impresso' : 'nada';
+    u.erro = (u.acoes.find((x) => x.erro) || {}).erro;
+    guardarHistorico(r, chave, u);
+    gravar();
+    return u;
+  }
+  async function executarAgora(id) {
+    const r = st.regras.find((x) => x.id === id);
+    if (!r) throw new Error('regra não encontrada');
+    const d = agora();
+    return executar(r, `${diaLocal(d)} manual ${horaLocal(d)}:${doisDig(d.getSeconds())}`, 'executar agora');
+  }
+
   let rodando = false;
   async function tique() {
     if (rodando) return;
-    const o = decidir(st.agenda, agora());
-    if (!o) return;
     rodando = true;
     try {
-      if (o === 'rodar') await rodar('agendado');
-      else {
-        st.agenda.ultima = { dia: diaLocal(agora()), em: (st.agenda.ultima && st.agenda.ultima.em) || null, qtd: 0, situacao: 'pulado', motivo: 'agendado' };
-        gravar(); registrar(`agendamento de hoje pulado: o computador estava desligado entre ${st.agenda.hora} e ${LIMITE_DIA}`);
+      for (const r of st.regras) {
+        for (const p of pendentes(r, agora())) {
+          try {
+            if (p.acao === 'rodar') await executar(r, p.chave, `agendado ${p.hora}`);
+            else {
+              r.ultimas = r.ultimas || {};
+              const u = { em: agora().toISOString(), qtd: 0, situacao: 'pulado', motivo: `agendado ${p.hora}` };
+              r.ultimas[p.chave] = u; guardarHistorico(r, p.chave, u); gravar();
+              registrar(`regra "${r.nome}": horário ${p.hora} pulado, o computador estava desligado até mais de 5 h depois`);
+            }
+          } catch (e) { registrar(`regra "${r.nome}": ${e.message}`); }
+        }
       }
-    } catch (e) { registrar(`agendamento: ${e.message}`); } finally { rodando = false; }
+    } finally { rodando = false; }
   }
-  function salvarAgenda(novo = {}) {
-    const a = st.agenda;
-    if (novo.ligado !== undefined) a.ligado = novo.ligado === true;
-    if (novo.hora !== undefined) { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(novo.hora))) throw new Error('horário inválido (use HH:MM)'); a.hora = String(novo.hora); }
-    if (novo.fila !== undefined) a.fila = String(novo.fila);
-    if (novo.acompanha !== undefined) {
-      if (novo.acompanha && !st.arquivos.some((x) => x.id === novo.acompanha)) throw new Error('arquivo não encontrado');
-      a.acompanha = String(novo.acompanha || '');
-    }
-    gravar(); registrar(`agendamento: ${a.ligado ? 'ligado' : 'desligado'}, ${a.hora}, ${a.fila || 'impressora padrão'}`);
-  }
-  const estado = () => ({ arquivos: st.arquivos, agenda: st.agenda, previa: previa(), limite: LIMITE_DIA });
 
-  // primeira vez neste computador: a cartinha da loja que estiver em Downloads vira o arquivo que acompanha
-  if (!st.arquivos.length) {
-    const carta = path.join(downloads, 'cartinha_trendtoy_10x15cm.pdf');
-    try { if (fs.existsSync(carta)) adicionar('Cartinha Trend Toy 10x15.pdf', fs.readFileSync(carta)); } catch (e) { registrar(`não carreguei a cartinha de Downloads: ${e.message}`); }
+  function salvarRegra(dadosRegra = {}) {
+    const limpa = validarRegra(dadosRegra, st.arquivos);
+    let r = dadosRegra.id && st.regras.find((x) => x.id === dadosRegra.id);
+    if (r) Object.assign(r, limpa);
+    else { r = { id: novoId(), ...limpa, desde: null, ultimas: {} }; st.regras.push(r); }
+    gravar(); registrar(`regra salva: "${r.nome}" (${r.ligada ? 'ligada' : 'desligada'}, ${r.quando.horarios.join(', ')})`);
+    return r;
   }
-  return { adicionar, remover, ler, imprimir, rodar, tique, salvarAgenda, estado };
+  function ligar(id, ligada) {
+    const r = st.regras.find((x) => x.id === id);
+    if (!r) throw new Error('regra não encontrada');
+    r.ligada = ligada === true; gravar(); registrar(`regra "${r.nome}" ${r.ligada ? 'ligada' : 'desligada'}`);
+  }
+  function excluirRegra(id) {
+    const r = st.regras.find((x) => x.id === id);
+    if (!r) throw new Error('regra não encontrada');
+    st.regras = st.regras.filter((x) => x.id !== id); gravar(); registrar(`regra excluída: "${r.nome}"`);
+  }
+  function duplicarRegra(id) {
+    const r = st.regras.find((x) => x.id === id);
+    if (!r) throw new Error('regra não encontrada');
+    const c = { ...JSON.parse(JSON.stringify(r)), id: novoId(), nome: `${r.nome} (cópia)`.slice(0, 60), ligada: false, desde: null, ultimas: {} };
+    st.regras.push(c); gravar(); registrar(`regra duplicada: "${c.nome}"`);
+    return c;
+  }
+  function opcoes() {
+    const contas = new Set((contasMl() || []).filter(Boolean));
+    for (const p of pedidos() || []) if (canalDe(p) === 'ml' && contaDe(p)) contas.add(contaDe(p));
+    return { contas: [...contas].sort(), papeis: PAPEIS, tolerancia: TOLERANCIA_MIN };
+  }
+  const estado = () => {
+    const d = agora();
+    return {
+      arquivos: st.arquivos.map((a) => ({ ...a, usadoEm: regrasQueUsam(a.id).map((r) => r.nome) })),
+      regras: st.regras.map((r) => {
+        const n = previaDe(r);
+        const ult = Object.entries(r.ultimas || {}).sort((a, b) => String(a[1].em).localeCompare(String(b[1].em))).pop();
+        return { ...r, previa: n, copiasAgora: (r.entao || []).filter((a) => a.tipo === 'arquivo').reduce((s, a) => s + copiasDe(a, n), 0), proxima: proxima(r, d), ultima: ult ? { chave: ult[0], ...ult[1] } : null };
+      }),
+      historico: st.historico.slice(0, 20),
+      opcoes: opcoes(),
+    };
+  };
+
+  // primeira vez neste computador: a cartinha da loja que estiver em Downloads vira arquivo + regra das 07:00
+  if (!st.arquivos.length && !st.regras.length) {
+    const carta = path.join(downloads, 'cartinha_trendtoy_10x15cm.pdf');
+    try {
+      if (fs.existsSync(carta)) {
+        const a = adicionar('Cartinha Trend Toy 10x15.pdf', fs.readFileSync(carta));
+        salvarRegra({ nome: 'Cartinha Trend Toy', quando: { horarios: ['07:00'], dias: TODOS_DIAS }, se: {}, entao: [{ tipo: 'arquivo', arquivo: a.id, copias: { modo: 'por_etiqueta' }, qualidade: 'rascunho', papel: 'A4', escala: 'ajustar' }] });
+      }
+    } catch (e) { registrar(`não carreguei a cartinha de Downloads: ${e.message}`); }
+  }
+  return { adicionar, remover, ler, imprimir, executarAgora, tique, salvarRegra, ligar, excluirRegra, duplicarRegra, estado, opcoes };
 }
 
 function iniciar(opcoes) {
@@ -168,4 +325,4 @@ function iniciar(opcoes) {
   return s;
 }
 
-module.exports = { contarEtiquetas, decidir, criar, iniciar, LIMITE_DIA };
+module.exports = { canalDe, contaDe, passaSe, contarEtiquetas, pendentes, proxima, validarRegra, criar, iniciar, TOLERANCIA_MIN };

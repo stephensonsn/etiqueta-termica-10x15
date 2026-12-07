@@ -1,0 +1,1 @@
+import{n as e}from"./formato-CZDqujMU.js";function t(t,n=e()){return t.ship_date?t.ship_late||t.ship_date<=n?`hoje`:`futuro`:`sem`}function n(n,r=e()){let i=new Set;for(let e of n)t(e,r)===`hoje`&&i.add(e.group);return i}export{t as n,n as t};

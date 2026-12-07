@@ -69,25 +69,45 @@ async function imprimirPdf(pdf, fila, lados = 'longo') {
 
 // Arquivo fixo (cartinha, folheto) na impressora de folha: o arquivo sai como é, N cópias, em rascunho
 // (cupsPrintQuality=Draft: mais rápido e gasta menos tinta). PDF ou imagem; nunca na térmica.
-const argsLpArquivo = (fila, arq, copias = 1, rascunho = true) => ['-d', fila, '-t', 'Arquivo fixo', '-n', String(copias),
-  ...(rascunho ? ['-o', 'cupsPrintQuality=Draft', '-o', 'print-quality=3'] : []), '-o', 'print-scaling=none', arq];
-async function imprimirArquivo(conteudo, nome, fila, { copias = 1, rascunho = true } = {}) {
+// papel sempre explícito (07/12/2026): sem ele o Mac mandou a página de 10x15 do PDF para a bandeja A4 e as
+// 17 cartinhas das 07:00 saíram em branco. "Ajustar à folha": o Mac não amplia PDF sozinho (testado: print-scaling,
+// fit-to-page e scaling são ignorados para PDF), então o PDF é ampliado antes pelo Ghostscript; imagem usa fit-to-page.
+const PAPEIS = { A4: 'A4', A6: 'A6', '10x15': '4x6' };
+const GS_PAPEL = { A4: 'a4', A6: 'a6' };
+const argsLpArquivo = (fila, arq, copias = 1, rascunho = true, papel = 'A4', ajustar = true) => ['-d', fila, '-t', 'Arquivo fixo', '-n', String(copias),
+  '-o', `media=${PAPEIS[papel] || 'A4'}`,
+  ...(rascunho ? ['-o', 'cupsPrintQuality=Draft', '-o', 'print-quality=3'] : []),
+  ...(ajustar ? ['-o', 'fit-to-page'] : ['-o', 'print-scaling=none']), arq];
+const ghostscript = () => ['/opt/homebrew/bin/gs', '/usr/local/bin/gs', '/usr/bin/gs'].find((g) => fs.existsSync(g)) || '';
+const argsGs = (papel, entrada, saida) => ['-q', '-dNOPAUSE', '-dBATCH', '-dSAFER', '-sDEVICE=pdfwrite', `-sPAPERSIZE=${GS_PAPEL[papel] || 'a4'}`,
+  '-dFIXEDMEDIA', '-dPDFFitPage', '-dCompatibilityLevel=1.4', '-o', saida, entrada];
+async function imprimirArquivo(conteudo, nome, fila, { copias = 1, rascunho = true, papel = 'A4', ajustar = true } = {}) {
   const n = Math.max(1, Math.min(500, Math.floor(Number(copias) || 1)));
   const { filas } = await impressoras();
   if (!filas.includes(fila)) throw new Error(`escolha uma impressora de folha instalada neste ${plataforma.WINDOWS ? 'computador' : 'Mac'}`);
   const ext = (path.extname(String(nome)).toLowerCase().match(/^\.(pdf|png|jpe?g)$/) || ['.pdf'])[0];
-  if (SAIDA_TESTE) { fs.writeFileSync(path.join(SAIDA_TESTE, `arquivo-${fila}-${n}x-${Date.now()}${ext}`), conteudo); return { fila, copias: n, trabalho: `${fila}-1`, situacao: 'impresso', args: argsLpArquivo(fila, 'x' + ext, n, rascunho) }; }
+  const ampliar = ajustar && ext === '.pdf' && !!GS_PAPEL[papel] && !plataforma.WINDOWS;
+  if (SAIDA_TESTE) { fs.writeFileSync(path.join(SAIDA_TESTE, `arquivo-${fila}-${n}x-${Date.now()}${ext}`), conteudo); return { fila, copias: n, trabalho: `${fila}-1`, situacao: 'impresso', ampliado: ampliar, args: argsLpArquivo(fila, 'x' + ext, n, rascunho, papel, ajustar) }; }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arquivo-'));
-  const arq = path.join(dir, 'Arquivo' + ext);
+  let arq = path.join(dir, 'Arquivo' + ext);
   try {
     fs.writeFileSync(arq, conteudo, { mode: 0o600 });
     if (plataforma.WINDOWS) {
-      await rodar(SUMATRA, ['-print-to', fila, '-print-settings', `${n}x,noscale`, '-silent', '-exit-when-done', arq], 120000);
+      await rodar(SUMATRA, ['-print-to', fila, '-print-settings', `${n}x,${ajustar ? 'fit' : 'noscale'}`, '-silent', '-exit-when-done', arq], 120000);
       return { fila, copias: n, trabalho: '', situacao: 'impresso' };
     }
-    const saida = await rodar('/usr/bin/lp', argsLpArquivo(fila, arq, n, rascunho), 30000);
-    return { fila, copias: n, trabalho: (saida.match(/\b(\S+-\d+)\b/) || [])[1] || '', situacao: 'fila' };
+    let ampliado = false;
+    if (ampliar) {
+      const gs = ghostscript();
+      if (gs) {
+        const saida = path.join(dir, 'Arquivo-folha.pdf');
+        await rodar(gs, argsGs(papel, arq, saida), 60000);
+        if (fs.existsSync(saida) && fs.statSync(saida).size > 100) { arq = saida; ampliado = true; }
+      }
+    }
+    const saida = await rodar('/usr/bin/lp', argsLpArquivo(fila, arq, n, rascunho, papel, ajustar), 30000);
+    return { fila, copias: n, trabalho: (saida.match(/\b(\S+-\d+)\b/) || [])[1] || '', situacao: 'fila', ampliado };
   } finally { setTimeout(() => fs.rmSync(dir, { recursive: true, force: true }), 60000).unref(); }
 }
 
-module.exports = { impressoras, imprimirPdf, imprimirArquivo, ordenar, argsLp, argsLpArquivo, argsSumatra, LADOS };
+module.exports = { impressoras, imprimirPdf, imprimirArquivo, ordenar, argsLp, argsLpArquivo, argsSumatra, LADOS, PAPEIS, argsGs };
