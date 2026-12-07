@@ -63,6 +63,11 @@ if [ ! -x "$BT/conector-bluetooth" ]; then
     rm -f "$BT/conector-bluetooth.baixando"; sleep $((t * 5))
   done
 fi
+# assinatura fixa (certificado local criado por scripts/criar-certificado-local.sh): o macOS lembra a
+# permissão de Bluetooth entre atualizações; sem o certificado fica a assinatura ad hoc do compilador
+if [ -x "$BT/conector-bluetooth" ] && security find-identity -p codesigning 2>/dev/null | grep -q '"EtiquetaTermica Local"'; then
+  codesign -f -s "EtiquetaTermica Local" -i br.local.etiqueta-ml.conector-bluetooth "$BT/conector-bluetooth" && echo "conector assinado com o certificado local"
+fi
 if [ -x "$BT/conector-bluetooth" ]; then
   PBT="$HOME/Library/LaunchAgents/$ROTULO.bluetooth.plist"
   cat > "$PBT" <<PL
