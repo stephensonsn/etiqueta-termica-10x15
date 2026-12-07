@@ -26,7 +26,7 @@ function ambiente(cenario) {
   let agora = 1_800_000_000_000;
   const armazem = {};
   const chamadas = [];
-  const ponte = { impressos: new Set(cenario.impressos || []), arquivos: [], log: [] };
+  const ponte = { impressos: new Set(cenario.impressos || []), naFila: new Set(cenario.naFila || []), arquivos: [], log: [] };
   const amb = {
     agora: () => agora,
     esperar: async (ms) => { agora += ms; },
@@ -36,7 +36,7 @@ function ambiente(cenario) {
       const corpo = op.body ? JSON.parse(op.body) : null;
       chamadas.push({ url, corpo });
       const resp = (j, status = 200) => ({ ok: status < 400, status, json: async () => j, text: async () => (typeof j === 'string' ? j : JSON.stringify(j)) });
-      if (url.startsWith('http://127.0.0.1:9100/api/tiktok/impressos')) return resp({ rastreios: [...ponte.impressos] });
+      if (url.startsWith('http://127.0.0.1:9100/api/tiktok/impressos')) return resp({ rastreios: [...ponte.impressos], naFila: [...ponte.naFila] });
       if (url.startsWith('http://127.0.0.1:9100/api/tiktok/arquivos')) { ponte.arquivos.push(corpo.arquivos); return resp({ etiquetas: 1 }); }
       if (url.startsWith('http://127.0.0.1:9100/api/tiktok/robo-log')) { ponte.log.push(...corpo.linhas); return resp({ ok: true }); }
       if (url.startsWith('http://127.0.0.1:9100/')) return resp({});
@@ -139,5 +139,11 @@ function tiktok(pedidosEm, extra = {}) {
   assert(roboAtivo({ saude: 'ok', em: 1000 }, 1000 + 2 * H));
   assert(!roboAtivo({ saude: 'ok', em: 1000 }, 1000 + 4 * H));
 
-  console.log('OK robô TikTok sem aba: 10 casos (NF-e, cadastro, imprime, não duplica, 3 tentativas, à mão, leve, rede, login, reserva)');
+  // 11) térmica fora e a etiqueta já está na fila da ponte: o robô não manda de novo (06/12: NF 73 em dobro)
+  a = ambiente({ naFila: ['BR11'], tiktok: tiktok((ag) => [pedido({ id: '11', nfe: 11, rastreio: 'BR11', etiquetaHa: 5 * H, agora: ag })]) });
+  for (let i = 0; i < 5; i++) { await a.robo.rodada({ forcar: true }); a.passar(H); }
+  assert.equal(a.ponte.arquivos.length, 0, 'na fila da ponte: não reenvia');
+  assert(!a.ponte.log.some((l) => /Imprima à mão/.test(l)), 'esperar a térmica não vira "imprima à mão"');
+
+  console.log('OK robô TikTok sem aba: 11 casos (NF-e, cadastro, imprime, não duplica, 3 tentativas, à mão, leve, rede, login, reserva, fila da ponte)');
 })().catch((e) => { console.error('FALHOU', e); process.exit(1); });

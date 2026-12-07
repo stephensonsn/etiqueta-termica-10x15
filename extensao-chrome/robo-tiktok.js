@@ -138,7 +138,10 @@
     }
     async function impressosNaPonte() {
       const r = await amb.fetch(`${PONTE}/api/tiktok/impressos`, { cache: 'no-store' });
-      return new Set(((await r.json()) || {}).rastreios || []);
+      const j = (await r.json()) || {};
+      const s = new Set(j.rastreios || []);
+      s.naFila = new Set(j.naFila || []);   // já está na fila da ponte esperando a térmica: ela imprime quando voltar
+      return s;
     }
 
     // ---------- rodada ----------
@@ -178,7 +181,7 @@
         const pedidosJa = new Set((opcoes.imprimir || []).filter((r) => !est.manuais[r]));
         for (const r of pedidosJa) est.manuais[r] = agora();
         const imprimirAgora = lista.filter((p) => p.rastreio && p.unidade && (pedidosJa.has(p.rastreio)
-          || (!ponte.has(p.rastreio) && p.etiquetaEm && agora() - p.etiquetaEm >= MIN_IDADE_IMPRIMIR && agora() - p.etiquetaEm <= JANELA_IMPRIMIR)));
+          || (!ponte.has(p.rastreio) && !ponte.naFila.has(p.rastreio) && p.etiquetaEm && agora() - p.etiquetaEm >= MIN_IDADE_IMPRIMIR && agora() - p.etiquetaEm <= JANELA_IMPRIMIR)));
         for (const p of imprimirAgora.slice(0, 10)) {
           const t = est.tentativas[p.rastreio] || { n: 0 };
           if (!pedidosJa.has(p.rastreio) && (t.fim || t.n >= MAX_TENTATIVAS)) {
@@ -191,6 +194,8 @@
         }
         // limpa tentativas de rastreios que já saíram ou sumiram da lista
         for (const k of Object.keys(est.tentativas)) if (ponte.has(k) || !lista.some((p) => p.rastreio === k)) delete est.tentativas[k];
+        // na fila da ponte esperando a térmica: não conta como tentativa perdida (a ponte imprime quando ela voltar)
+        for (const k of Object.keys(est.tentativas)) if (ponte.naFila.has(k) && !est.tentativas[k].fim) est.tentativas[k].n = Math.min(est.tentativas[k].n, 1);
         est.digital = dig; est.completa = agora();
         return resultado;
       } catch (e) {

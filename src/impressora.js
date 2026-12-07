@@ -689,6 +689,9 @@ function marcarImpressoTikTok(rastreio) {
   try { fs.writeFileSync(ARQ_IMPRESSOS_TT, JSON.stringify(impressosTikTok)); } catch (_) { /* fica na memória */ }
 }
 const rastreiosImpressosTikTok = () => Object.keys(impressosTikTok);
+// Rastreios do TikTok que já estão na fila esperando a térmica (sem conexão ou na vez): a ponte imprime
+// sozinha quando ela voltar; o robô da extensão não deve mandar de novo (06/12: NF 73 entrou 2 vezes).
+const rastreiosNaFilaTikTok = () => pedidos.filter((p) => p.rastreio && (p.estado === 'aguardando' || p.estado === 'enviando' || (p.estado === 'erro' && p.repetir))).map((p) => p.rastreio);
 // Mercado Livre: envios (id numérico do ZPL) já impressos, 3 dias. A automação da extensão consulta antes
 // de clicar em "Imprimir etiqueta", para nunca mandar o mesmo envio duas vezes.
 const ARQ_IMPRESSOS_ML = path.join(DADOS, 'logs', 'ml-impressos.json');
@@ -974,16 +977,36 @@ function iniciarVigia() {
   });
 }
 
-// Reimpressão automática: no modo direto, etiqueta que falhou por falta de conexão
-// é reenviada assim que alguma impressora estiver disponível (até 30 minutos depois).
+// Reimpressão automática: no modo direto, etiqueta (TikTok, Mercado Livre, Shopee) que falhou por
+// falta de conexão sai sozinha assim que alguma impressora estiver disponível, até 24 h depois.
+// (06/12/2026: com a janela de 30 min, 7 etiquetas ficaram presas 1 h depois de a térmica voltar.)
+// Só a primeira impressão: o que já saiu uma vez não volta sozinho. O mesmo envio repetido na fila
+// (ex.: NF do TikTok mandada de novo com a térmica fora) sai uma vez só; as cópias são descartadas.
+const JANELA_REENVIO = 24 * 3600 * 1000;
+function escolherReenvio(lista, agora = Date.now()) {
+  const imprimir = [], descartar = [];
+  const jaSaiu = new Set(lista.filter((p) => p.estado === 'impresso' && p.id && agora - new Date(p.hora).getTime() < JANELA_REENVIO).map((p) => p.id));
+  const vistos = new Set();
+  const candidatos = lista.filter((p) => p.repetir && p.estado === 'erro' && !p.impressoes && agora - new Date(p.hora).getTime() < JANELA_REENVIO)
+    .sort((a, b) => new Date(a.hora) - new Date(b.hora));
+  for (const p of candidatos) {
+    if (p.id && (jaSaiu.has(p.id) || vistos.has(p.id))) { descartar.push(p); continue; }
+    if (p.id) vistos.add(p.id);
+    imprimir.push(p);
+  }
+  return { imprimir, descartar };
+}
 let repetindo = false;
 setInterval(async () => {
   if (repetindo || cfg.imprimir !== 'direto') return;
-  const pendentes = pedidos.filter((p) => p.repetir && p.estado === 'erro' && Date.now() - new Date(p.hora).getTime() < 1800000).reverse();
-  if (!pendentes.length || !conexoesDisponiveis().length) return;
+  const { imprimir, descartar } = escolherReenvio(pedidos);
+  if (!imprimir.length && !descartar.length) return;
+  if (!conexoesDisponiveis().length) return;
   repetindo = true;
-  for (const p of pendentes) {
-    try { await imprimirPedido(p.jid); p.repetir = false; log(`reenviado sozinho: envio ${p.id}`); } catch (e) { /* segue pendente */ }
+  for (const p of descartar) { p.estado = 'descartado'; p.repetir = false; evento(p, 'descartada', 'cópia do mesmo envio; saiu uma vez só'); log(`cópia repetida descartada: envio ${p.id}`); }
+  for (const p of imprimir) {
+    if (!conexoesDisponiveis().length) break;
+    try { await naFilaDeImpressao(() => imprimirPedido(p.jid)); p.repetir = false; log(`reenviado sozinho: envio ${p.id}`); } catch (e) { p.repetir = true; }
   }
   repetindo = false;
 }, 5000);
@@ -1119,4 +1142,4 @@ async function receberArquivosTikTok(arquivos) {
   return { arquivos: lista.length, etiquetas: n };
 }
 
-module.exports = { nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };
+module.exports = { escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };

@@ -278,7 +278,7 @@ const servidor = http.createServer(async (req, res) => {
         if (cap.length) fs.appendFileSync(path.join(pasta, 'robo-tiktok-captura.jsonl'), cap.join('\n') + '\n');
         return json({ ok: true });
       }
-      if (req.method === 'GET' && rota === '/api/tiktok/impressos') return json({ rastreios: require('./impressora').rastreiosImpressosTikTok() });
+      if (req.method === 'GET' && rota === '/api/tiktok/impressos') return json({ rastreios: require('./impressora').rastreiosImpressosTikTok(), naFila: require('./impressora').rastreiosNaFilaTikTok() });
       if (req.method === 'GET' && rota === '/api/ml/impressos') {
         // envios do ML já impressos: a lista própria (3 dias) mais o histórico da fila (o que veio antes dela)
         const hist = estado().pedidos.filter((p) => p.impressoes > 0 && !p.rastreio && /^\d{8,14}$/.test(String(p.id))).map((p) => String(p.id));

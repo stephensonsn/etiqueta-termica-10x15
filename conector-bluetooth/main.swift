@@ -8,6 +8,7 @@
 
 import CoreBluetooth
 import Foundation
+import IOKit.pwr_mgt
 
 func registrar(_ msg: String) {
     let f = DateFormatter()
@@ -53,6 +54,12 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     var jaIdentificou = false
     var consultasSemResposta = 0
     var inicioEnvio = Date()
+    // Encerramento limpo (06/12/2026): o módulo BLE da térmica (HS6602M, firmware GTW) não percebe
+    // quando o computador some sem avisar. Ele fica se achando conectado, anuncia "não aceita conexão"
+    // e só destrava no botão. Por isso, antes de sair (SIGTERM do launchd ao desligar, reiniciar ou
+    // kickstart) e antes de o Mac dormir, o conector termina o envio e desconecta de verdade.
+    var encerrando = false
+    var aoDesconectar: (() -> Void)?
 
     init(caminhoConfig: String) {
         self.caminhoConfig = caminhoConfig
@@ -99,7 +106,7 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     // Tenta reconectar pelo UUID salvo primeiro (instantâneo); se falhar, cai no scan normal
     func reconectarOuProcurar() {
-        guard central.state == .poweredOn, impressora == nil else { return }
+        guard central.state == .poweredOn, impressora == nil, !encerrando else { return }
         if nomeAlvo.isEmpty { registrar("sem impressora escolhida (conexao.bleNome vazio); aguardando"); return }
         if !uuidFalhou, let uuid = uuidSalvo {
             let conhecidos = central.retrievePeripherals(withIdentifiers: [uuid])
@@ -117,7 +124,7 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func procurar() {
-        guard central.state == .poweredOn, impressora == nil else { return }
+        guard central.state == .poweredOn, impressora == nil, !encerrando else { return }
         if nomeAlvo.isEmpty { registrar("sem impressora escolhida (conexao.bleNome vazio); aguardando"); return }
         registrar("procurando a impressora \(nomeAlvo)")
         central.scanForPeripherals(withServices: nil, options: nil)
@@ -152,6 +159,12 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
+        if encerrando {
+            bomba?.invalidate(); bomba = nil
+            impressora = nil; canal = nil; canalInfo = nil; pulsoPedido = nil; conectandoDesde = nil
+            let f = aoDesconectar; aoDesconectar = nil; f?()
+            return
+        }
         registrar("a impressora desconectou; reconectando")
         bomba?.invalidate(); bomba = nil
         if let id = idTrabalho, !(retomar && tentativas < 2) { confirmar(id, ok: false, erro: "a impressora desconectou no meio do envio"); retomar = false }
@@ -245,6 +258,56 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         URLSession.shared.dataTask(with: r).resume()
     }
 
+    // ---------- encerramento limpo ----------
+    // Para de pegar trabalho, espera o envio em curso (até `esperaEnvio` s), desconecta e espera a
+    // confirmação do macOS (até 3 s). Depois chama `pronto`.
+    func desconectarLimpo(motivo: String, esperaEnvio: TimeInterval, pronto: @escaping () -> Void) {
+        if encerrando { return }
+        encerrando = true
+        central.stopScan()
+        let limite = Date().addingTimeInterval(esperaEnvio)
+        func passo() {
+            if idTrabalho != nil, Date() < limite {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { passo() }
+                return
+            }
+            if let id = idTrabalho {
+                registrar("\(motivo): envio não terminou a tempo; volta para a fila")
+                retomar = false; bomba?.invalidate(); bomba = nil
+                confirmar(id, ok: false, erro: "o conector encerrou no meio do envio; sai de novo quando a impressora voltar")
+            }
+            guard let p = impressora, central.state == .poweredOn else {
+                impressora = nil; canal = nil; conectandoDesde = nil
+                registrar("\(motivo): sem ligação aberta")
+                pronto(); return
+            }
+            var feito = false
+            let terminar = { (texto: String) in
+                if feito { return }
+                feito = true
+                registrar("\(motivo): \(texto)")
+                pronto()
+            }
+            aoDesconectar = { terminar("desconectei da impressora antes") }
+            central.cancelPeripheralConnection(p)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                self?.aoDesconectar = nil
+                self?.impressora = nil; self?.canal = nil; self?.conectandoDesde = nil
+                terminar("pedi a desconexão (sem confirmação em 3 s)")
+            }
+        }
+        passo()
+    }
+
+    // Mac acordou (ou o sono foi cancelado): volta a ligar.
+    func retomarDepoisDeDormir() {
+        guard encerrando else { return }
+        encerrando = false
+        registrar("Mac acordou; reconectando a impressora")
+        uuidFalhou = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.reconectarOuProcurar() }
+    }
+
     // ---------- trabalhos ----------
     // Esquece a impressora atual sem perder o trabalho em andamento (ele é reenviado ao reconectar).
     func esquecerLigacao() {
@@ -290,7 +353,7 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             if contador % 5 == 0, pulsoPedido == nil, let ch = canalInfo { pulsoPedido = Date(); p.readValue(for: ch) }
         }
         if contador % 3 == 0 { informar() }
-        guard canal != nil, !ocupado else { return }
+        guard canal != nil, !ocupado, !encerrando else { return }
         if contador % 4 == 0 { consultarEstado() }
         guard let url = URL(string: "\(ponte)/api/ble/proximo") else { return }
         ocupado = true
@@ -363,4 +426,41 @@ guard CommandLine.arguments.count > 1 else {
     exit(2)
 }
 let conector = Conector(caminhoConfig: CommandLine.arguments[1])
+
+// SIGTERM (launchd ao desligar, reiniciar, sair da sessão ou kickstart) e SIGINT: sai só depois de
+// soltar a impressora. O launchd espera até ExitTimeOut (20 s no plist) antes de matar.
+var fontesDeSinal: [DispatchSourceSignal] = []
+for sinal in [SIGTERM, SIGINT] {
+    signal(sinal, SIG_IGN)
+    let fonte = DispatchSource.makeSignalSource(signal: sinal, queue: .main)
+    fonte.setEventHandler {
+        conector.desconectarLimpo(motivo: "encerrando (sinal \(sinal))", esperaEnvio: 12) { exit(0) }
+    }
+    fonte.resume()
+    fontesDeSinal.append(fonte)
+}
+
+// Energia: antes de dormir desconecta (o macOS espera a resposta até 30 s); ao acordar reconecta.
+// Constantes de IOKit/IOMessage.h: iokit_common_msg(x) = 0xE0000000 | x
+let msgPodeDormir: UInt32 = 0xE000_0270, msgVaiDormir: UInt32 = 0xE000_0280
+let msgNaoVaiDormir: UInt32 = 0xE000_0290, msgLigou: UInt32 = 0xE000_0300
+var portaEnergia: io_connect_t = 0
+var notificadorEnergia: IONotificationPortRef?
+var objetoEnergia: io_object_t = 0
+portaEnergia = IORegisterForSystemPower(nil, &notificadorEnergia, { _, _, tipo, argumento in
+    let id = Int(bitPattern: argumento)
+    switch tipo {
+    case msgPodeDormir: IOAllowPowerChange(portaEnergia, id)
+    case msgVaiDormir:
+        if conector.encerrando { IOAllowPowerChange(portaEnergia, id) }
+        else { conector.desconectarLimpo(motivo: "Mac vai dormir", esperaEnvio: 12) { IOAllowPowerChange(portaEnergia, id) } }
+    case msgNaoVaiDormir, msgLigou: conector.retomarDepoisDeDormir()
+    default: break
+    }
+}, &objetoEnergia)
+if portaEnergia != 0, let n = notificadorEnergia {
+    CFRunLoopAddSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(n).takeUnretainedValue(), .defaultMode)
+} else {
+    registrar("aviso: sem aviso de energia do macOS; ao dormir a ligação não é solta antes")
+}
 RunLoop.main.run()
