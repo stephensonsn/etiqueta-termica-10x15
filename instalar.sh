@@ -65,6 +65,21 @@ if [ ! -x "$BT/conector-bluetooth" ]; then
 fi
 # assinatura fixa (certificado local criado por scripts/criar-certificado-local.sh): o macOS lembra a
 # permissão de Bluetooth entre atualizações; sem o certificado fica a assinatura ad hoc do compilador
+# cada Mac cria o seu certificado na instalação (a chave fica só nele); falhou, segue com ad hoc
+if [ -x "$BT/conector-bluetooth" ] && ! security find-identity -p codesigning 2>/dev/null | grep -q '"EtiquetaTermica Local"'; then
+  CT=$(mktemp -d)
+  printf '[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=EtiquetaTermica Local\n[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' > "$CT/c.cnf"
+  CS=$(openssl rand -hex 16)
+  if openssl req -x509 -newkey rsa:2048 -nodes -keyout "$CT/k.pem" -out "$CT/c.pem" -days 3650 -config "$CT/c.cnf" 2>/dev/null \
+     && { openssl pkcs12 -export -legacy -inkey "$CT/k.pem" -in "$CT/c.pem" -out "$CT/c.p12" -passout "pass:$CS" 2>/dev/null \
+          || openssl pkcs12 -export -inkey "$CT/k.pem" -in "$CT/c.pem" -out "$CT/c.p12" -passout "pass:$CS" 2>/dev/null; } \
+     && security import "$CT/c.p12" -k "$HOME/Library/Keychains/login.keychain-db" -P "$CS" -T /usr/bin/codesign >/dev/null 2>&1; then
+    echo "certificado local criado (o macOS vai lembrar a permissão de Bluetooth entre atualizações)"
+  else
+    echo "aviso: não criei o certificado local; o macOS pode pedir a permissão de Bluetooth a cada atualização"
+  fi
+  rm -rf "$CT"
+fi
 if [ -x "$BT/conector-bluetooth" ] && security find-identity -p codesigning 2>/dev/null | grep -q '"EtiquetaTermica Local"'; then
   codesign -f -s "EtiquetaTermica Local" -i br.local.etiqueta-ml.conector-bluetooth "$BT/conector-bluetooth" && echo "conector assinado com o certificado local"
 fi
