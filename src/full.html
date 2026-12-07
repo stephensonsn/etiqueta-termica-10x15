@@ -196,7 +196,7 @@
           <select id="rolo" class="qtd" style="width:auto">
             <option value="40x25-2">40 x 25 mm · 2 colunas (padrão do ML)</option>
             <option value="40x25-1">40 x 25 mm · 1 coluna (padrão do ML)</option>
-            <option value="10x15">Rolo 10 x 15 de envio · 3 por folha (60 x 40), para recortar</option>
+            <option value="10x15">Rolo 10 x 15 de envio · 8 por folha (46 x 30, 2 colunas), para recortar</option>
             <option value="estoque">Rolo do Estoque (35 x 25 · 3 colunas)</option>
           </select>
           <label class="rodape" for="rolo-margem">Ajuste à esquerda (mm)</label>
@@ -273,9 +273,9 @@ const PADRAO = { larguraMm: 35, alturaMm: 25, espacoColunasMm: 2.2, margemEsqMm:
 const ROLOS = {
   '40x25-2': { larguraMm: 40, alturaMm: 25, colunas: 2, espacoColunasMm: 3, margemEsqMm: 2, gapMm: 2, densidade: 8, velocidade: 4 },
   '40x25-1': { larguraMm: 40, alturaMm: 25, colunas: 1, espacoColunasMm: 0, margemEsqMm: 2, gapMm: 2, densidade: 8, velocidade: 4 },
-  // folha 10 x 15 (rolo de envio): 3 etiquetas de 60 x 40 (tamanho 6x4 do ML) com marcas de corte;
-  // a de 40 x 25 na folha saiu apertada demais para ler (07/12)
-  '10x15': { larguraMm: 60, alturaMm: 40, colunas: 1, espacoColunasMm: 0, margemEsqMm: 3, gapMm: 2, densidade: 8, velocidade: 4, folha: true },
+  // folha 10 x 15 (rolo de envio): 2 x 4 etiquetas de 46 x 30 com marcas de corte; a de 40 x 25 na
+  // folha saiu apertada demais para ler (07/12). A prévia mostra uma linha.
+  '10x15': { larguraMm: 46, alturaMm: 30, colunas: 2, espacoColunasMm: 3, margemEsqMm: 1.5, gapMm: 2, densidade: 8, velocidade: 4, folha: true },
 };
 const roloAtual = () => ler('full-rolo', { tipo: '40x25-2', ajuste: {} });
 const medidas = () => {
@@ -418,13 +418,15 @@ function previa() {
   const m = medidas(), PM = 8, cv = $('previa'), ctx = cv.getContext('2d');
   const wCol = Math.round(m.larguraMm * PM), hEt = Math.round(m.alturaMm * PM), passo = Math.round((m.larguraMm + m.espacoColunasMm) * PM);
   cv.width = Math.round((m.margemEsqMm * 2 + m.colunas * m.larguraMm + (m.colunas - 1) * m.espacoColunasMm) * PM); cv.height = hEt;
-  $('previa-sub').textContent = m.folha ? 'Folha 10 x 15: 3 etiquetas de 60 x 40 mm, uma embaixo da outra; recorte pelas marcas dos cantos' : `${m.larguraMm} x ${m.alturaMm} mm · ${m.colunas} coluna(s) · modelo da etiqueta do Mercado Livre`;
+  $('previa-sub').textContent = m.folha ? 'Folha 10 x 15: 8 etiquetas de 46 x 30 mm (2 por linha), recorte pelas marcas dos cantos' : `${m.larguraMm} x ${m.alturaMm} mm · ${m.colunas} coluna(s) · modelo da etiqueta do Mercado Livre`;
   // mesmas posições do src/etiqueta.js: LAYOUT_FULL (40 x 25) ou LAYOUT_FULL_G (60 x 40, barras de 3 pontos)
-  const grande = hEt >= 300 && wCol >= 440;
-  const Y = grande ? { barras: 16, altBarras: 100, codigo: 128, titulo1: 172, titulo2: 198, variacao: 228, sku: 258 } : { barras: 10, altBarras: 60, codigo: 76, titulo1: 106, titulo2: 120, variacao: 136, sku: 158 };
-  const esc2 = hEt / (grande ? 320 : 200);
+  const grande = hEt >= 300 && wCol >= 440, media = !grande && hEt >= 240 && wCol >= 360;
+  const Y = grande ? { barras: 16, altBarras: 100, codigo: 128, titulo1: 172, titulo2: 198, variacao: 228, sku: 258 }
+    : media ? { barras: 8, altBarras: 70, codigo: 86, titulo1: 126, titulo2: 152, variacao: 180, sku: 208 }
+    : { barras: 10, altBarras: 60, codigo: 76, titulo1: 106, titulo2: 120, variacao: 136, sku: 158 };
+  const esc2 = hEt / (grande ? 320 : media ? 240 : 200);
   Object.keys(Y).forEach((k) => { Y[k] = Math.round(Y[k] * esc2); });
-  const fTxt = grande ? 20 : 12, cTxt = grande ? 12 : 8;
+  const fTxt = grande || media ? 20 : 12, cTxt = grande || media ? 12 : 8;
   const sem = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const max = Math.floor((wCol - 16) / cTxt);
   const linhas = (t) => { if (t.length <= max) return [t, '']; let c = t.lastIndexOf(' ', max); if (c < max / 2) c = max; return [t.slice(0, c).trim(), t.slice(c).trim().slice(0, max)]; };
@@ -440,7 +442,7 @@ function previa() {
       let bx = x + Math.round((wCol - tot) / 2);
       w.forEach((v, i) => { if (i % 2 === 0) ctx.fillRect(bx, Y.barras, v * mod, Y.altBarras); bx += v * mod; });
     }
-    ctx.textAlign = 'center'; ctx.font = `bold ${grande ? 32 : 24}px monospace`; ctx.fillText(it.codigoMl, x + wCol / 2, Y.codigo);
+    ctx.textAlign = 'center'; ctx.font = `bold ${grande || media ? 32 : 24}px monospace`; ctx.fillText(it.codigoMl, x + wCol / 2, Y.codigo);
     ctx.textAlign = 'left'; ctx.font = `${fTxt}px monospace`;
     const [l1, l2] = linhas(sem(it.titulo));
     ctx.fillText(l1, x + 8, Y.titulo1); if (l2) ctx.fillText(l2, x + 8, Y.titulo2);
