@@ -9,3 +9,11 @@ logs/
 modelos/*.task
 treinamento/_trabalho/
 treinamento/gerar_video.log
+token-drive.json
+sessao-mac.json
+lote-cache.json
+embalados-pendentes.json
+*.tmp
+
+# som do leitor (arquivo baixado pelo usuário; licença não conferida, não vai para o repositório público)
+sons/*.mp3

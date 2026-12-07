@@ -22,17 +22,23 @@ class CotaEsgotada(Exception):
 
 def titulo(item):
     dia = datetime.fromtimestamp(item["inicio"]).strftime("%d/%m %H:%M")
-    return f"Embalagem {item['final']} | {item['rastreio']} | {dia}"
+    pedido = f" | pedido {item['pedido']}" if item.get("pedido") else ""
+    return f"Embalagem {item['final']}{pedido} | {item['rastreio']} | {dia}"
 
 
 def descricao(item):
     ini = item["inicio"]
     linhas = [
+        *([f"Pedido: {item['pedido']}"] if item.get("pedido") else []),
         f"Rastreio/envio: {item['rastreio']}",
         f"Final: {item['final']}",
-        f"Canal: {item['canal']}",
+        f"Canal: {item['canal']}{' ' + item['modalidade'] if item.get('modalidade') else ''}",
+        *([f"Embalagem: {__import__('leitor').texto_embalagem(item['embalagem'])}"] if item.get("embalagem") else []),
         f"Início: {datetime.fromtimestamp(ini).strftime('%d/%m/%Y %H:%M:%S')}",
         f"Duração: {int(item.get('duracao', 0))} s",
+        *([f"Embalado por: {item['operador']}"] if item.get("operador") else []),
+        *(["", "Itens:", *[f"{i.get('quantidade', 1)} x {i.get('titulo', '')}{' - ' + i['variacao'] if i.get('variacao') else ''}"
+                           for i in item.get("itens", [])]] if item.get("itens") else []),
         "",
         "Marcas:",
         *[f"{int(s) // 60}:{int(s) % 60:02d} {t} ({datetime.fromtimestamp(ini + s).strftime('%H:%M:%S')})"
@@ -192,6 +198,11 @@ class Envio:
         self.guardar_dias = yt["guardar_dias"]
         self.local_dias = cfg["local_dias_apos_envio"]
         self.pausa_ate = 0.0
+        self.nuvem = getattr(canal, "nome", "youtube") if canal else "nenhuma"
+        if self.nuvem != "youtube":
+            self.por_dia = 10_000                     # limite de 100/dia é só do YouTube
+        self.espaco = None                            # (usado, limite) em bytes, quando a nuvem informa
+        self.aviso_espaco = ""                        # "", "quase" (80%) ou "cheio" (95%: para de enviar)
         self._ultima_limpeza = None
         self._acordar = threading.Event()
         self._parar = threading.Event()
@@ -224,17 +235,59 @@ class Envio:
                 if n < self.tentativas:
                     self.esperar(espera)
                 continue
-            self.indice.atualizar(item["id"], estado="enviado", youtube_id=vid, enviado_em=time.time(), erro="")
-            self.log.info("enviado %s (%s) -> youtube %s", item["final"], item["rastreio"], vid)
+            self.indice.atualizar(item["id"], estado="enviado", youtube_id=vid, nuvem=self.nuvem, enviado_em=time.time(), erro="")
+            self.log.info("enviado %s (%s) -> %s %s", item["final"], item["rastreio"], self.nuvem, vid)
             if item.get("protegido"):
                 self._proteger_no_canal(vid)
             return True
         self.log.error("envio %s desistiu depois de %d tentativas; volta na próxima rodada", item["final"], self.tentativas)
         return False
 
+    def trocar_canal(self, canal):
+        """Login da nuvem feito agora (QR): passa a enviar sem reiniciar a bancada."""
+        self.canal = canal
+        self.nuvem = getattr(canal, "nome", "youtube") if canal else "nenhuma"
+        self.acordar()
+
+    def conferir_espaco(self):
+        if not hasattr(self.canal, "cota"):
+            return True
+        try:
+            usado, limite = self.canal.cota()
+        except Exception as e:
+            self.log.warning("não li o espaço da nuvem (%s); sigo enviando", e)
+            return True
+        self.espaco = (usado, limite)
+        if not limite:
+            self.aviso_espaco = ""
+            return True
+        frac = usado / limite
+        antes, self.aviso_espaco = self.aviso_espaco, "cheio" if frac >= 0.95 else "quase" if frac >= 0.80 else ""
+        if self.aviso_espaco != antes and self.aviso_espaco:
+            self.log.warning("espaço da nuvem em %.0f%%%s", frac * 100, ": parei de enviar, a cópia fica no computador"
+                             if self.aviso_espaco == "cheio" else "")
+        return self.aviso_espaco != "cheio"
+
+    def link(self, id_):
+        """Libera o vídeo para quem tiver o link (só quando alguém clica em Copiar link)."""
+        item = self.indice.obter(id_)
+        if not item or not item.get("youtube_id") or item.get("youtube_id", "").startswith("SIM-"):
+            raise RuntimeError("o vídeo ainda não foi para a nuvem")
+        if item.get("link"):
+            return item["link"]
+        if item.get("nuvem") == "drive" and hasattr(self.canal, "link"):
+            link = self.canal.link(item["youtube_id"])
+        else:
+            link = f"https://youtu.be/{item['youtube_id']}"
+        self.indice.atualizar(id_, link=link)
+        self.log.info("link liberado: %s %s", item.get("final"), link)
+        return link
+
     def processar_fila(self, agora=None):
         agora = agora or time.time()
-        if agora < self.pausa_ate:
+        if self.canal is None or agora < self.pausa_ate:
+            return 0
+        if not self.conferir_espaco():
             return 0
         feitos = 0
         pendentes = [v for v in self.indice.todos() if v.get("estado") == "gravado"]
@@ -262,6 +315,8 @@ class Envio:
                     os.remove(arq)
                 self.indice.atualizar(v["id"], local_apagado=True)
                 locais += 1
+        if self.canal is None:
+            return locais, 0
         velhos = [v for v in self.indice.todos()
                   if v.get("youtube_id") and not v.get("youtube_apagado") and not v.get("protegido")
                   and agora - v["inicio"] > self.guardar_dias * 86400]

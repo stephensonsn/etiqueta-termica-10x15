@@ -189,7 +189,7 @@ export type Execucao = { chave?: string; em: string | null; qtd: number; situaca
 export type Regra = {
   id: string; nome: string; ligada: boolean
   quando: { horarios: string[]; dias: number[] }
-  se: { canais: Canal[]; contas: string[] }
+  se: { canais: Canal[]; contas: string[]; lojasFora?: string[] }
   entao: Acao[]
   previa: number; copiasAgora: number; proxima: string | null; ultima: Execucao | null
 }
@@ -197,7 +197,7 @@ export type RegraNova = Omit<Regra, 'id' | 'previa' | 'copiasAgora' | 'proxima' 
 export type EstadoArquivos = {
   arquivos: ArquivoFixo[]; regras: Regra[]
   historico: (Execucao & { regra: string; nome: string; chave: string })[]
-  opcoes: { contas: string[]; papeis: Papel[]; tolerancia: number }
+  opcoes: { contas: string[]; remetentes?: string[]; papeis: Papel[]; tolerancia: number }
 }
 export const useArquivos = () => useQuery({ queryKey: ['arquivos'], queryFn: () => api<EstadoArquivos>('/api/arquivos'), refetchInterval: 30000 })
 

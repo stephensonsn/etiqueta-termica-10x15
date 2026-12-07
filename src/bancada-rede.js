@@ -1,0 +1,225 @@
+// Servidor só para a bancada de vídeo (07/12/2026). A bancada roda em outro computador da rede e precisa do
+// lote do dia (comprador, pedido, itens) e de avisar "embalado". Regras de segurança:
+//  - desligado até o dono ligar no painel;
+//  - escuta só no IP da rede local do Mac (10.x, 172.16-31.x, 192.168.x), nunca em 0.0.0.0;
+//  - toda rota pede login (usuário e senha cadastrados pelo administrador, guardados como hash scrypt);
+//  - sessão com token aleatório de 12 h; no máximo 5 tentativas de login por minuto por IP;
+//  - pedido com cabeçalho Origin (página de navegador) é recusado: só o programa da bancada fala aqui.
+'use strict';
+const http = require('http');
+const os = require('os');
+const crypto = require('crypto');
+
+const PORTA_PADRAO = 9180;
+const SESSAO_MS = 12 * 3600 * 1000;
+const TENTATIVAS_MIN = 5;
+
+function ipPrivado(ip) {
+  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(String(ip || ''));
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+// IP da rede local do Mac: prefere en0 (Wi-Fi/cabo do Mac), depois qualquer IPv4 privado
+function ipDaRede(interfaces = os.networkInterfaces()) {
+  const lista = [];
+  for (const [nome, ends] of Object.entries(interfaces || {})) {
+    for (const e of ends || []) if ((e.family === 'IPv4' || e.family === 4) && !e.internal && ipPrivado(e.address)) lista.push({ nome, ip: e.address });
+  }
+  lista.sort((x, y) => (x.nome === 'en0' ? -1 : 0) - (y.nome === 'en0' ? -1 : 0));
+  return lista.length ? lista[0].ip : '';
+}
+
+function gerarHash(senha, sal = crypto.randomBytes(16).toString('hex')) {
+  return { sal, hash: crypto.scryptSync(String(senha), sal, 32).toString('hex') };
+}
+function confere(senha, u) {
+  const h = gerarHash(senha, u ? u.sal : '0'.repeat(32)).hash; // usuário que não existe gasta o mesmo tempo
+  if (!u) return false;
+  const a = Buffer.from(h, 'hex'), b = Buffer.from(u.hash, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+const nomeValido = (s) => /^[a-z0-9._-]{3,32}$/.test(s);
+
+// Pacotes do dia agrupados (um por etiqueta), com os itens. Mesmo filtro do checklist: atrasados + até hoje.
+// Embalagem calculada pela separação (07/12/2026): nome, volumes, peso e medidas; ou o que falta medir.
+function textoEmbalagem(e) {
+  if (!e) return null;
+  if (!e.numero && e.faltam) return { nome: 'Sem medida', falta: true, produtos: e.faltam.map((f) => f.titulo).slice(0, 3) };
+  return { nome: e.nome || '', sigla: e.sigla || '', tipo: e.tipo || '', volumes: Number(e.volumes) || 1, peso: e.peso ?? null, medidas: e.medidas || null };
+}
+
+function montarLote(entrada, hoje) {
+  const { items, embalagens = {}, modalidades = {} } = Array.isArray(entrada) ? { items: entrada } : (entrada || {});
+  const grupos = new Map();
+  for (const i of items || []) {
+    if (!(i.ship_late || (i.ship_date && i.ship_date <= hoje) || !i.ship_date)) continue;
+    const g = i.group || i.id;
+    if (!grupos.has(g)) {
+      grupos.set(g, {
+        group: g, canal: i.channel || '', pedido: i.order || '', pacote: i.package || '', comprador: i.buyer || i.comprador || '',
+        recebe: i.recebe || '', final: i.final || '', rastreio: i.tracking || '', codigo: i.code || '', conta: i.nick || '',
+        atrasado: !!i.ship_late, data: i.ship_date || '', embalado: null, itens: [],
+        embalagem: textoEmbalagem(embalagens[g]), modalidade: modalidades[i.code] || modalidades[i.tracking] || '',
+      });
+    }
+    const p = grupos.get(g);
+    p.itens.push({ titulo: i.title || '', variacao: i.variation || '', quantidade: Number(i.quantity) || 1, sku: i.sku || '' });
+    if (i.embalado && !p.embalado) p.embalado = i.embalado;
+  }
+  return [...grupos.values()];
+}
+
+function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = Date.now, permitirLocal = false }) {
+  if (!cfg.bancadaRede || typeof cfg.bancadaRede !== 'object') cfg.bancadaRede = {};
+  const c = cfg.bancadaRede;
+  if (typeof c.ligado !== 'boolean') c.ligado = false;
+  if (!Number.isInteger(c.porta)) c.porta = PORTA_PADRAO;
+  if (!Array.isArray(c.usuarios)) c.usuarios = [];
+  const sessoes = new Map(); // token -> { usuario, expira }
+  const tentativas = new Map(); // ip -> [instantes]
+  const vistos = {}; // usuario -> { quando, ip } (memória; o painel mostra)
+  let srv = null, escutando = '', erro = '';
+
+  const usuario = (nome) => c.usuarios.find((u) => u.usuario === nome);
+  const resp = (res, cod, obj) => { res.writeHead(cod, { 'Content-Type': 'application/json;charset=UTF-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify(obj)); };
+  const lerCorpo = (req) => new Promise((ok, falha) => {
+    const partes = []; let total = 0;
+    req.on('data', (d) => { total += d.length; if (total > 64 * 1024) { falha(new Error('corpo grande demais')); req.destroy(); } else partes.push(d); });
+    req.on('end', () => { try { ok(JSON.parse(Buffer.concat(partes).toString('utf8') || '{}')); } catch (_) { falha(new Error('JSON inválido')); } });
+    req.on('error', falha);
+  });
+  const podeTentar = (quem) => {
+    const t = agora(), lista = (tentativas.get(quem) || []).filter((x) => t - x < 60000);
+    lista.push(t); tentativas.set(quem, lista);
+    return lista.length <= TENTATIVAS_MIN;
+  };
+  const sessao = (req) => {
+    const m = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization || '');
+    const s = m && sessoes.get(m[1]);
+    if (!s) return null;
+    if (s.expira < agora()) { sessoes.delete(m[1]); return null; }
+    const u = usuario(s.usuario);
+    if (!u || !u.ativo) { sessoes.delete(m[1]); return null; }
+    return s;
+  };
+
+  async function atender(req, res) {
+    const rota = req.url.split('?')[0];
+    const quem = req.socket.remoteAddress || '';
+    try {
+      if (req.headers.origin) return resp(res, 403, { erro: 'acesso só pelo programa da bancada' });
+      if (req.method === 'POST' && rota === '/bancada/entrar') {
+        if (!podeTentar(quem)) { log(`bancada na rede: muitas tentativas de ${quem}`); return resp(res, 429, { erro: 'muitas tentativas; espere 1 minuto' }); }
+        const b = await lerCorpo(req);
+        const u = usuario(String(b.usuario || '').toLowerCase().trim());
+        if (!confere(String(b.senha || ''), u) || !u.ativo) { log(`bancada na rede: login recusado (${quem})`); return resp(res, 401, { erro: 'usuário ou senha não conferem' }); }
+        const token = crypto.randomBytes(32).toString('hex');
+        sessoes.set(token, { usuario: u.usuario, expira: agora() + SESSAO_MS });
+        vistos[u.usuario] = { quando: agora(), ip: quem, bancada: String(b.bancada || '').slice(0, 60) };
+        log(`bancada na rede: ${u.usuario} entrou (${quem})`);
+        return resp(res, 200, { token, usuario: u.usuario, nome: u.nome || u.usuario, expira: agora() + SESSAO_MS });
+      }
+      const s = sessao(req);
+      if (!s) return resp(res, 401, { erro: 'entre de novo' });
+      vistos[s.usuario] = { ...(vistos[s.usuario] || {}), quando: agora(), ip: quem };
+      if (req.method === 'GET' && rota === '/bancada/saude') return resp(res, 200, { ok: true, usuario: s.usuario, expira: s.expira });
+      if (req.method === 'GET' && rota === '/bancada/lote') {
+        const d = new Date(agora());
+        const hoje = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const pacotes = montarLote(await lote(), hoje);
+        return resp(res, 200, { hoje, pacotes, embalados: pacotes.filter((p) => p.embalado).length, total: pacotes.length });
+      }
+      if (req.method === 'POST' && rota === '/bancada/embalado') {
+        const b = await lerCorpo(req);
+        const r = await marcarEmbalado({ group: String(b.group || ''), video: String(b.video || ''), link: String(b.link || ''), operador: s.usuario, quando: Number(b.quando) || agora() / 1000 });
+        return resp(res, 200, r);
+      }
+      return resp(res, 404, { erro: 'rota desconhecida' });
+    } catch (e) {
+      log(`ERRO na bancada na rede: ${e.message}`);
+      return resp(res, 400, { erro: e.message });
+    }
+  }
+
+  function parar() {
+    return new Promise((ok) => {
+      if (!srv) return ok();
+      const s = srv; srv = null; escutando = '';
+      sessoes.clear();
+      s.close(() => ok());
+      s.closeAllConnections && s.closeAllConnections();
+    });
+  }
+
+  async function aplicar() {
+    await parar();
+    erro = '';
+    if (!c.ligado) return estadoPainel();
+    const endereco = c.ip || ip();
+    if (!endereco || !(ipPrivado(endereco) || (permitirLocal && endereco === '127.0.0.1'))) {
+      erro = 'o Mac não está numa rede local (Wi-Fi ou cabo)';
+      log(`bancada na rede: não liguei, ${erro}`);
+      return estadoPainel();
+    }
+    await new Promise((ok) => {
+      const s = http.createServer(atender);
+      s.requestTimeout = 30000; s.headersTimeout = 10000;
+      s.on('error', (e) => { erro = e.message; log(`ERRO na bancada na rede: ${e.message}`); ok(); });
+      s.listen(c.porta, endereco, () => { srv = s; escutando = `http://${endereco}:${c.porta}`; log(`bancada na rede: escutando em ${escutando}`); ok(); });
+    });
+    return estadoPainel();
+  }
+
+  function estadoPainel() {
+    return {
+      ligado: c.ligado, porta: c.porta, endereco: escutando, ipRede: c.ip || ip(), erro,
+      usuarios: c.usuarios.map((u) => ({ usuario: u.usuario, nome: u.nome || '', ativo: !!u.ativo, criadoEm: u.criadoEm || 0, visto: vistos[u.usuario] || null })),
+    };
+  }
+
+  // Painel (só no próprio Mac): ligar, cadastrar, trocar senha, ativar/desativar
+  async function configurar(b) {
+    if (b.usuario !== undefined) {
+      const nome = String(b.usuario || '').toLowerCase().trim();
+      if (!nomeValido(nome)) throw new Error('usuário: 3 a 32 letras minúsculas, números, ponto, hífen ou sublinhado');
+      let u = usuario(nome);
+      if (b.senha !== undefined) {
+        const senha = String(b.senha || '');
+        if (senha.length < 8) throw new Error('a senha precisa de pelo menos 8 caracteres');
+        const novo = !u;
+        if (novo) { u = { usuario: nome, ativo: true, criadoEm: agora() }; c.usuarios.push(u); }
+        Object.assign(u, gerarHash(senha));
+        for (const [t, s] of sessoes) if (s.usuario === nome) sessoes.delete(t); // trocou a senha: entra de novo
+        log(`bancada na rede: senha de ${nome} ${novo ? 'cadastrada' : 'trocada'}`);
+      }
+      if (!u) throw new Error('usuário não encontrado');
+      if (typeof b.nome === 'string') u.nome = b.nome.slice(0, 60);
+      if (typeof b.ativo === 'boolean') {
+        u.ativo = b.ativo;
+        if (!b.ativo) for (const [t, s] of sessoes) if (s.usuario === nome) sessoes.delete(t);
+        log(`bancada na rede: ${nome} ${b.ativo ? 'ativado' : 'desativado'}`);
+      }
+      if (b.remover === true) {
+        c.usuarios = c.usuarios.filter((x) => x.usuario !== nome);
+        for (const [t, s] of sessoes) if (s.usuario === nome) sessoes.delete(t);
+        log(`bancada na rede: ${nome} removido`);
+      }
+    }
+    let religar = false;
+    if (typeof b.ligado === 'boolean' && b.ligado !== c.ligado) { c.ligado = b.ligado; religar = true; }
+    if (b.porta !== undefined) {
+      const p = Number(b.porta);
+      if (!Number.isInteger(p) || p < 1024 || p > 65535) throw new Error('porta entre 1024 e 65535');
+      if (p !== c.porta) { c.porta = p; religar = true; }
+    }
+    salvar();
+    if (religar) return aplicar();
+    return estadoPainel();
+  }
+
+  return { aplicar, parar, configurar, estado: estadoPainel };
+}
+
+module.exports = { criar, ipPrivado, ipDaRede, montarLote, gerarHash, confere, PORTA_PADRAO };

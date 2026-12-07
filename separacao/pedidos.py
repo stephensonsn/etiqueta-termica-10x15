@@ -311,6 +311,22 @@ def liberar_pelas_etiquetas(pendentes, etiquetas, base=None):
     return saida
 
 
+# Shopee (07/12/2026): exportação "Meus pedidos" do Seller Center. Nomes de coluna em português e inglês,
+# porque o arquivo real ainda não foi conferido; coluna faltando vira erro claro, nunca chute.
+SHOPEE = {
+    'order': ['ID do pedido', 'Order ID'],
+    'status': ['Status do pedido', 'Order Status'],
+    'tracking': ['Número de rastreamento', 'Tracking Number*', 'Tracking Number'],
+    'title': ['Nome do Produto', 'Nome do produto', 'Product Name'],
+    'variation': ['Nome da variação', 'Variation Name'],
+    'sku': ['Número de referência SKU', 'SKU Reference No.', 'SKU'],
+    'quantity': ['Quantidade', 'Quantity'],
+    'buyer': ['Nome de usuário (comprador)', 'Username (Buyer)'],
+    'receiver': ['Nome do destinatário', 'Receiver Name'],
+    'ship_by': ['Data prevista de envio', 'Ship By Date', 'Prazo de envio'],
+}
+
+
 def importar_documento(documento, origem, canceladas=None, pendentes=None, vendas=None, pesos=None):
     # canceladas: conjunto que recebe a identidade (chave_item) de cada item cancelado da planilha
     # pesos: dicionário que recebe o peso de 1 unidade por produto (TikTok: Weight(kg) ÷ quantidade)
@@ -325,21 +341,27 @@ def importar_documento(documento, origem, canceladas=None, pendentes=None, venda
             if 'Order ID' in cabecalho and 'Product Name' in cabecalho:
                 canal = 'TikTok Shop'
                 break
+            if 'ID do pedido' in cabecalho and any(c in cabecalho for c in SHOPEE['title']):
+                canal = 'Shopee'
+                break
         else:
             continue
         reconhecidas += 1
         indices = {}
         for n, nome in enumerate(cabecalho):
             indices.setdefault(nome, n)  # Primeiro campo de Unidades/Estado = venda, não devolução/UF.
-        com_prazo = canal == 'TikTok Shop' or 'Descrição do status' in indices
+        com_prazo = canal != 'Mercado Livre' or 'Descrição do status' in indices
         if not com_prazo:
             avisos.append('Mercado Livre: relatório sem a coluna "Descrição do status"; os prazos de despacho '
                           'não foram lidos e nenhum pacote entra marcado como do dia.')
         elif canal == 'Mercado Livre' and not base_ml:
             avisos.append('Mercado Livre: data do relatório não encontrada; "hoje" foi contado como a data de hoje.')
-        obrigatorias = (['N.º de venda', 'Título do anúncio', 'Unidades', 'Estado'] if canal == 'Mercado Livre'
-                        else ['Order ID', 'Product Name', 'Quantity', 'Order Status'])
-        faltam = [c for c in obrigatorias if c not in indices]
+        if canal == 'Shopee':
+            faltam = [SHOPEE[k][0] for k in ('order', 'title', 'quantity', 'status') if not any(c in indices for c in SHOPEE[k])]
+        else:
+            obrigatorias = (['N.º de venda', 'Título do anúncio', 'Unidades', 'Estado'] if canal == 'Mercado Livre'
+                            else ['Order ID', 'Product Name', 'Quantity', 'Order Status'])
+            faltam = [c for c in obrigatorias if c not in indices]
         if faltam:
             raise ErroImportacao('Colunas ausentes: ' + ', '.join(faltam))
         pacote = None
@@ -352,11 +374,26 @@ def importar_documento(documento, origem, canceladas=None, pendentes=None, venda
         for numero_linha, linha in enumerate(grade[inicio + 1:], inicio + 2):
             def obter(nome):
                 return linha[indices[nome]].strip() if nome in indices else ''
+            def shp(campo):
+                return next((obter(c) for c in SHOPEE[campo] if obter(c)), '')
             if not any(v.strip() for v in linha):
                 continue
             if linha == cabecalho:
                 continue
-            if canal == 'Mercado Livre':
+            if canal == 'Shopee':
+                pedido = shp('order')
+                if not pedido or not shp('title'):
+                    continue  # linha de explicação ou rodapé
+                rastreio = shp('tracking')
+                item = dict(channel=canal, order=pedido, package='', buyer=shp('receiver') or shp('buyer'), code=rastreio,
+                            tracking=rastreio, title=shp('title'), sku=shp('sku'), product_id='', variation=shp('variation'),
+                            quantity=quantidade(shp('quantity')), status=shp('status'))
+                item.update(comprador=shp('receiver'), nick=shp('buyer'))
+                prazo = re.search(r'(\d{4})-(\d{2})-(\d{2})|(\d{2})/(\d{2})/(\d{4})', shp('ship_by'))
+                data = (f'{prazo[1]}-{prazo[2]}-{prazo[3]}' if prazo and prazo[1] else f'{prazo[6]}-{prazo[5]}-{prazo[4]}') if prazo else hoje().isoformat()
+                item.update(ship_text=shp('ship_by') or 'Shopee: planilha sem prazo; pedido a enviar conta como do dia',
+                            ship_date=data, ship_late=data < hoje().isoformat())
+            elif canal == 'Mercado Livre':
                 titulo, pedido, estado = obter('Título do anúncio'), obter('N.º de venda'), obter('Estado')
                 resumo = re.fullmatch(r'Pacote de (\d+) produtos?', estado, re.I)
                 if not titulo and resumo:
@@ -410,15 +447,15 @@ def importar_documento(documento, origem, canceladas=None, pendentes=None, venda
             estado_normal = normalizar(item['status'])
             # Exclui status não elegíveis com aviso, nunca como um envio pronto.
             prontos = ['etiqueta impressa', 'pronto para enviar', 'pronto para envio', 'pronto para imprimir',
-                       'etiqueta pronta', 'etiqueta pronta para impressao', 'etiqueta pronta para imprimir', 'a ser enviado', 'para enviar', 'aguardando coleta', 'awaiting shipment']
+                       'etiqueta pronta', 'etiqueta pronta para impressao', 'etiqueta pronta para imprimir', 'a ser enviado', 'para enviar', 'aguardando coleta', 'awaiting shipment', 'a enviar', 'to ship', 'pronto para envio']
             # "Está atrasado N dias": o Mercado Livre pede para despachar já; é o mais urgente da lista
             atrasado = canal == 'Mercado Livre' and re.match(r'esta atrasad[oa]\b', estado_normal)
             if atrasado:
                 item['ship_date'], item['ship_late'] = item['ship_date'] or (base_ml or hoje()).isoformat(), True
             # TikTok: o pedido pode continuar "A ser enviado" com o cancelamento já pedido noutra coluna
-            motivo_tt = '' if canal == 'Mercado Livre' else ' '.join(
+            motivo_tt = '' if canal != 'TikTok Shop' else ' '.join(
                 obter(c) for c in ('Order Substatus', 'Cancelation/Return Type', 'Cancel By', 'Cancelled Time'))
-            if cancelada(item['status']) or (canal != 'Mercado Livre' and (cancelada(motivo_tt) or obter('Cancelled Time') or obter('Cancel By'))):
+            if cancelada(item['status']) or (canal == 'TikTok Shop' and (cancelada(motivo_tt) or obter('Cancelled Time') or obter('Cancel By'))):
                 if canceladas is not None:
                     canceladas.add(chave_item(item))
                 final = final_visivel(item)
@@ -441,7 +478,7 @@ def importar_documento(documento, origem, canceladas=None, pendentes=None, venda
             itens.append(completar(item))
         finalizar_pacote()
     if not reconhecidas:
-        raise ErroImportacao('Formato não reconhecido. Use o relatório de vendas do Mercado Livre ou de pedidos do TikTok Shop em XLSX.')
+        raise ErroImportacao('Formato não reconhecido. Use o relatório de vendas do Mercado Livre, de pedidos do TikTok Shop ou de pedidos da Shopee em XLSX.')
     return itens, avisos
 
 
@@ -543,7 +580,7 @@ def mesclar(atuais, novos, canceladas=()):
         if anterior:
             # Prazo e status mudam de um relatório para o outro ("Etiqueta impressa" vira "Está atrasado"): não conta como divergência.
             # comprador/nick (03/12/2026): lote antigo não tinha; não é divergência
-            variaveis = {'source', 'status', 'ship_text', 'ship_date', 'ship_late', 'final', 'comprador', 'nick', 'enviado'}  # final: recalculado no lote
+            variaveis = {'source', 'status', 'ship_text', 'ship_date', 'ship_late', 'final', 'comprador', 'nick', 'enviado', 'embalado'}  # final: recalculado no lote; embalado: vem da bancada
             comparar = lambda x: {k: v for k, v in x.items() if k not in variaveis}
             if comparar(anterior) != comparar(item):
                 raise ErroImportacao(f"Dados divergentes para o pedido {item['order']}. Inicie um novo lote e importe somente o relatório atualizado.")

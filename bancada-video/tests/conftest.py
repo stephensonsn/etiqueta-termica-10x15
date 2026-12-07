@@ -30,6 +30,7 @@ def cfg(tmp_path):
     os.makedirs(c["pasta_logs"])
     c["janela"] = False
     c["som"] = False
+    c["nuvem"] = "youtube"      # testes da v1: YouTube desligado = simulado
     return c
 
 

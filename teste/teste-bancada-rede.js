@@ -1,0 +1,113 @@
+// Bancada na rede: desligada por padrão, só IP de rede local, login com hash, limite de tentativas,
+// token que vence, Origin recusado, lote agrupado por pacote e "embalado" repassado. Tudo em 127.0.0.1.
+'use strict';
+const assert = require('assert');
+const http = require('http');
+const { criar, ipPrivado, ipDaRede, montarLote } = require('../src/bancada-rede');
+const { subir } = require('./ponte-teste');
+
+assert(ipPrivado('192.168.15.18') && ipPrivado('10.0.0.5') && ipPrivado('172.20.1.1'));
+assert(!ipPrivado('0.0.0.0') && !ipPrivado('8.8.8.8') && !ipPrivado('172.32.0.1') && !ipPrivado('127.0.0.1') && !ipPrivado(''));
+assert.equal(ipDaRede({ lo0: [{ family: 'IPv4', address: '127.0.0.1', internal: true }], utun3: [{ family: 'IPv4', address: '10.8.0.2', internal: false }], en0: [{ family: 'IPv4', address: '192.168.15.18', internal: false }] }), '192.168.15.18');
+assert.equal(ipDaRede({ en0: [{ family: 'IPv4', address: '200.1.2.3', internal: false }] }), '', 'IP público nunca');
+
+const ITENS = [
+  { id: 'a', group: 'Mercado Livre:48700000001', channel: 'Mercado Livre', order: '2000001', buyer: 'Cliente A', code: '48700000001', title: 'Copo', variation: 'Azul', quantity: 2, final: '00001', ship_date: '2026-12-07' },
+  { id: 'b', group: 'Mercado Livre:48700000001', channel: 'Mercado Livre', order: '2000001', buyer: 'Cliente A', code: '48700000001', title: 'Tampa', variation: '', quantity: 1, final: '00001', ship_date: '2026-12-07' },
+  { id: 'c', group: 'TikTok Shop:330000000000001', channel: 'TikTok Shop', order: '5770001', buyer: 'Cliente B', tracking: '330000000000001', title: 'Pote', quantity: 1, final: '0001', ship_date: '2026-12-20' },
+  { id: 'd', group: 'TikTok Shop:330000000000002', channel: 'TikTok Shop', order: '5770002', buyer: 'Cliente C', title: 'Pote', quantity: 3, final: '0002', ship_date: '2026-12-01', ship_late: true, embalado: { video: 'v1', operador: 'ana' } },
+];
+const lote = montarLote(ITENS, '2026-12-07');
+assert.equal(lote.length, 2, 'o de 20/12 fica fora; atrasado entra');
+assert.equal(lote[0].itens.length, 2, 'dois itens no mesmo pacote');
+assert.equal(lote[1].embalado.video, 'v1');
+const comEmb = montarLote({ items: ITENS, embalagens: { 'Mercado Livre:48700000001': { numero: 2, sigla: 'M', tipo: 'envelope', nome: 'Envelope M', volumes: 1, peso: 0.45 },
+  'TikTok Shop:330000000000002': { numero: null, faltam: [{ titulo: 'Pote' }] } }, modalidades: { '48700000001': 'Flex' } }, '2026-12-07');
+assert.equal(comEmb[0].embalagem.nome, 'Envelope M'); assert.equal(comEmb[0].embalagem.peso, 0.45); assert.equal(comEmb[0].modalidade, 'Flex');
+assert.equal(comEmb[1].embalagem.falta, true, 'sem medida avisa o que falta');
+
+function pedir(porta, metodo, rota, corpo, cab = {}) {
+  return new Promise((ok, falha) => {
+    const dados = corpo ? Buffer.from(JSON.stringify(corpo)) : null;
+    const r = http.request({ host: '127.0.0.1', port: porta, method: metodo, path: rota, headers: { 'Content-Type': 'application/json', ...(dados ? { 'Content-Length': dados.length } : {}), ...cab } }, (res) => {
+      const p = []; res.on('data', (d) => p.push(d));
+      res.on('end', () => { const txt = Buffer.concat(p).toString(); let json = null; try { json = JSON.parse(txt); } catch (_) { /* */ } ok({ status: res.statusCode, json, txt }); });
+    });
+    r.on('error', falha); if (dados) r.write(dados); r.end();
+  });
+}
+
+(async () => {
+  let relogio = Date.parse('2026-12-07T10:00:00');
+  const cfg = {}; let gravado = 0; const marcados = [];
+  const b = criar({
+    cfg, salvar: () => { gravado++; }, log: () => {}, agora: () => relogio, permitirLocal: true, ip: () => '127.0.0.1',
+    lote: async () => ITENS, marcarEmbalado: async (x) => { marcados.push(x); return { ok: true, itens: 2 }; },
+  });
+  // desligada por padrão: não escuta nada
+  let e = await b.aplicar();
+  assert.equal(e.ligado, false); assert.equal(e.endereco, '');
+  // sem permitirLocal, 127.0.0.1 não serve (só rede local)
+  const outra = criar({ cfg: { bancadaRede: { ligado: true, porta: 9181 } }, salvar: () => {}, log: () => {}, ip: () => '127.0.0.1', lote: async () => [], marcarEmbalado: async () => ({}) });
+  e = await outra.aplicar();
+  assert.equal(e.endereco, ''); assert(/rede local/.test(e.erro));
+
+  await assert.rejects(b.configurar({ usuario: 'ana', senha: 'curta' }), /8 caracteres/);
+  await assert.rejects(b.configurar({ usuario: 'A B', senha: '12345678' }), /usuário/);
+  const SENHA = require('crypto').randomBytes(9).toString('base64');
+  await b.configurar({ usuario: 'ana', senha: SENHA, nome: 'Ana' });
+  assert(!JSON.stringify(cfg).includes(SENHA), 'senha nunca em texto no config');
+  assert(cfg.bancadaRede.usuarios[0].hash && cfg.bancadaRede.usuarios[0].sal);
+  cfg.bancadaRede.porta = 9183;
+  e = await b.configurar({ ligado: true });
+  assert.equal(e.endereco, 'http://127.0.0.1:9183');
+  assert.equal(gravado, 2, "grava ao cadastrar e ao ligar; o que foi recusado não grava");
+  const P = 9183;
+
+  let r = await pedir(P, 'GET', '/bancada/lote');
+  assert.equal(r.status, 401, 'sem login: 401');
+  r = await pedir(P, 'POST', '/bancada/entrar', { usuario: 'ana', senha: SENHA }, { Origin: 'http://192.168.15.50' });
+  assert.equal(r.status, 403, 'página de navegador não entra');
+  r = await pedir(P, 'POST', '/bancada/entrar', { usuario: 'ana', senha: 'errada123' });
+  assert.equal(r.status, 401);
+  r = await pedir(P, 'POST', '/bancada/entrar', { usuario: 'ana', senha: SENHA });
+  assert.equal(r.status, 200, r.txt);
+  const token = r.json.token;
+  const auth = { Authorization: `Bearer ${token}` };
+  r = await pedir(P, 'GET', '/bancada/lote', null, auth);
+  assert.equal(r.status, 200); assert.equal(r.json.total, 2); assert.equal(r.json.embalados, 1);
+  assert.equal(r.json.pacotes[0].comprador, 'Cliente A'); assert.equal(r.json.pacotes[0].itens[0].quantidade, 2);
+  r = await pedir(P, 'POST', '/bancada/embalado', { group: 'Mercado Livre:48700000001', video: 'v2', operador: 'outro' }, auth);
+  assert.equal(r.status, 200); assert.equal(marcados[0].operador, 'ana', 'quem embalou vem do login, não do corpo');
+  assert.equal(b.estado().usuarios[0].visto.ip, '127.0.0.1');
+
+  // limite: 5 tentativas por minuto por IP (já foram 3, uma recusada pelo Origin não conta)
+  for (let i = 0; i < 3; i++) await pedir(P, 'POST', '/bancada/entrar', { usuario: 'ana', senha: 'errada123' });
+  r = await pedir(P, 'POST', '/bancada/entrar', { usuario: 'ana', senha: SENHA });
+  assert.equal(r.status, 429, 'sexta tentativa no minuto é barrada');
+  relogio += 61000;
+  r = await pedir(P, 'POST', '/bancada/entrar', { usuario: 'ana', senha: SENHA });
+  assert.equal(r.status, 200, 'depois de 1 minuto volta');
+
+  // token vence em 12 h
+  relogio += 12 * 3600 * 1000 + 1;
+  r = await pedir(P, 'GET', '/bancada/saude', null, { Authorization: `Bearer ${r.json.token}` });
+  assert.equal(r.status, 401, 'token vencido');
+  // desativar derruba a sessão
+  relogio += 61000;
+  r = await pedir(P, 'POST', '/bancada/entrar', { usuario: 'ana', senha: SENHA });
+  const t2 = { Authorization: `Bearer ${r.json.token}` };
+  await b.configurar({ usuario: 'ana', ativo: false });
+  r = await pedir(P, 'GET', '/bancada/saude', null, t2);
+  assert.equal(r.status, 401, 'desativado sai na hora');
+  await b.configurar({ ligado: false });
+  await assert.rejects(pedir(P, 'GET', '/bancada/saude'), (x) => ['ECONNREFUSED', 'ECONNRESET'].includes(x.code), 'desligada: porta fechada');
+
+  // na ponte: rota do painel existe e começa desligada
+  const p = await subir();
+  try {
+    const s = await p.pedir('GET', '/api/bancada-rede');
+    assert.equal(s.status, 200); assert.equal(s.json.ligado, false); assert.deepEqual(s.json.usuarios, []);
+  } finally { await p.parar(); }
+  console.log('ok: bancada na rede (login, limite, token, origem, lote, embalado, desligada por padrão)');
+})().catch((e) => { console.error(e); process.exit(1); });

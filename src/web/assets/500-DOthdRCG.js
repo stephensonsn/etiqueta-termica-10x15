@@ -1,0 +1,1 @@
+import{n as e}from"./index-Cv9-HInh.js";var t=e;export{t as component};

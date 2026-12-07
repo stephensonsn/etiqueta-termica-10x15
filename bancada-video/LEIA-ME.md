@@ -1,6 +1,14 @@
 # Bancada de vídeo da embalagem
 
-Grava cada pacote sendo embalado, ligado ao rastreio lido na etiqueta. O vídeo vai **privado** para o YouTube e fica lá por 90 dias. É a prova para reclamações como "veio faltando", "chegou outro" ou "chegou vazio".
+Grava cada pacote sendo embalado, ligado à etiqueta lida. A tela da bancada é o **checklist do dia**: ela substitui o papel da separação. O vídeo é a prova para reclamações como "veio faltando", "chegou outro" ou "chegou vazio" no Mercado Livre, na Shopee e no TikTok.
+
+**O que aparece na tela e fica gravado no vídeo** (vindo da separação do Mac):
+- final, pedido, canal (com Flex/Turbo), rastreio e comprador;
+- **tamanho do pacote**: envelope ou caixa, medidas, peso e volumes. "Sem medida" em laranja quando falta cadastrar o produto;
+- os itens com quantidade e variação;
+- quem embalou, data e hora, e as marcas "Mãos vazias" e "Caixa à direita".
+
+**Bipe:** o mesmo do leitor de código de barras, um bipe só quando a etiqueta é lida (arquivo `sons/bipe-leitor.mp3`; sem ele, um tom igual). Zumbido grave = etiqueta fora do lote de hoje ou erro.
 
 ## Como funciona na bancada
 
@@ -39,9 +47,9 @@ A bancada tem três áreas: **esquerda** (separado), **meio** (embalando) e **di
   - 4 GB de RAM;
   - 2 portas USB (uma por webcam). Se for usar hub, que seja com fonte;
   - 20 GB livres.
-- **Espaço:** cada minuto de vídeo ocupa uns 3 a 5 MB. A cópia local é apagada 3 dias depois de chegar ao YouTube.
+- **Espaço:** cada minuto de vídeo ocupa uns 0,6 MB. A cópia local é apagada 3 dias depois de chegar à nuvem.
 - **Câmera 1:** presa acima da bancada, vendo as três áreas.
-- **Câmera 2:** de lado, perto da etiqueta e do produto. Aparece no canto do vídeo.
+- **Câmera 2 (opcional):** de lado, perto da etiqueta e do produto. Aparece no canto do vídeo. Funciona com uma câmera só.
 
 ## Instalar e rodar
 
@@ -57,14 +65,50 @@ bash instalar.sh          (Windows: dar dois cliques em instalar.bat)
    .venv/bin/python bancada.py
    ```
 
-3. Abra a página no navegador do próprio computador: `http://127.0.0.1:8765`. Ela tem:
-   - prévia das câmeras;
-   - busca pelo final ou pelo rastreio;
-   - botão **Proteger**.
+3. Abra a página em tela cheia no navegador do próprio computador: `http://127.0.0.1:8765` (no Chrome, `--kiosk`). Telas: Entrar, Conectar o Google Drive, Lote de hoje, Embalando e Vídeos e reclamações.
 
 A página só abre no próprio computador da bancada. Nenhuma porta é aberta para a rede.
 
-## Ligar o YouTube (o dono da conta faz, uma vez)
+## Ligar ao Mac (Bancada na rede)
+
+A bancada roda em outro computador da rede e busca o lote do dia no Mac a cada 30 s.
+
+1. No painel da ponte do Mac: **Configurações → Bancada na rede**.
+   - Cadastre um usuário por pessoa (a senha você digita ali; fica guardada só como hash).
+   - Ligue a chave. O painel mostra o endereço, ex.: `http://192.168.15.18:9180`.
+   - A porta escuta só no IP da rede local, só com login e fica desligada até você ligar.
+2. No `config.json` da bancada, em `"mac"`, ponha esse endereço em `"endereco"`.
+3. Na tela **Entrar** da bancada, cada pessoa entra com o usuário e a senha dela. O vídeo registra quem embalou.
+
+Sem rede, a bancada continua gravando com a última cópia do lote e avisa o Mac quando a rede voltar, sem duplicar.
+
+## Google Drive (login pelo QR, como na TV)
+
+Os vídeos vão para a pasta `Bancada - Embalagens/AAAA-MM` do Drive. Só o app enxerga o que ele mesmo criou (permissão `drive.file`).
+
+1. No `console.cloud.google.com`, com a conta do Drive: ative a **Google Drive API** e crie **Credenciais → ID do cliente OAuth → TVs e dispositivos de entrada limitada**. Baixe o JSON e salve como `client_secret_tv.json` nesta pasta.
+2. Na bancada, a tela **Conectar o Google Drive** mostra um QR e um código. Abra `google.com/device` no celular, digite o código e escolha a conta.
+3. O token fica só neste computador (`token-drive.json`, fora do git).
+
+**Espaço:** acima de 80% da conta a tela avisa; acima de 95% para de enviar e guarda no computador. Vídeo com mais de 90 dias é apagado, menos os da pasta **Protegidos**. Um minuto de vídeo ocupa uns 0,6 MB (960x540, 10 quadros por segundo).
+
+| Plano Google One (Brasil, 07/12/2026) | Espaço | Preço |
+|---|---|---|
+| Grátis | 15 GB (dividido com Gmail e Fotos) | R$ 0 |
+| Lite | 30 GB | R$ 4,50/mês |
+| Basic | 100 GB | R$ 9,99/mês |
+
+## Reclamação: vídeo, link e prova
+
+Na tela **Vídeos e reclamações**, busque pelo **número do pedido** (como aparece na reclamação), pelo final ou pelo rastreio:
+- **Copiar link:** só aí o vídeo fica aberto para quem tiver o link;
+- **Baixar vídeo:** para subir na Shopee ou no TikTok;
+- **Baixar prova:** JPG de até 5 MB para o Mercado Livre (que só aceita JPG, PNG ou PDF), com 4 quadros do vídeo, pedido, embalagem, itens, link e SHA-256;
+- **Proteger:** o vídeo nunca é apagado.
+
+## Ligar o YouTube (opção antiga; o padrão agora é o Drive)
+
+Para usar, troque `"nuvem": "drive"` por `"nuvem": "youtube"` no `config.json`.
 
 Até este passo a bancada fica em **modo de teste**: grava tudo, mas não envia nada. A página mostra "Teste, não enviado".
 

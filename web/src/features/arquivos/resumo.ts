@@ -18,7 +18,8 @@ export const textoQuando = (r: Pick<RegraNova, 'quando'>) => `${juntar([...r.qua
 export function textoSe(r: Pick<RegraNova, 'se'>) {
   const canais = r.se.canais.length && r.se.canais.length < 2 ? r.se.canais.map((c) => CANAL[c]) : []
   const contas = r.se.contas.length ? `conta ${juntar(r.se.contas)}` : ''
-  const partes = [canais.length ? canais.join('') : 'qualquer canal', contas].filter(Boolean)
+  const fora = r.se.lojasFora?.length ? `menos ${juntar(r.se.lojasFora)}` : ''
+  const partes = [canais.length ? canais.join('') : 'qualquer canal', contas, fora].filter(Boolean)
   return partes.join(', ')
 }
 
@@ -35,7 +36,7 @@ export const textoEntao = (r: Pick<RegraNova, 'entao'>, arquivos: ArquivoFixo[])
 export function frase(r: RegraNova, arquivos: ArquivoFixo[]) {
   if (!r.quando.horarios.length || !r.quando.dias.length) return 'Escolha pelo menos um horário e um dia.'
   if (!r.entao.length) return 'Adicione pelo menos uma ação em "Então".'
-  const se = r.se.canais.length === 1 || r.se.contas.length ? `, se houver etiquetas de ${textoSe(r)}` : ''
+  const se = r.se.canais.length === 1 || r.se.contas.length || r.se.lojasFora?.length ? `, se houver etiquetas de ${textoSe(r)}` : ''
   const acoes = r.entao.map((a) => {
     if (a.tipo === 'checklist') return `imprime o checklist ${a.escopo === 'todos' ? 'do lote inteiro' : 'do dia'}`
     const nome = (arquivos.find((x) => x.id === a.arquivo)?.nome || 'o arquivo').replace(/\.(pdf|png|jpe?g)$/i, '')

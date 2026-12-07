@@ -22,8 +22,13 @@ const MAX_HISTORICO = 60;
 const canalDe = (p) => (/tiktok/i.test(`${p.tipo || ''} ${p.origem || ''} ${p.channel || ''}`) ? 'tiktok' : 'ml');
 // conta VENDEDORA: só a impressão automática do ML grava (origem "ML <apelido>"). p.nick é o comprador, nunca usar.
 const contaDe = (p) => ((String(p.origem || '').match(/^ML (.+)$/) || [])[1] || '').trim();
-// SE: canais vazio = qualquer; contas vazio = qualquer conta do ML (conta só filtra pedidos do Mercado Livre)
+// loja que NÃO leva a cartinha: parte do nome do remetente ou da conta (sem acento, sem maiúscula), ex. "rabisque"
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const lojaFora = (p, fora = []) => fora.some((f) => f && [p.remetente, contaDe(p), p.origem].some((x) => semAcento(x).includes(semAcento(f).trim())));
+// SE: canais vazio = qualquer; contas vazio = qualquer conta do ML (conta só filtra pedidos do Mercado Livre);
+// lojasFora = etiquetas de outras lojas impressas aqui que não levam a nossa cartinha
 function passaSe(p, se = {}) {
+  if (se.lojasFora && se.lojasFora.length && lojaFora(p, se.lojasFora)) return false;
   const canal = canalDe(p);
   if (se.canais && se.canais.length && !se.canais.includes(canal)) return false;
   if (canal === 'ml' && se.contas && se.contas.length && !se.contas.includes(contaDe(p))) return false;
@@ -95,6 +100,7 @@ function validarRegra(r, arquivos) {
   const se = r.se || {};
   const canais = [...new Set(se.canais || [])].filter((c) => CANAIS.includes(c));
   const contas = [...new Set((se.contas || []).map((c) => String(c).trim()).filter(Boolean))];
+  const lojasFora = [...new Set((se.lojasFora || []).map((c) => String(c).trim().slice(0, 60)).filter(Boolean))].slice(0, 20);
   const entao = (r.entao || []).map((a) => {
     if (a.tipo === 'arquivo') {
       if (!arquivos.some((x) => x.id === a.arquivo)) throw new Error('escolha um arquivo da biblioteca');
@@ -106,7 +112,7 @@ function validarRegra(r, arquivos) {
     throw new Error('ação desconhecida');
   });
   if (!entao.length) throw new Error('adicione pelo menos uma ação em "Então"');
-  return { nome, ligada: r.ligada !== false, quando: { horarios, dias }, se: { canais, contas }, entao };
+  return { nome, ligada: r.ligada !== false, quando: { horarios, dias }, se: { canais, contas, lojasFora }, entao };
 }
 
 // ---------- serviço ----------
@@ -290,7 +296,9 @@ function criar({ dados, log = () => {}, pedidos = () => [], folha, filaPadrao = 
   function opcoes() {
     const contas = new Set((contasMl() || []).filter(Boolean));
     for (const p of pedidos() || []) if (canalDe(p) === 'ml' && contaDe(p)) contas.add(contaDe(p));
-    return { contas: [...contas].sort(), papeis: PAPEIS, tolerancia: TOLERANCIA_MIN };
+    const remetentes = new Set();
+    for (const p of pedidos() || []) if (p && p.remetente) remetentes.add(p.remetente);
+    return { contas: [...contas].sort(), remetentes: [...remetentes].sort(), papeis: PAPEIS, tolerancia: TOLERANCIA_MIN };
   }
   const estado = () => {
     const d = agora();
@@ -326,4 +334,4 @@ function iniciar(opcoes) {
   return s;
 }
 
-module.exports = { canalDe, contaDe, passaSe, contarEtiquetas, pendentes, proxima, validarRegra, criar, iniciar, TOLERANCIA_MIN };
+module.exports = { lojaFora, canalDe, contaDe, passaSe, contarEtiquetas, pendentes, proxima, validarRegra, criar, iniciar, TOLERANCIA_MIN };

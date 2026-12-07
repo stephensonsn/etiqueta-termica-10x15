@@ -1,4 +1,4 @@
-"""Lê a etiqueta pela webcam e diz se o código é de envio (Mercado Livre ou TikTok).
+"""Lê a etiqueta pela webcam e diz se o código é de envio (lote do dia do Mac, ou padrão de Mercado Livre, TikTok e Correios).
 
 Só Code128 e QR contam. O EAN da caixa do produto nunca dispara uma gravação nova.
 O QR do Mercado Livre traz um JSON ({"id":"48700088166",...}); o id é o número do envio.
@@ -42,11 +42,51 @@ def classificar(texto, regras, digitos_final=5):
     return None
 
 
-def etiquetas_na_imagem(imagem, regras, digitos_final=5):
+def texto_embalagem(e):
+    """'Envelope M · 0,45 kg' / 'Caixa 30x20x15 cm · 2 volumes' / 'Sem medida' (para tela, vídeo e prova)."""
+    if not e:
+        return ""
+    if e.get("falta"):
+        return "Embalagem: sem medida cadastrada"
+    partes = [e.get("nome") or ""]
+    if e.get("medidas"):
+        partes[0] += " " + "x".join(f"{m:g}" for m in e["medidas"]) + " cm"
+    if e.get("peso"):
+        partes.append(f"{e['peso']:.2f} kg".replace(".", ","))
+    if (e.get("volumes") or 1) > 1:
+        partes.append(f"{e['volumes']} volumes")
+    return " · ".join(p for p in partes if p)
+
+
+def pelo_lote(texto, procurar):
+    """Procura o código no lote do dia vindo do Mac (código do envio, rastreio, pedido ou pacote)."""
+    for cand in _candidatos(texto):
+        p = procurar(cand) if procurar else None
+        if p:
+            canal = p.get("canal", "")
+            return {"canal": canal, "rastreio": p.get("rastreio") or p.get("codigo") or cand, "final": p.get("final") or cand[-5:],
+                    "pedido": p.get("pedido", ""), "pacote": p.get("pacote", ""), "group": p.get("group", ""),
+                    "comprador": p.get("comprador") or p.get("recebe", ""), "itens": p.get("itens", []), "no_lote": True,
+                    "embalagem": p.get("embalagem"), "modalidade": p.get("modalidade", "")}
+    return None
+
+
+def identificar(texto, regras, digitos_final=5, procurar=None):
+    """Primeiro o lote do dia; se não estiver lá, os padrões de etiqueta (grava, mas avisa: fora do lote)."""
+    info = pelo_lote(texto, procurar)
+    if info:
+        return info
+    info = classificar(texto, regras, digitos_final)
+    if info and procurar:
+        info["no_lote"] = False
+    return info
+
+
+def etiquetas_na_imagem(imagem, regras, digitos_final=5, procurar=None):
     """Etiquetas de envio válidas na imagem, sem repetir."""
     vistos, saida = set(), []
     for _fmt, texto in ler_codigos(imagem):
-        info = classificar(texto, regras, digitos_final)
+        info = identificar(texto, regras, digitos_final, procurar)
         if info and info["rastreio"] not in vistos:
             vistos.add(info["rastreio"])
             saida.append(info)

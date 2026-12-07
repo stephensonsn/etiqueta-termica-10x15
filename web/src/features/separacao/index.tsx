@@ -99,7 +99,7 @@ export function Separacao() {
 
   const importar = useMutation({
     mutationFn: async (arquivos: File[]) => {
-      if (arquivos.some((f) => !f.name.toLowerCase().endsWith('.xlsx'))) throw new ErroPonte('Use só planilhas .xlsx exportadas do Mercado Livre ou do TikTok.')
+      if (arquivos.some((f) => !f.name.toLowerCase().endsWith('.xlsx'))) throw new ErroPonte('Use só planilhas .xlsx exportadas do Mercado Livre, do TikTok ou da Shopee.')
       const files = await Promise.all(arquivos.map(async (f) => ({ name: f.name, data: await lerBase64(f) })))
       return api<EstadoSeparacao & { added: number; duplicates: number }>('/api/separacao/import', { files })
     },
@@ -155,7 +155,7 @@ export function Separacao() {
   return (
     <Pagina
       titulo='Separação do dia'
-      descricao='Planilhas do Mercado Livre e do TikTok viram o checklist A4 com Separado e embalado e Despachado.'
+      descricao='Planilhas do Mercado Livre, do TikTok e da Shopee viram o checklist A4 com Separado e embalado e Despachado.'
       acoes={
         <>
           <Button variant='outline' onClick={() => setConfirmarNovo(true)} disabled={!itens.length || novoLote.isPending}><RotateCcw aria-hidden='true' /> Novo lote</Button>
@@ -254,6 +254,7 @@ export function Separacao() {
             <SelectItem value='todas'>Todas as plataformas</SelectItem>
             <SelectItem value='Mercado Livre'>Mercado Livre</SelectItem>
             <SelectItem value='TikTok Shop'>TikTok Shop</SelectItem>
+            <SelectItem value='Shopee'>Shopee</SelectItem>
           </SelectContent>
         </Select>
         <Select value={despacho} onValueChange={(v) => setDespacho(v as typeof despacho)}>

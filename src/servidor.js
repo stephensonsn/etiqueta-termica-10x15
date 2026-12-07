@@ -37,6 +37,13 @@ async function checklistDaRegra({ fila, copias = 1, escopo = 'hoje', se = {} }) 
 }
 const arquivos = require('./arquivos').iniciar({ dados: DADOS, log, folha, pedidos: () => estado().pedidos, filaPadrao: () => cfg.impressoraFolha || '', checklist: checklistDaRegra,
   contasMl: () => ((cfg.mlEtiquetas && cfg.mlEtiquetas.contas) || []).map((c) => c.apelido) });
+// bancada de vídeo em outro computador da rede (07/12/2026): desligada até ligar no painel; só com login
+const bancadaRede = require('./bancada-rede').criar({
+  cfg, log, salvar: () => salvarConfig({}),
+  permitirLocal: !!process.env.ETIQUETA_SAIDA_TESTE,
+  lote: async () => { const r = await separacao.repassar('GET', 'state', null); if (r.status !== 200) throw new Error('a separação não respondeu'); const j = JSON.parse(r.corpo); return { items: j.items || [], embalagens: j.embalagens || {}, modalidades: j.modalidades || {} }; },
+  marcarEmbalado: async (b) => { const r = await separacao.repassar('POST', 'embalado', JSON.stringify(b)); const j = JSON.parse(r.corpo); if (r.status !== 200) throw new Error(j.erro || 'não marquei'); return j; },
+});
 const mlEtiquetas = require('./mlEtiquetas');
 mlEtiquetas.iniciar({ cfg, log, RAIZ: DADOS, receberZpl, salvarConfig: () => salvarConfig({}) });
 // o Mercado Livre segue a chave geral + a caixa da loja (Configurações > Impressão automática). A caixa liga a
@@ -281,6 +288,11 @@ const servidor = http.createServer(async (req, res) => {
           for (const k of ['content-disposition', 'x-filename']) if (r.headers[k]) cab[k] = r.headers[k];
           res.writeHead(r.status, cab); return res.end(r.corpo);
         } catch (e) { log(`ERRO na separação: ${e.message}`); return json({ erro: e.message }, 502); }
+      }
+      if (req.method === 'GET' && rota === '/api/bancada-rede') return json(bancadaRede.estado());
+      if (req.method === 'POST' && rota === '/api/bancada-rede') {
+        try { return json(await bancadaRede.configurar(JSON.parse((await corpo(req, 64 * 1024)) || '{}'))); }
+        catch (e) { return json({ erro: e.message }, 400); }
       }
       if (req.method === 'GET' && rota === '/api/estado') return json({ ...estado(), siteVisto });
       if (req.method === 'GET' && rota === '/api/loja') return json(loja.estadoLoja());
@@ -554,4 +566,4 @@ net.createServer((c) => {
 }).on('error', (e) => log(`ERRO na porta do driver (${portaDriver}): ${e.message}`)).listen(portaDriver, '127.0.0.1');
 
 servidor.on('error', (e) => { log(`ERRO do servidor: ${e.message}`); process.exit(1); });
-servidor.listen(cfg.porta, '127.0.0.1', () => { iniciarVigia(); log(`ponte ativa em http://127.0.0.1:${cfg.porta} -> fila ${cfg.fila} (imprimir=${cfg.imprimir}); painel em http://127.0.0.1:${cfg.porta}/painel`); });
+servidor.listen(cfg.porta, '127.0.0.1', () => { bancadaRede.aplicar(); iniciarVigia(); log(`ponte ativa em http://127.0.0.1:${cfg.porta} -> fila ${cfg.fila} (imprimir=${cfg.imprimir}); painel em http://127.0.0.1:${cfg.porta}/painel`); });

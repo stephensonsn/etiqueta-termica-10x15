@@ -1,17 +1,18 @@
 {
-  "cameras": [0, 1],
-  "largura": 1280,
-  "altura": 720,
-  "fps_gravacao": 12,
-  "janela": true,
+  "cameras": [0],
+  "largura": 960,
+  "altura": 540,
+  "fps_gravacao": 10,
   "som": true,
   "loja": "",
   "fim_automatico_seg": 8,
   "duracao_maxima_seg": 600,
-  "youtube": {
-    "ligado": false,
-    "guardar_dias": 90,
-    "envios_por_dia": 95
+  "mac": {
+    "endereco": "http://192.168.15.18:9180"
+  },
+  "nuvem": "drive",
+  "drive": {
+    "cliente": "client_secret_tv.json"
   },
   "local_dias_apos_envio": 3
 }

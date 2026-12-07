@@ -24,6 +24,11 @@ FONTES = [
 ]
 
 
+# Vídeo leve (07/12/2026): 960x540 a 10 quadros/s, ~1,5 MB por minuto. A bancada quase não mexe, então
+# a taxa baixa ainda mostra etiqueta, mãos e produto; a tarja é desenhada grande para continuar legível.
+BITRATE, MAXRATE = "200k", "320k"
+
+
 @lru_cache(maxsize=None)
 def fonte(tamanho):
     for f in FONTES:
@@ -45,7 +50,7 @@ def ffmpeg_exe():
 def codificador():
     """Testa o encoder por hardware com um vídeo de 2 quadros; se falhar, usa libx264."""
     exe = ffmpeg_exe()
-    for enc, extra in (("h264_videotoolbox", ["-b:v", "2500k"]),):
+    for enc, extra in (("h264_videotoolbox", ["-b:v", BITRATE, "-maxrate", MAXRATE, "-bufsize", "600k"]),):
         try:
             r = subprocess.run([exe, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
                                 "color=c=black:s=320x240:d=0.2", "-c:v", enc, *extra, "-f", "null", "-"],
@@ -54,43 +59,99 @@ def codificador():
                 return enc, extra
         except Exception:
             pass
-    return "libx264", ["-preset", "veryfast", "-crf", "27"]
+    return "libx264", ["-preset", "veryfast", "-b:v", BITRATE, "-maxrate", MAXRATE, "-bufsize", "600k"]
+
+
+def _cortar(d, texto, f, largura):
+    if d.textlength(texto, font=f) <= largura:
+        return texto
+    while texto and d.textlength(texto + "...", font=f) > largura:
+        texto = texto[:-1]
+    return texto + "..."
 
 
 def desenhar_tarja(largura, info, inicio_real, agora_real, marcas, loja=""):
-    """Tarja RGBA no alto do vídeo. Refeita só quando o texto muda (uma vez por segundo)."""
-    alt = 150
+    """Tarja de cima (RGBA): REC piscando, final grande, pedido, canal, comprador, data e hora, quem embalou."""
+    e = largura / 960                                   # escala: os tamanhos abaixo são para 960 px
+    alt = int(112 * e)
     img = Image.new("RGBA", (largura, alt), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rectangle((0, 0, largura, alt), fill=(0, 0, 0, 170))
-    d.text((24, 10), "FINAL", font=fonte(24), fill=(255, 255, 255, 230))
-    d.text((24, 36), info["final"], font=fonte(84), fill=(255, 214, 0, 255))
+    d.rectangle((0, 0, largura, alt), fill=(0, 0, 0, 180))
+    m = int(16 * e)
+    if int(agora_real * 2) % 2 == 0:                    # pisca 1 vez por segundo
+        r = int(9 * e)
+        d.ellipse((m, m + int(4 * e), m + 2 * r, m + int(4 * e) + 2 * r), fill=(235, 40, 40, 255))
+    d.text((m + int(26 * e), m), "REC", font=fonte(int(22 * e)), fill=(235, 40, 40, 255))
     dur = int(agora_real - inicio_real)
-    x = 330
-    d.text((x, 18), f"{info['canal']}   {info['rastreio']}", font=fonte(34), fill=(255, 255, 255, 255))
-    d.text((x, 62), datetime.fromtimestamp(agora_real).strftime("%d/%m/%Y %H:%M:%S")
-           + f"    gravando {dur // 60:02d}:{dur % 60:02d}", font=fonte(30), fill=(255, 255, 255, 255))
-    if marcas:
-        seg, texto = marcas[-1]
-        hora = datetime.fromtimestamp(inicio_real + seg).strftime("%H:%M:%S")
-        d.text((x, 104), f"{texto}  {hora}", font=fonte(28), fill=(120, 230, 140, 255))
+    d.text((m, m + int(30 * e)), f"{dur // 60:02d}:{dur % 60:02d}", font=fonte(int(22 * e)), fill=(255, 255, 255, 230))
+    xf = m + int(92 * e)
+    d.text((xf, int(6 * e)), "FINAL", font=fonte(int(16 * e)), fill=(255, 255, 255, 200))
+    d.text((xf, int(22 * e)), info["final"], font=fonte(int(64 * e)), fill=(255, 214, 0, 255))
+    x = xf + int(d.textlength(info["final"], font=fonte(int(64 * e)))) + int(24 * e)
+    resto = largura - x - m
+    canal = info.get("canal", "") + (f" {info['modalidade']}" if info.get("modalidade") else "")
+    l1 = "   ".join(t for t in (f"Pedido {info['pedido']}" if info.get("pedido") else "", canal, info.get("rastreio", "")) if t)
+    d.text((x, int(10 * e)), _cortar(d, l1, fonte(int(22 * e)), resto), font=fonte(int(22 * e)), fill=(255, 255, 255, 255))
+    from leitor import texto_embalagem
+    l2 = "   ".join(t for t in (info.get("comprador", ""), texto_embalagem(info.get("embalagem"))) if t)
+    if l2:
+        d.text((x, int(40 * e)), _cortar(d, l2, fonte(int(22 * e)), resto), font=fonte(int(22 * e)), fill=(255, 255, 255, 235))
+    l3 = datetime.fromtimestamp(agora_real).strftime("%d/%m/%Y %H:%M:%S")
+    if info.get("operador"):
+        l3 += f"   Embalado por {info['operador']}"
     if loja:
-        w = d.textlength(loja, font=fonte(24))
-        d.text((largura - w - 24, 12), loja, font=fonte(24), fill=(255, 255, 255, 200))
+        l3 += f"   {loja}"
+    d.text((x, int(70 * e)), _cortar(d, l3, fonte(int(20 * e)), resto), font=fonte(int(20 * e)), fill=(255, 255, 255, 220))
+    if info.get("no_lote") is False:
+        d.text((x, int(92 * e)), "Fora do lote de hoje", font=fonte(int(16 * e)), fill=(255, 170, 60, 255))
     return np.array(img)
 
 
-def aplicar_tarja(quadro, tarja_rgba):
+def desenhar_rodape(largura, info, inicio_real, marcas, max_linhas=4):
+    """Tarja de baixo: os itens do pedido com a quantidade (até 4 linhas, depois "+N") e a última marca."""
+    itens = info.get("itens") or []
+    e = largura / 960
+    linhas = [f"{i.get('quantidade', 1)} x  {i.get('titulo', '')}{'  -  ' + i['variacao'] if i.get('variacao') else ''}" for i in itens]
+    if len(linhas) > max_linhas:
+        linhas = linhas[:max_linhas - 1] + [f"+{len(itens) - max_linhas + 1} itens"]
+    marca = ""
+    if marcas:
+        seg, texto = marcas[-1]
+        marca = f"{texto}  {datetime.fromtimestamp(inicio_real + seg).strftime('%H:%M:%S')}"
+    if not linhas and not marca:
+        return None
+    lh = int(28 * e)
+    alt = int(12 * e) + lh * (len(linhas) + (1 if marca else 0))
+    img = Image.new("RGBA", (largura, alt), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, 0, largura, alt), fill=(0, 0, 0, 170))
+    y = int(6 * e)
+    for t in linhas:
+        d.text((int(16 * e), y), _cortar(d, t, fonte(int(22 * e)), largura - int(32 * e)), font=fonte(int(22 * e)), fill=(255, 255, 255, 255))
+        y += lh
+    if marca:
+        d.text((int(16 * e), y), marca, font=fonte(int(20 * e)), fill=(120, 230, 140, 255))
+    return np.array(img)
+
+
+def aplicar_tarja(quadro, tarja_rgba, embaixo=False):
+    if tarja_rgba is None:
+        return quadro
     h = tarja_rgba.shape[0]
     alfa = tarja_rgba[:, :, 3:4].astype(np.float32) / 255.0
     cor = tarja_rgba[:, :, 2::-1].astype(np.float32)   # RGBA -> BGR
-    topo = quadro[:h].astype(np.float32)
-    quadro[:h] = (topo * (1 - alfa) + cor * alfa).astype(np.uint8)
+    faixa = slice(quadro.shape[0] - h, quadro.shape[0]) if embaixo else slice(0, h)
+    base = quadro[faixa].astype(np.float32)
+    quadro[faixa] = (base * (1 - alfa) + cor * alfa).astype(np.uint8)
     return quadro
 
 
+def _limpo(t):
+    return "".join(ch for ch in str(t) if ch.isalnum())[:40] or "x"
+
+
 class Gravador:
-    def __init__(self, pasta, largura=1280, altura=720, fps=12, loja="", log=None):
+    def __init__(self, pasta, largura=960, altura=540, fps=10, loja="", log=None):
         self.pasta, self.larg, self.alt, self.fps = pasta, largura, altura, fps
         self.loja, self.log = loja, log
         self.proc = None
@@ -99,7 +160,7 @@ class Gravador:
         dia = datetime.fromtimestamp(inicio_real)
         pasta = os.path.join(self.pasta, dia.strftime("%Y-%m-%d"))
         os.makedirs(pasta, exist_ok=True)
-        nome = f"{dia.strftime('%Y%m%d-%H%M%S')}_{info['final']}_{info['rastreio']}.mp4"
+        nome = f"{dia.strftime('%Y%m%d-%H%M%S')}_{_limpo(info['final'])}_{_limpo(info['rastreio'])}.mp4"
         self.final = os.path.join(pasta, nome)
         self.parcial = self.final + ".part"
         enc, extra = codificador()
@@ -112,20 +173,21 @@ class Gravador:
                "-f", "mp4", self.parcial]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
         self.info, self.inicio, self.n = info, inicio_real, 0
-        self._tarja_chave, self._tarja = None, None
+        self._tarja_chave, self._tarja, self._rodape = None, None, None
         return self.final
 
     def escrever(self, quadro, agora_real, marcas):
         if not self.proc:
             return
-        chave = (int(agora_real), len(marcas))
+        chave = (int(agora_real * 2), len(marcas))      # 2x por segundo: o REC pisca
         if chave != self._tarja_chave:
             self._tarja = desenhar_tarja(self.larg, self.info, self.inicio, agora_real, marcas, self.loja)
+            self._rodape = desenhar_rodape(self.larg, self.info, self.inicio, marcas)
             self._tarja_chave = chave
         esperado = int((agora_real - self.inicio) * self.fps) + 1
         if self.n >= esperado:
             return                                    # adiantado: descarta
-        q = aplicar_tarja(quadro.copy(), self._tarja).tobytes()
+        q = aplicar_tarja(aplicar_tarja(quadro.copy(), self._tarja), self._rodape, embaixo=True).tobytes()
         try:
             for _ in range(min(esperado - self.n, self.fps * 2)):   # atrasado: repete (no máximo 2 s)
                 self.proc.stdin.write(q)

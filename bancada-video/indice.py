@@ -64,8 +64,11 @@ class Indice:
         return sorted((dict(v) for v in self._itens.values()), key=lambda x: x.get("inicio", 0), reverse=True)
 
     def buscar(self, texto):
-        """Por final, rastreio ou parte dele."""
-        texto = "".join(ch for ch in str(texto) if ch.isalnum())
+        """Por número do pedido (como aparece na reclamação), final, rastreio, pacote ou parte deles."""
+        texto = "".join(ch for ch in str(texto) if ch.isalnum()).upper()
         if not texto:
             return []
-        return [v for v in self.todos() if texto in v.get("rastreio", "")]
+        campos = ("rastreio", "pedido", "pacote", "final", "comprador")
+        def junta(v):
+            return " ".join("".join(ch for ch in str(v.get(c, "")) if ch.isalnum()).upper() for c in campos)
+        return [v for v in self.todos() if texto in junta(v)]

@@ -88,7 +88,7 @@ def test_ponta_a_ponta(cfg, log, tmp_path):
                                      headers={"Content-Type": "application/json"})
         assert json.load(urllib.request.urlopen(req))["protegido"] is True
         est = json.load(urllib.request.urlopen(f"http://127.0.0.1:{porta}/api/estado"))
-        assert len(est["fila"]) == 2 and est["agora"]["gravando"] is False
+        assert len(est["ultimos"]) == 2 and est["agora"]["gravando"] is False
         assert srv.server_address[0] == "127.0.0.1"
     finally:
         srv.shutdown()

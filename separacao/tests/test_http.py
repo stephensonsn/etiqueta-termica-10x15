@@ -72,6 +72,22 @@ class TestHTTP(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(pdf.startswith(b'%PDF-'))
 
+    def test_embalado_marca_pacote_inteiro_e_sobrevive_a_reimportar(self):
+        from pedidos import mesclar
+        app.STATE['items'], _ = importar_documento(pacote_ml(), 'ml.xlsx')
+        grupo = app.STATE['items'][0]['group']
+        self.assertEqual(self.call('/api/embalado', {'group': 'nao-existe'})[0], 422)
+        status, r = self.call('/api/embalado', {'group': grupo, 'video': 'v1', 'link': 'https://x', 'operador': 'Ana'})
+        self.assertEqual(status, 200)
+        do_grupo = [i for i in app.STATE['items'] if i['group'] == grupo]
+        self.assertEqual(r['itens'], len(do_grupo))
+        self.assertTrue(all(i['embalado']['operador'] == 'Ana' for i in do_grupo))
+        self.assertTrue(all('embalado' not in i for i in app.STATE['items'] if i['group'] != grupo))
+        self.call('/api/embalado', {'group': grupo, 'video': 'v1', 'operador': 'Ana'})   # repetir não duplica
+        novos, _ = importar_documento(pacote_ml(), 'ml2.xlsx')
+        juntos, _ = mesclar(app.STATE['items'], novos)
+        self.assertTrue(all(i.get('embalado') for i in juntos if i['group'] == grupo))
+
     def test_import_atomic(self):
         data = {'files': [{'name': 'ok.xlsx', 'data': base64.b64encode(b'fake').decode()},
                           {'name': 'invalid.txt', 'data': ''}]}

@@ -338,6 +338,18 @@ class Handler(BaseHTTPRequestHandler):
             return com_embalagens(STATE)
         if self.path == '/api/medidas':
             return medidas_de_fora(data)
+        if self.path == '/api/embalado':
+            # Bancada de vídeo (07/12/2026): marca o pacote inteiro como embalado com vídeo. Repetir não duplica.
+            grupo = str(data.get('group') or '')
+            alvo = [i for i in STATE['items'] if (i.get('group') or i['id']) == grupo]
+            if not grupo or not alvo:
+                raise ErroImportacao('Pacote não está no lote.')
+            marca = {k: str(data.get(k) or '')[:300] for k in ('video', 'link', 'operador')}
+            marca['quando'] = float(data.get('quando') or time.time())
+            for i in alvo:
+                i['embalado'] = marca
+            guardar_lote()
+            return {'ok': True, 'itens': len(alvo)}
         if self.path == '/api/reset':
             CANCELADAS.clear()
             PENDENTES.clear()

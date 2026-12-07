@@ -805,6 +805,8 @@ async function receberZpl(zpl, { origem = 'manual', imprimir = cfg.imprimir === 
       if (e.rastreio) p.rastreio = e.rastreio;
       if (e.despachar) p.despachar = e.despachar; // prazo escrito na etiqueta: a Separação usa quando a planilha ainda não traz
       if (e.nome) p.nome = e.nome; // a fila mostra o mesmo nome do checklist
+      const rem = remetenteDe(envio);
+      if (rem) p.remetente = rem;
       feitos.push(p);
       // fluxo contínuo: a etiqueta entra na fila de impressão e a próxima já começa a ser montada
       if (imprimir) impressoes.push(naFilaDeImpressao(() => imprimirPedido(p.jid)).catch((err) => { p.repetir = true; log(`ERRO ao imprimir ${id}: ${err.message} (vai tentar de novo sozinho)`); }));
@@ -816,6 +818,14 @@ async function receberZpl(zpl, { origem = 'manual', imprimir = cfg.imprimir === 
   // Livre manda o próximo lote e ele já começa a ser montado enquanto este imprime)
   if (esperarImpressao) await Promise.all(impressoes);
   return feitos;
+}
+
+// remetente da etiqueta (quem vende): "NOME REMETENTE: Fulano" ou o cabeçalho "^FDFulano 1169409809" do ML.
+// A cartinha da loja usa isso para pular etiquetas de outras lojas impressas aqui (ex.: Rabisque).
+function remetenteDe(zpl) {
+  const t = String(zpl || '');
+  const m = t.match(/NOME REMETENTE:\s*([^\^]+)/i) || t.match(/\^FD([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ .'&-]{2,60}?)\s+\d{6,12}\^FS/);
+  return m ? m[1].replace(/_[0-9A-F]{2}/gi, ' ').replace(/\s+/g, ' ').trim() : '';
 }
 
 // ---------- entrada por arquivo (.txt ou .zip do Mercado Livre e da Shopee) ----------
@@ -1148,4 +1158,4 @@ async function receberArquivosTikTok(arquivos) {
   return { arquivos: lista.length, etiquetas: n };
 }
 
-module.exports = { escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleTem, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };
+module.exports = { remetenteDe, escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleTem, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };

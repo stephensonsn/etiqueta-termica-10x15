@@ -7,3 +7,4 @@ imageio-ffmpeg>=0.5
 google-api-python-client>=2.100
 google-auth-oauthlib>=1.2
 pytest>=8
+qrcode==8.2

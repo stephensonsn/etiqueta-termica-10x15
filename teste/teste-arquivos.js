@@ -40,6 +40,13 @@ const ev = (min) => ({ tipo: 'impressa', quando: new Date(T0 + min * 60000).toIS
   assert.equal(A.contarEtiquetas(pedidos, ...h, { canais: ['tiktok'] }), 1);
   assert.equal(A.contarEtiquetas(pedidos, ...h, { contas: ['LLFH'] }), 2, 'conta só filtra ML: A + F do TikTok');
   assert.equal(A.contarEtiquetas(pedidos, ...h, { canais: ['ml'], contas: ['LLFH'] }), 1);
+  // outra loja impressa aqui (Rabisque) não leva a nossa cartinha; nome sem acento e sem maiúscula
+  assert.equal(A.lojaFora({ remetente: 'Papelaria Rabisque LTDA' }, ['rabisque']), true);
+  assert.equal(A.lojaFora({ remetente: 'Ludmila Silva Dos Santos Oliveira' }, ['Rabisque']), false);
+  assert.equal(A.lojaFora({ remetente: 'Mirabília Presentes' }, ['MIRABILIA']), true, 'acento não atrapalha');
+  assert.equal(A.passaSe({ tipo: 'envio + Danfe', origem: 'Downloads', remetente: 'Rabisque' }, { lojasFora: ['Rabisque'] }), false);
+  assert.equal(A.passaSe({ tipo: 'envio + Danfe', origem: 'Downloads', remetente: 'Ludmila' }, { lojasFora: ['Rabisque'] }), true);
+  assert.deepEqual(A.validarRegra({ nome: 'x', quando: { horarios: ['07:00'], dias: [1] }, se: { lojasFora: [' Rabisque ', 'Rabisque', ''] }, entao: [{ tipo: 'checklist' }] }).se.lojasFora, ['Rabisque']);
 
   // 2) horários e dias: vários por dia, dia fora não roda, tolerância de 5 h, já rodou não repete
   const r = { ligada: true, quando: { horarios: ['07:00', '14:00'], dias: [1, 2, 3, 4, 5] }, ultimas: {} };

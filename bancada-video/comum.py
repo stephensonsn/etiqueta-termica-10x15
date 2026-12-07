@@ -12,25 +12,31 @@ from logging.handlers import RotatingFileHandler
 PASTA = os.path.dirname(os.path.abspath(__file__))
 
 PADRAO = {
-    "cameras": [0, 1],            # índices das webcams: a 1ª vê a bancada de cima, a 2ª fica no canto do vídeo
-    "largura": 1280, "altura": 720,  # tamanho do vídeo final
-    "fps_gravacao": 12,
+    "cameras": [0],               # índices das webcams: a 1ª vê a bancada de cima; uma 2ª (opcional) fica no canto do vídeo
+    "largura": 960, "altura": 540,   # tamanho do vídeo final (leve: ~1,5 MB por minuto)
+    "fps_gravacao": 10,
     "fps_analise": 5,             # quantas vezes por segundo procura etiqueta e mãos
     "pasta_videos": "videos",
     "pasta_logs": "logs",
-    "janela": True,               # mostra a janela com o final grande para quem embala
+    "janela": False,              # a tela de quem embala é a página (http://127.0.0.1:8765); True = janela antiga do OpenCV
     "som": True,
     "loja": "",                   # aparece no canto do vídeo (opcional)
     # etiquetas aceitas: só Code128 e QR (o EAN da caixa do produto nunca dispara)
     "etiquetas": [
         {"canal": "Mercado Livre", "padrao": "^4\\d{10}$"},
         {"canal": "TikTok", "padrao": "^33\\d{11}$"},
+        {"canal": "Correios", "padrao": "^[A-Z]{2}\\d{9}BR$"},   # padrão internacional S10 dos Correios
     ],
+    # Shopee e qualquer outro canal: reconhecidos pelo lote do dia vindo do Mac (rastreio da planilha)
+    "mac": {"endereco": "", "intervalo_seg": 30},   # ex.: "http://192.168.15.18:9180" (painel da ponte > Bancada na rede)
     "digitos_final": 5,
     "fim_automatico_seg": 8,      # caixa foi para a direita e as mãos saíram por esse tempo: salva sozinho
     "duracao_maxima_seg": 600,
     "zona_limiar": 0.06,          # fração da zona com movimento para contar como "ocupada"
     "pagina_porta": 8765,
+    # onde guardar: "drive" (Google Drive grátis, login por QR), "youtube" (v1) ou "nenhuma" (só no computador)
+    "nuvem": "drive",
+    "drive": {"cliente": "client_secret_tv.json", "token": "token-drive.json"},
     "youtube": {
         "ligado": False,          # False = modo de teste: grava o que mandaria em simulado.jsonl
         "segredo_cliente": "client_secret.json",
@@ -62,9 +68,10 @@ def carregar_config(caminho=None):
     for chave in ("pasta_videos", "pasta_logs"):
         if not os.path.isabs(cfg[chave]):
             cfg[chave] = os.path.join(PASTA, cfg[chave])
-    for chave in ("segredo_cliente", "token"):
-        if not os.path.isabs(cfg["youtube"][chave]):
-            cfg["youtube"][chave] = os.path.join(PASTA, cfg["youtube"][chave])
+    for secao, chaves in (("youtube", ("segredo_cliente", "token")), ("drive", ("cliente", "token"))):
+        for chave in chaves:
+            if not os.path.isabs(cfg[secao][chave]):
+                cfg[secao][chave] = os.path.join(PASTA, cfg[secao][chave])
     os.makedirs(cfg["pasta_videos"], exist_ok=True)
     os.makedirs(cfg["pasta_logs"], exist_ok=True)
     return cfg

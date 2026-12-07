@@ -13,7 +13,7 @@ import { Switch } from '@/components/ui/switch'
 import { CANAL, DIAS, frase } from './resumo'
 
 export const regraVazia = (arquivos: ArquivoFixo[]): RegraNova => ({
-  nome: '', ligada: true, quando: { horarios: ['07:00'], dias: [1, 2, 3, 4, 5] }, se: { canais: [], contas: [] },
+  nome: '', ligada: true, quando: { horarios: ['07:00'], dias: [1, 2, 3, 4, 5] }, se: { canais: [], contas: [], lojasFora: [] },
   entao: arquivos.length ? [acaoArquivo(arquivos[0].id)] : [],
 })
 const acaoArquivo = (arquivo: string): Acao => ({ tipo: 'arquivo', arquivo, copias: { modo: 'por_etiqueta', n: 1 }, fila: '', qualidade: 'rascunho', papel: 'A4', escala: 'ajustar' })
@@ -28,6 +28,10 @@ export function EditorRegra({ aberto, inicial, dados, filas, salvando, onFechar,
   useEffect(() => { if (aberto) setR(inicial ? structuredClone(inicial) : regraVazia(arquivos)) }, [aberto, inicial]) // eslint-disable-line react-hooks/exhaustive-deps
   const muda = (f: (x: RegraNova) => void) => setR((x) => { const c = structuredClone(x); f(c); return c })
   const alterna = <T,>(xs: T[], v: T) => (xs.includes(v) ? xs.filter((y) => y !== v) : [...xs, v])
+  const [novaLoja, setNovaLoja] = useState('')
+  const fora = r.se.lojasFora || []
+  const addLoja = () => { const t = novaLoja.trim(); if (t) muda((x) => { x.se.lojasFora = [...new Set([...(x.se.lojasFora || []), t])] }); setNovaLoja('') }
+  const opcoesFora = [...new Set([...(dados?.opcoes.remetentes || []), ...fora])]
   const valido = !!r.nome.trim() && r.quando.horarios.length > 0 && r.quando.dias.length > 0 && r.entao.length > 0
 
   return (
@@ -100,6 +104,22 @@ export function EditorRegra({ aberto, inicial, dados, filas, salvando, onFechar,
                     ))}
                   </div>
                 : <p className='text-sm text-muted-foreground'>Nenhuma conta conectada. A conta vendedora só é conhecida nas etiquetas da impressão automática do Mercado Livre (Configurações); as baixadas do site contam em qualquer conta.</p>}
+            </div>
+            <div className='grid gap-2'>
+              <Label htmlFor='loja-fora'>Lojas que não levam esta cartinha</Label>
+              <p className='text-sm text-muted-foreground'>Etiquetas de outras lojas impressas aqui não contam. Vale parte do nome do remetente da etiqueta, sem acento.</p>
+              {opcoesFora.length > 0 && (
+                <div className='grid grid-cols-2 gap-1.5 sm:grid-cols-3'>
+                  {opcoesFora.map((c) => (
+                    <Chip key={c} ativo={fora.includes(c)} onClick={() => muda((x) => { x.se.lojasFora = alterna(x.se.lojasFora || [], c) })}>{c}</Chip>
+                  ))}
+                </div>
+              )}
+              <div className='flex gap-2'>
+                <Input id='loja-fora' value={novaLoja} placeholder='Ex.: Rabisque' onChange={(e) => setNovaLoja(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addLoja() } }} />
+                <Button type='button' variant='outline' onClick={addLoja} disabled={!novaLoja.trim()}><Plus aria-hidden='true' /> Adicionar</Button>
+              </div>
             </div>
           </Passo>
 

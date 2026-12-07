@@ -3,168 +3,493 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bancada de vídeo</title>
+<title>Bancada de embalagem</title>
+<script src="/icones.js"></script>
 <style>
   :root {
-    --fundo: #f4f5f7; --cartao: #fff; --borda: #e3e5e9; --texto: #1d2129; --suave: #5f6673;
-    --verde: #12805c; --verde-claro: #e3f4ec; --laranja: #b25e09; --laranja-claro: #fdf0e1;
-    --vermelho: #b42318; --vermelho-claro: #fdecea; --azul: #1f5fbf; --raio: 12px;
+    --fundo: #f3f4f6; --cartao: #fff; --borda: #e2e5ea; --texto: #14171c; --suave: #5b6270; --leve: #8a909b;
+    --verde: #0f7a55; --verde-claro: #e2f4ec; --laranja: #a85507; --laranja-claro: #fdf0e1;
+    --vermelho: #c8261e; --vermelho-claro: #fdeceb; --azul: #1d5bbf; --azul-claro: #e8effb; --raio: 14px;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--fundo); color: var(--texto); }
-  main { max-width: 1280px; margin: 0 auto; padding: 24px 20px 48px; display: grid; gap: 20px; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-  h1 { font-size: 22px; margin: 0; }
-  h2 { font-size: 17px; margin: 0 0 12px; }
-  .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 20px; }
-  .topo { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 20px; align-items: stretch; }
-  @media (max-width: 900px) { .topo { grid-template-columns: minmax(0, 1fr); } }
-  .previa { width: 100%; aspect-ratio: 16 / 9; background: #111; border-radius: 8px; object-fit: contain; display: block; }
-  .selo { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 999px; font-weight: 600; font-size: 14px; }
-  .selo.gravando { background: var(--verde-claro); color: var(--verde); }
-  .selo.parado { background: var(--laranja-claro); color: var(--laranja); }
-  .selo.teste { background: var(--laranja-claro); color: var(--laranja); }
-  .estado { display: grid; gap: 16px; align-content: start; }
-  .final { font-size: 64px; font-weight: 800; letter-spacing: 2px; line-height: 1; font-variant-numeric: tabular-nums; }
-  .final.vazio { font-size: 22px; font-weight: 600; color: var(--suave); letter-spacing: 0; }
-  .linhas { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 15px; }
-  .linhas dt { color: var(--suave); }
-  .linhas dd { margin: 0; font-variant-numeric: tabular-nums; }
-  .busca { display: flex; gap: 12px; flex-wrap: wrap; }
-  .busca input { flex: 1 1 260px; font: inherit; font-size: 18px; padding: 12px 14px; border: 1px solid var(--borda); border-radius: 8px; min-height: 48px; }
-  .busca input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #9ec1f5; outline-offset: 2px; }
-  button { font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 8px; border: 1px solid var(--borda); background: #fff; cursor: pointer; min-height: 44px; }
-  button.primario { background: var(--texto); color: #fff; border-color: var(--texto); }
+  html, body { margin: 0; }
+  body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--fundo); color: var(--texto); }
+  svg.ic { width: 1.15em; height: 1.15em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.2em; }
+  button, input, select { font: inherit; }
+  button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; min-height: 44px;
+           padding: 10px 16px; border-radius: 10px; border: 1px solid var(--borda); background: #fff; color: var(--texto); cursor: pointer; }
+  button.primario { background: var(--texto); border-color: var(--texto); color: #fff; }
   button:disabled { opacity: .5; cursor: default; }
-  table { width: 100%; border-collapse: collapse; font-size: 15px; }
-  th { text-align: left; color: var(--suave); font-weight: 600; font-size: 13px; padding: 8px 10px; border-bottom: 1px solid var(--borda); }
-  td { padding: 10px; border-bottom: 1px solid var(--borda); vertical-align: top; font-variant-numeric: tabular-nums; }
-  td.fim { font-size: 20px; font-weight: 800; }
-  .tabela { overflow-x: auto; }
-  .marca { display: inline-block; margin: 2px 6px 2px 0; font-size: 13px; color: var(--azul); }
-  .rot { font-weight: 600; font-size: 13px; padding: 2px 10px; border-radius: 999px; white-space: nowrap; }
-  .rot.ok { background: var(--verde-claro); color: var(--verde); }
-  .rot.fila { background: var(--laranja-claro); color: var(--laranja); }
-  .rot.erro { background: var(--vermelho-claro); color: var(--vermelho); }
-  .rot.prot { background: #e8eefb; color: var(--azul); }
-  .vazio-lista { color: var(--suave); padding: 12px 0; }
-  .acoes { display: flex; gap: 8px; flex-wrap: wrap; }
-  a { color: var(--azul); }
-  footer { color: var(--suave); font-size: 13px; }
+  :focus-visible { outline: 3px solid #9ec1f5; outline-offset: 2px; }
+  input, select { min-height: 48px; padding: 10px 14px; border: 1px solid var(--borda); border-radius: 10px; background: #fff; width: 100%; }
+  label { display: grid; gap: 6px; font-weight: 600; font-size: 14px; }
+  .oculto { display: none !important; }
+  .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 20px; }
+
+  /* topo */
+  header { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 1px solid var(--borda); }
+  .barra { max-width: 1440px; margin: 0 auto; padding: 10px 20px; display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "marca nav sit"; gap: 10px 16px; align-items: center; }
+  .marca { grid-area: marca; } nav { grid-area: nav; } .situacoes { grid-area: sit; }
+  nav button { white-space: nowrap; }
+  .marca { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; white-space: nowrap; }
+  nav { display: flex; gap: 4px; justify-content: center; flex-wrap: wrap; }
+  nav button { border: 0; background: transparent; color: var(--suave); min-height: 40px; }
+  nav button[aria-current="page"] { background: var(--fundo); color: var(--texto); }
+  .situacoes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--fundo); color: var(--suave); white-space: nowrap; }
+  .chip.ok { background: var(--verde-claro); color: var(--verde); }
+  .chip.atencao { background: var(--laranja-claro); color: var(--laranja); }
+  .chip.erro { background: var(--vermelho-claro); color: var(--vermelho); }
+  main { max-width: 1440px; margin: 0 auto; padding: 20px; }
+  @media (max-width: 1180px) { .barra { grid-template-columns: auto 1fr; grid-template-areas: "marca sit" "nav nav"; } nav { justify-content: flex-start; overflow-x: auto; flex-wrap: nowrap; } }
+  @media (max-width: 640px) { .barra { grid-template-columns: 1fr; grid-template-areas: "marca" "sit" "nav"; } .situacoes { justify-content: flex-start; } }
+  .so-drive nav { display: none; }
+
+  /* entrar e drive */
+  .centro { min-height: calc(100vh - 140px); display: grid; place-items: center; }
+  .entrar { width: min(420px, 100%); display: grid; gap: 16px; }
+  .entrar h1, .drive h1 { margin: 0; font-size: 24px; }
+  .sub { margin: 0; color: var(--suave); }
+  .senha { position: relative; }
+  .senha button { position: absolute; inset: 0 0 0 auto; width: 48px; min-height: 0; border: 0; background: transparent; color: var(--suave); }
+  .aviso { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 10px; font-size: 15px; }
+  .aviso.erro { background: var(--vermelho-claro); color: var(--vermelho); }
+  .aviso.atencao { background: var(--laranja-claro); color: var(--laranja); }
+  .drive { width: min(860px, 100%); display: grid; grid-template-columns: 280px 1fr; gap: 28px; align-items: center; }
+  .qr { width: 280px; height: 280px; border: 1px solid var(--borda); border-radius: 12px; display: grid; place-items: center; background: #fff; color: var(--leve); }
+  .qr svg { width: 260px; height: 260px; }
+  .passos { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+  .codigo { font-size: 40px; font-weight: 800; letter-spacing: 4px; font-variant-numeric: tabular-nums; }
+  .acoes { display: flex; gap: 10px; flex-wrap: wrap; }
+  @media (max-width: 760px) { .drive { grid-template-columns: 1fr; justify-items: center; } }
+
+  /* lote */
+  .resumo { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: end; margin-bottom: 16px; }
+  .resumo h1 { margin: 0; font-size: 26px; }
+  .barra-prog { height: 10px; background: var(--borda); border-radius: 999px; overflow: hidden; margin-top: 10px; }
+  .barra-prog div { height: 100%; background: var(--verde); width: 0; transition: width .3s; }
+  .filtros { display: flex; gap: 10px; flex-wrap: wrap; }
+  .seg { display: inline-flex; border: 1px solid var(--borda); border-radius: 10px; overflow: hidden; background: #fff; }
+  .seg button { border: 0; border-radius: 0; min-height: 44px; font-weight: 600; color: var(--suave); }
+  .seg button[aria-pressed="true"] { background: var(--texto); color: #fff; }
+  .filtros select { width: auto; min-width: 190px; }
+  .seg button { white-space: nowrap; }
+  @media (max-width: 760px) { .resumo { grid-template-columns: 1fr; } .resumo h1 { font-size: 22px; } .filtros select { flex: 1 1 100%; } .seg { width: 100%; } .seg button { flex: 1; padding: 10px 8px; } .pac { min-height: 0; } }
+  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
+  .pac { display: grid; grid-template-rows: auto auto auto 1fr auto; gap: 8px; min-height: 236px; }
+  .pac .linha { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .pac .fim { font-size: 34px; font-weight: 800; letter-spacing: 1px; font-variant-numeric: tabular-nums; line-height: 1; }
+  .pac .quem { color: var(--suave); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pac ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; align-content: start; font-size: 15px; }
+  .pac li { display: grid; grid-template-columns: 36px 1fr; gap: 6px; }
+  .pac li b { font-variant-numeric: tabular-nums; }
+  .pac li span { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .pac.feito { border-color: #b9e2cf; }
+  .selo { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .selo.embalar { background: var(--fundo); color: var(--suave); }
+  .selo.gravando { background: var(--vermelho-claro); color: var(--vermelho); }
+  .selo.feito { background: var(--verde-claro); color: var(--verde); }
+  .selo.atrasado { background: var(--laranja-claro); color: var(--laranja); }
+  .vazio { color: var(--suave); padding: 40px 0; text-align: center; }
+
+  /* embalando */
+  .emb { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 20px; align-items: start; }
+  @media (max-width: 1000px) { .emb { grid-template-columns: 1fr; } }
+  .camera { position: relative; background: #0e1014; border-radius: var(--raio); overflow: hidden; aspect-ratio: 16 / 9; }
+  .camera img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .rec { position: absolute; top: 14px; left: 14px; display: inline-flex; gap: 10px; align-items: center; padding: 6px 14px; border-radius: 999px;
+         background: rgba(0,0,0,.6); color: #fff; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .ponto { width: 14px; height: 14px; border-radius: 50%; background: #ff3b30; animation: pisca 1s steps(2, start) infinite; }
+  @keyframes pisca { to { visibility: hidden; } }
+  @media (prefers-reduced-motion: reduce) { .ponto { animation: none; } }
+  .areas { position: absolute; inset: auto 0 0 0; display: grid; grid-template-columns: repeat(3, 1fr); color: #fff; font-size: 13px; font-weight: 700; text-align: center; }
+  .areas span { padding: 6px; background: rgba(0,0,0,.45); }
+  .painel { display: grid; gap: 16px; }
+  .finalg { font-size: 88px; font-weight: 900; line-height: .95; letter-spacing: 3px; font-variant-numeric: tabular-nums; }
+  .dados { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 16px; }
+  .dados dt { color: var(--suave); }
+  .dados dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .emb-linha { display: flex; gap: 6px; align-items: flex-start; font-size: 14px; font-weight: 600; color: var(--texto); line-height: 1.35; }
+  .emb-linha svg.ic { width: 16px; height: 16px; flex: none; margin-top: 2px; }
+  .emb-linha.falta { color: var(--laranja); }
+  .embal { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 10px; background: var(--azul-claro); color: var(--azul); font-size: 20px; font-weight: 800; }
+  .embal svg.ic { width: 30px; height: 30px; }
+  .embal small { display: block; font-size: 13px; font-weight: 600; opacity: .8; }
+  .embal.falta { background: var(--laranja-claro); color: var(--laranja); }
+  .itens { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+  .itens li { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 10px; font-size: 17px; }
+  .itens li b { font-size: 26px; font-weight: 900; text-align: center; font-variant-numeric: tabular-nums; }
+  .itens small { display: block; color: var(--suave); font-size: 14px; }
+  .etapas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .etapa { display: grid; justify-items: center; gap: 4px; padding: 10px 6px; border-radius: 10px; background: var(--fundo); color: var(--leve); font-size: 14px; font-weight: 700; text-align: center; }
+  .etapa svg.ic { width: 26px; height: 26px; }
+  .etapa.feita { background: var(--verde-claro); color: var(--verde); }
+  .rodape { display: flex; gap: 10px; align-items: center; padding: 14px; border-radius: 10px; background: var(--azul-claro); color: var(--azul); font-weight: 700; }
+  .parado { display: grid; gap: 12px; justify-items: start; }
+  .parado h2 { margin: 0; font-size: 30px; }
+
+  /* vídeos */
+  .busca { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-bottom: 16px; }
+  .busca input { font-size: 20px; }
+  .lista { display: grid; gap: 12px; }
+  .vid { display: grid; grid-template-columns: 140px minmax(0, 1fr) auto; gap: 16px; align-items: center; }
+  .vid .fim { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .vid .meta { color: var(--suave); font-size: 14px; }
+  .vid .bot { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  @media (max-width: 900px) { .vid { grid-template-columns: 1fr; } .vid .bot { justify-content: flex-start; } }
+  footer { max-width: 1440px; margin: 0 auto; padding: 0 20px 24px; color: var(--leve); font-size: 13px; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--texto); color: #fff; padding: 12px 18px; border-radius: 10px; font-weight: 600; z-index: 9; }
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <h1>Bancada de vídeo</h1>
-    <span id="modo"></span>
-  </header>
+<header id="topo" class="oculto">
+  <div class="barra">
+    <div class="marca"><span id="icMarca"></span> Bancada de embalagem</div>
+    <nav aria-label="Telas">
+      <button data-tela="lote"><span data-ic="list-checks"></span> Lote de hoje</button>
+      <button data-tela="embalando"><span data-ic="video"></span> Embalando</button>
+      <button data-tela="videos"><span data-ic="search"></span> Vídeos e reclamações</button>
+    </nav>
+    <div class="situacoes">
+      <span id="chipMac" class="chip"></span>
+      <span id="chipNuvem" class="chip"></span>
+      <span id="chipOperador" class="chip"></span>
+      <button id="btSom" class="oculto" title="O navegador pediu um clique para liberar o som"><span data-ic="volume-2"></span> Ligar som</button>
+      <button id="btSair"><span data-ic="log-out"></span> Sair</button>
+    </div>
+  </div>
+</header>
 
-  <section class="topo">
-    <div class="cartao"><img id="previa" class="previa" alt="Prévia das câmeras da bancada"></div>
-    <div class="cartao estado">
-      <span id="selo" class="selo parado">Aguardando etiqueta</span>
-      <div id="final" class="final vazio">Mostre a etiqueta para a câmera</div>
-      <dl class="linhas">
-        <dt>Canal</dt><dd id="canal">-</dd>
-        <dt>Rastreio</dt><dd id="rastreio">-</dd>
-        <dt>Tempo</dt><dd id="tempo">-</dd>
-        <dt>Mãos na mesa</dt><dd id="maos">-</dd>
-        <dt>Última marca</dt><dd id="marca">-</dd>
-      </dl>
+<main>
+  <!-- Entrar -->
+  <section id="telaEntrar" class="centro oculto">
+    <form id="formEntrar" class="cartao entrar">
+      <div><h1>Entrar na bancada</h1><p class="sub">Use o usuário e a senha que o administrador cadastrou no painel da ponte.</p></div>
+      <label>Usuário<input id="usuario" autocomplete="username" autocapitalize="none" required></label>
+      <label>Senha<span class="senha"><input id="senha" type="password" autocomplete="current-password" required><button type="button" id="olho" aria-label="Mostrar senha"><span data-ic="search"></span></button></span></label>
+      <div id="erroEntrar" class="aviso erro oculto"></div>
+      <button class="primario" type="submit"><span data-ic="user"></span> Entrar</button>
+    </form>
+  </section>
+
+  <!-- Conectar o Google Drive -->
+  <section id="telaDrive" class="centro oculto">
+    <div class="cartao drive">
+      <div class="qr" id="qr">Clique em Gerar código</div>
+      <div style="display:grid; gap:16px">
+        <div><h1>Conectar o Google Drive</h1><p class="sub">Os vídeos vão para o Drive da loja. Faça isto uma vez, pelo celular.</p></div>
+        <ol class="passos">
+          <li>No celular, leia o QR code ou abra <b id="endDrive">google.com/device</b>.</li>
+          <li>Digite este código: <span class="codigo" id="codDrive">----</span></li>
+          <li>Escolha a conta da loja e toque em Permitir.</li>
+        </ol>
+        <div id="sitDrive" class="aviso atencao oculto"></div>
+        <div class="acoes">
+          <button class="primario" id="btGerar"><span data-ic="qr-code"></span> Gerar código</button>
+          <button id="btPular"><span data-ic="arrow-right"></span> Pular por agora</button>
+        </div>
+        <p class="sub" style="font-size:14px">Sem conectar, a bancada grava normalmente e guarda os vídeos neste computador até você conectar.</p>
+      </div>
     </div>
   </section>
 
-  <section class="cartao">
-    <h2>Achar o vídeo de um pedido</h2>
-    <form class="busca" id="formBusca">
-      <input id="q" inputmode="numeric" autocomplete="off" placeholder="Final (ex.: 82641) ou rastreio completo" aria-label="Final ou rastreio">
-      <button class="primario" type="submit">Buscar</button>
+  <!-- Lote de hoje -->
+  <section id="telaLote" class="oculto">
+    <div class="resumo">
+      <div>
+        <h1 id="contagem">Lote de hoje</h1>
+        <div class="barra-prog" aria-hidden="true"><div id="prog"></div></div>
+      </div>
+      <div class="filtros">
+        <div class="seg" role="group" aria-label="Situação">
+          <button data-filtro="todos" aria-pressed="true">Todos</button>
+          <button data-filtro="embalar" aria-pressed="false">A embalar</button>
+          <button data-filtro="feitos" aria-pressed="false">Embalados</button>
+        </div>
+        <select id="canal" aria-label="Canal"><option value="">Todos os canais</option></select>
+      </div>
+    </div>
+    <div id="grade" class="grade"></div>
+  </section>
+
+  <!-- Embalando -->
+  <section id="telaEmbalando" class="oculto">
+    <div class="emb">
+      <div class="camera">
+        <img id="aoVivo" alt="Câmera da bancada ao vivo">
+        <div id="rec" class="rec oculto"><span class="ponto"></span> REC <span id="tempo">00:00</span></div>
+        <div class="areas" aria-hidden="true"><span>Separado</span><span>Embalando</span><span>Pronto</span></div>
+      </div>
+      <div class="cartao painel" id="painel"></div>
+    </div>
+  </section>
+
+  <!-- Vídeos e reclamações -->
+  <section id="telaVideos" class="oculto">
+    <form id="formBusca" class="busca">
+      <input id="q" autocomplete="off" placeholder="Número do pedido, final ou rastreio" aria-label="Número do pedido, final ou rastreio">
+      <button class="primario" type="submit"><span data-ic="search"></span> Buscar</button>
     </form>
-    <div class="tabela" id="resultado"></div>
+    <div id="espaco"></div>
+    <div id="resultado" class="lista"></div>
   </section>
-
-  <section class="cartao">
-    <h2>Últimos vídeos</h2>
-    <div class="tabela" id="fila"></div>
-  </section>
-
-  <footer>Os vídeos ficam privados no YouTube por 90 dias. Protegido = pedido com reclamação, nunca é apagado.</footer>
 </main>
+<footer id="rodapeGeral" class="oculto">Os vídeos ficam guardados por 90 dias. Protegido = pedido com reclamação, nunca é apagado. Copiar link libera o vídeo só para quem tiver o link.</footer>
+
 <script>
 const $ = (id) => document.getElementById(id);
-const hora = (t) => new Date(t * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONES[n] || ''}</svg>`;
 const mmss = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const dataHora = (t) => new Date(t * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+document.querySelectorAll('[data-ic]').forEach((e) => { e.outerHTML = ic(e.dataset.ic); });
+$('icMarca').outerHTML = ic('package');
+$('olho').innerHTML = ic('eye');
 
-function classe(v) {
-  if (v.protegido) return 'prot';
-  if (v.estado === 'enviado' && !v.simulado) return 'ok';
-  if (v.estado === 'erro') return 'erro';
-  return 'fila';
+function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 2600); }
+
+// ---------- sons: o bipe é o do leitor de código de barras (sons/bipe-leitor.mp3, um bipe só, ~107 ms)
+// Etiqueta lida = o bipe do leitor. Salvar não toca outro som (o vídeo salva quando a próxima etiqueta é lida,
+// e esse bipe já avisa). Erro ou etiqueta fora do lote = zumbido grave de "não leu".
+// Sem o arquivo, toca um tom igual ao dele (1.965 Hz, 107 ms).
+let audio = null, bipeBuf = null;
+const BIP_HZ = 1965, BIP_SEG = 0.107;
+async function carregarBipe() {
+  try {
+    const r = await fetch('/bipe.mp3');
+    if (r.ok) bipeBuf = await audio.decodeAudioData(await r.arrayBuffer());
+  } catch (_) { bipeBuf = null; }
+}
+function som(tipo) {
+  try {
+    if (!audio) { audio = new (window.AudioContext || window.webkitAudioContext)(); carregarBipe(); }
+    if (audio.state === 'suspended') { $('btSom').classList.remove('oculto'); return; }
+    const tom = (f, ini, dur, vol = 0.22) => {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + ini;
+      o.frequency.value = f; o.type = 'square';
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.005);
+      g.gain.setValueAtTime(vol, t + dur - 0.005); g.gain.linearRampToValueAtTime(0, t + dur);
+      o.connect(g); g.connect(audio.destination);
+      o.start(t); o.stop(t + dur + 0.01);
+    };
+    if (tipo === 'lida') {
+      if (bipeBuf) { const b = audio.createBufferSource(); b.buffer = bipeBuf; b.connect(audio.destination); b.start(); }
+      else tom(BIP_HZ, 0, BIP_SEG);
+    } else if (tipo === 'fora_lote' || tipo === 'erro') { tom(330, 0, 0.18, 0.3); tom(330, 0.24, 0.3, 0.3); }
+  } catch (e) { /* sem som neste navegador */ }
+}
+$('btSom').onclick = () => { if (audio) audio.resume(); $('btSom').classList.add('oculto'); };
+document.addEventListener('click', () => { if (audio && audio.state === 'suspended') audio.resume(); }, { capture: true });
+
+// ---------- estado
+let E = null, tela = 'lote', telaAntes = 'lote', pulouDrive = sessionStorage.getItem('pulouDrive') === '1';
+let ultimoEvento = 0, filtro = 'todos', lote = [], voltarEm = 0, gravacaoVista = '';
+
+function mostrar(id) {
+  for (const t of ['telaEntrar', 'telaDrive', 'telaLote', 'telaEmbalando', 'telaVideos']) $(t).classList.toggle('oculto', t !== id);
+  const app = ['telaLote', 'telaEmbalando', 'telaVideos'].includes(id);
+  $('topo').classList.toggle('oculto', !app && id !== 'telaDrive');
+  $('topo').classList.toggle('so-drive', id === 'telaDrive');
+  $('rodapeGeral').classList.toggle('oculto', !app);
+  document.querySelectorAll('nav button').forEach((b) => b.setAttribute('aria-current', `tela${b.dataset.tela[0].toUpperCase()}${b.dataset.tela.slice(1)}` === id ? 'page' : 'false'));
+  if (id === 'telaEmbalando' && !$('aoVivo').src) $('aoVivo').src = '/ao-vivo.mjpg';
+}
+document.querySelectorAll('nav button').forEach((b) => b.onclick = () => { tela = telaAntes = b.dataset.tela; render(); });
+
+function chips() {
+  const m = E.mac, d = E.drive, a = E.agora;
+  const mac = !m.endereco ? ['', 'wifi-off', 'Sem Mac (só padrões)'] : m.situacao === 'conectado' ? ['ok', 'wifi', 'Mac conectado'] : ['atencao', 'wifi-off', 'Mac sem resposta'];
+  $('chipMac').className = 'chip ' + mac[0]; $('chipMac').innerHTML = ic(mac[1]) + ' ' + mac[2];
+  $('chipMac').title = m.situacao || '';
+  let nv;
+  if (!a.nuvem_ligada) nv = ['atencao', 'cloud-off', d.usa ? 'Drive não conectado' : 'Só neste computador'];
+  else if (a.aviso_espaco === 'cheio') nv = ['erro', 'cloud-off', 'Drive cheio'];
+  else if (a.aviso_espaco === 'quase') nv = ['atencao', 'cloud', 'Drive quase cheio'];
+  else nv = ['ok', 'cloud', a.nuvem === 'drive' ? 'Google Drive' : 'YouTube'];
+  if (a.espaco && a.espaco[1]) nv[2] += ` ${Math.round(a.espaco[0] / a.espaco[1] * 100)}%`;
+  $('chipNuvem').className = 'chip ' + nv[0]; $('chipNuvem').innerHTML = ic(nv[1]) + ' ' + nv[2];
+  $('chipOperador').innerHTML = ic('user') + ' ' + esc(m.nome || m.operador || 'Sem login');
+  $('btSair').classList.toggle('oculto', !m.logado);
 }
 
-function tabela(lista) {
-  if (!lista.length) return '<p class="vazio-lista">Nenhum vídeo encontrado.</p>';
-  const linhas = lista.map((v) => {
-    const base = v.youtube || (v.local ? `/video/${encodeURIComponent(v.id)}` : '');
-    const sep = v.youtube ? '?t=' : '#t=';
-    const marcas = v.marcas.map(([s, t]) => base
-      ? `<a class="marca" href="${base}${sep}${Math.floor(s)}" target="_blank" rel="noopener">${mmss(s)} ${esc(t)}</a>`
-      : `<span class="marca">${mmss(s)} ${esc(t)}</span>`).join('');
-    const abrir = [
-      v.youtube ? `<a href="${v.youtube}" target="_blank" rel="noopener">YouTube</a>` : '',
-      v.local ? `<a href="/video/${encodeURIComponent(v.id)}" target="_blank">Arquivo local</a>` : '',
-    ].filter(Boolean).join(' · ') || (v.simulado ? 'Modo de teste' : '-');
-    return `<tr>
-      <td class="fim">${esc(v.final)}</td>
-      <td>${esc(v.rastreio)}<br><small>${esc(v.canal)}</small></td>
-      <td>${hora(v.inicio)}<br><small>${mmss(v.duracao)}</small></td>
-      <td><span class="rot ${classe(v)}" title="${esc(v.erro)}">${esc(v.rotulo)}</span></td>
-      <td>${abrir}<div>${marcas}</div></td>
-      <td><div class="acoes"><button data-proteger="${esc(v.id)}" ${v.protegido ? 'disabled' : ''}>${v.protegido ? 'Protegido' : 'Proteger'}</button></div></td>
-    </tr>`;
-  }).join('');
-  return `<table><thead><tr><th>Final</th><th>Rastreio</th><th>Data e duração</th><th>Situação</th><th>Vídeo e marcas</th><th></th></tr></thead><tbody>${linhas}</tbody></table>`;
+function sons() {
+  for (const [t, tipo] of E.agora.eventos) {
+    if (t <= ultimoEvento) continue;
+    ultimoEvento = t;
+    if (Date.now() / 1000 - t < 5) som(tipo);
+  }
 }
 
+// ---------- Lote de hoje
+function embTexto(e) {
+  if (!e) return 'Embalagem não calculada';
+  if (e.falta) return 'Sem medida: veja na separação';
+  const partes = [e.nome + (e.medidas ? ' ' + e.medidas.join('x') + ' cm' : '')];
+  if (e.peso) partes.push(String(e.peso.toFixed(2)).replace('.', ',') + ' kg');
+  if (e.volumes > 1) partes.push(e.volumes + ' volumes');
+  return partes.join(' · ');
+}
+function cartao(p) {
+  const gravando = E.agora.gravando && E.agora.group === p.group;
+  const selo = gravando ? `<span class="selo gravando">${ic('circle-dot')} Gravando</span>`
+    : p.embalado ? `<span class="selo feito">${ic('package-check')} Embalado com vídeo</span>`
+    : p.atrasado ? `<span class="selo atrasado">${ic('clock')} Atrasado</span>` : `<span class="selo embalar">${ic('box')} A embalar</span>`;
+  const itens = p.itens || [];
+  const lista = itens.slice(0, 3).map((i) => `<li><b>${esc(i.quantidade)} ×</b><span>${esc(i.titulo)}${i.variacao ? ' · ' + esc(i.variacao) : ''}</span></li>`).join('')
+    + (itens.length > 3 ? `<li><b></b><span>+${itens.length - 3} itens</span></li>` : '');
+  return `<article class="cartao pac ${p.embalado ? 'feito' : ''}">
+    <div class="linha"><span class="fim">${esc(p.final || '-')}</span><span class="chip">${ic(p.canal === 'Shopee' ? 'store' : 'truck')} ${esc(p.canal)}</span></div>
+    <div class="quem">${esc(p.comprador || p.recebe || 'Sem nome')}${p.pedido ? ' · pedido ' + esc(p.pedido) : ''}</div>
+    <div class="emb-linha ${p.embalagem && p.embalagem.falta ? 'falta' : ''}">${ic('package')}<span>${esc(embTexto(p.embalagem))}${p.modalidade ? ' · ' + esc(p.modalidade) : ''}</span></div>
+    <ul>${lista}</ul>
+    <div>${selo}</div></article>`;
+}
+function renderLote() {
+  const canais = [...new Set(lote.map((p) => p.canal))].sort();
+  const sel = $('canal'), atual = sel.value;
+  sel.innerHTML = '<option value="">Todos os canais</option>' + canais.map((c) => `<option ${c === atual ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  const feitos = lote.filter((p) => p.embalado).length;
+  $('contagem').textContent = lote.length ? `${feitos} de ${lote.length} embalados hoje` : 'Lote de hoje';
+  $('prog').style.width = lote.length ? `${(feitos / lote.length) * 100}%` : '0';
+  const ver = lote.filter((p) => (filtro === 'todos' || (filtro === 'feitos') === !!p.embalado) && (!sel.value || p.canal === sel.value))
+    .sort((a, b) => (!!a.embalado - !!b.embalado) || (b.atrasado - a.atrasado) || String(a.final).localeCompare(String(b.final)));
+  $('grade').innerHTML = ver.map(cartao).join('') || `<p class="vazio">${E.mac.endereco ? 'Nenhum pacote neste filtro.' : 'Sem o endereço do Mac no config.json, o lote não aparece. A bancada grava pelas etiquetas mesmo assim.'}</p>`;
+}
+document.querySelectorAll('[data-filtro]').forEach((b) => b.onclick = () => {
+  filtro = b.dataset.filtro;
+  document.querySelectorAll('[data-filtro]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  renderLote();
+});
+$('canal').onchange = renderLote;
+
+// ---------- Embalando
+function renderEmbalando() {
+  const a = E.agora;
+  $('rec').classList.toggle('oculto', !a.gravando);
+  $('tempo').textContent = mmss(a.segundos || 0);
+  if (!a.gravando) {
+    const u = E.ultimos[0];
+    $('painel').innerHTML = `<div class="parado">${ic('scan-line')}<h2>Mostre a etiqueta para a câmera</h2>
+      <p class="sub">Apita quando lê, e a gravação começa. A próxima etiqueta salva o vídeo anterior.</p>
+      ${u ? `<p class="sub">Último salvo: <b>${esc(u.final)}</b>${u.pedido ? ' · pedido ' + esc(u.pedido) : ''} às ${dataHora(u.inicio)}</p>` : ''}</div>`;
+    return;
+  }
+  const marcas = a.marcas.map((m) => m[1]);
+  const etapa = (ok, icone, txt) => `<div class="etapa ${ok ? 'feita' : ''}">${ic(ok ? 'circle-check' : icone)}${txt}</div>`;
+  const itens = (a.itens || []).map((i) => `<li><b>${esc(i.quantidade)}</b><span>${esc(i.titulo)}${i.variacao ? `<small>${esc(i.variacao)}</small>` : ''}</span></li>`).join('');
+  $('painel').innerHTML = `
+    ${a.no_lote === false ? `<div class="aviso atencao">${ic('triangle-alert')} Esta etiqueta não está no lote de hoje. O vídeo está sendo gravado mesmo assim: confira o pedido.</div>` : ''}
+    <div><div class="sub">Final</div><div class="finalg">${esc(a.final)}</div></div>
+    <dl class="dados">
+      ${a.pedido ? `<dt>Pedido</dt><dd>${esc(a.pedido)}</dd>` : ''}
+      ${a.comprador ? `<dt>Comprador</dt><dd>${esc(a.comprador)}</dd>` : ''}
+      <dt>Canal</dt><dd>${esc(a.canal)}${a.modalidade ? ' · ' + esc(a.modalidade) : ''}</dd>
+      <dt>Rastreio</dt><dd>${esc(a.rastreio)}</dd>
+    </dl>
+    ${a.embalagem ? `<div class="embal ${a.embalagem_falta ? 'falta' : ''}">${ic('package')}<span><small>Embalagem</small>${esc(a.embalagem.replace(/^Embalagem: /, ''))}</span></div>` : ''}
+    ${itens ? `<ul class="itens">${itens}</ul>` : ''}
+    <div class="etapas">${etapa(true, 'scan-line', 'Etiqueta lida')}${etapa(marcas.includes('Mãos vazias'), 'hand', 'Mãos vazias')}${etapa(marcas.includes('Caixa à direita'), 'arrow-right', 'Caixa à direita')}</div>
+    <div class="rodape">${ic('scan-line')} Mostre a próxima etiqueta para salvar</div>`;
+}
+
+// ---------- Vídeos e reclamações
+function vidCartao(v) {
+  const bot = [
+    v.na_nuvem ? `<button data-link="${esc(v.id)}">${ic('copy')} Copiar link</button>` : '',
+    v.local ? `<a href="/video/${encodeURIComponent(v.id)}?baixar=1"><button tabindex="-1">${ic('download')} Baixar vídeo</button></a>` : '',
+    v.local ? `<a href="/prova/${encodeURIComponent(v.id)}"><button tabindex="-1">${ic('image')} Baixar prova (JPG)</button></a>` : '',
+    `<button data-proteger="${esc(v.id)}" ${v.protegido ? 'disabled' : ''}>${ic(v.protegido ? 'shield-check' : 'shield')} ${v.protegido ? 'Protegido' : 'Proteger'}</button>`,
+  ].join('');
+  const sit = v.protegido ? 'chip' : v.na_nuvem ? 'chip ok' : v.estado === 'erro' ? 'chip erro' : 'chip atencao';
+  return `<article class="cartao vid">
+    <div><div class="fim">${esc(v.final)}</div><span class="${sit}" title="${esc(v.erro)}">${esc(v.rotulo)}</span></div>
+    <div><div><b>${v.pedido ? 'Pedido ' + esc(v.pedido) : esc(v.rastreio)}</b> · ${esc(v.canal)}</div>
+      <div class="meta">${v.embalagem ? esc(v.embalagem) + ' · ' : ''}${dataHora(v.inicio)} · ${mmss(v.duracao)}${v.operador ? ' · embalado por ' + esc(v.operador) : ''}${v.comprador ? ' · ' + esc(v.comprador) : ''}</div>
+      <div class="meta">${(v.itens || []).map((i) => `${esc(i.quantidade)} × ${esc(i.titulo)}`).join('; ')}</div></div>
+    <div class="bot">${bot}</div></article>`;
+}
+async function buscar() {
+  const q = $('q').value.trim();
+  const lista = q ? await (await fetch('/api/busca?q=' + encodeURIComponent(q))).json() : E.ultimos;
+  $('resultado').innerHTML = lista.map(vidCartao).join('') || '<p class="vazio">Nenhum vídeo com esse pedido, final ou rastreio.</p>';
+}
+$('formBusca').onsubmit = (e) => { e.preventDefault(); buscar(); };
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.proteger) {
+    b.disabled = true;
+    await fetch('/api/proteger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.proteger }) });
+    toast('Protegido: este vídeo não será apagado'); buscar();
+  }
+  if (b.dataset.link) {
+    b.disabled = true;
+    const r = await (await fetch('/api/link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.link }) })).json();
+    b.disabled = false;
+    if (r.erro) { toast(r.erro); som('erro'); return; }
+    try { await navigator.clipboard.writeText(r.link); toast('Link copiado'); } catch (_) { prompt('Copie o link do vídeo:', r.link); }
+  }
+});
+
+// ---------- Entrar e Drive
+$('olho').onclick = () => { const s = $('senha'); s.type = s.type === 'password' ? 'text' : 'password'; $('olho').innerHTML = ic(s.type === 'password' ? 'eye' : 'eye-off'); $('olho').setAttribute('aria-label', s.type === 'password' ? 'Mostrar senha' : 'Esconder senha'); };
+$('formEntrar').onsubmit = async (e) => {
+  e.preventDefault();
+  if (!audio) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); carregarBipe(); } catch (_) {} }
+  const r = await (await fetch('/api/entrar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ usuario: $('usuario').value, senha: $('senha').value }) })).json();
+  $('senha').value = '';
+  $('erroEntrar').classList.toggle('oculto', !r.erro);
+  $('erroEntrar').innerHTML = r.erro ? ic('triangle-alert') + ' ' + esc(r.erro) : '';
+  if (!r.erro) { tela = 'lote'; atualizar(); }
+};
+$('btSair').onclick = async () => { await fetch('/api/sair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); atualizar(); };
+$('btGerar').onclick = async () => {
+  const r = await (await fetch('/api/drive/conectar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json();
+  if (r.erro) { $('sitDrive').classList.remove('oculto'); $('sitDrive').innerHTML = ic('triangle-alert') + ' ' + esc(r.erro); return; }
+  atualizar();
+};
+$('btPular').onclick = () => { pulouDrive = true; sessionStorage.setItem('pulouDrive', '1'); render(); };
+function renderDrive() {
+  const d = E.drive;
+  $('codDrive').textContent = d.codigo || '----';
+  $('endDrive').textContent = (d.endereco || 'https://www.google.com/device').replace(/^https?:\/\/(www\.)?/, '');
+  $('qr').innerHTML = d.qr || 'Clique em Gerar código';
+  const txt = d.situacao === 'aguardando' ? 'Aguardando você confirmar no celular...' : d.situacao === 'recusado' ? 'O acesso foi recusado no celular. Gere outro código.'
+    : d.situacao === 'código venceu' ? 'O código venceu. Gere outro.' : String(d.situacao || '').startsWith('erro') ? d.situacao : '';
+  $('sitDrive').classList.toggle('oculto', !txt); $('sitDrive').innerHTML = txt ? ic('clock') + ' ' + esc(txt) : '';
+}
+
+// ---------- ciclo
+function render() {
+  if (!E) return;
+  chips();
+  if (E.mac.endereco && !E.mac.logado) return mostrar('telaEntrar');
+  if (E.drive.usa && !E.drive.conectado && !pulouDrive) { renderDrive(); return mostrar('telaDrive'); }
+  const atual = E.agora.gravando ? E.agora.rastreio : '';
+  if (atual && atual !== gravacaoVista) { if (tela !== 'embalando') telaAntes = tela; tela = 'embalando'; voltarEm = 0; }  // etiqueta nova: abre Embalando
+  gravacaoVista = atual;
+  if (E.agora.gravando) { voltarEm = 0; }
+  else if (tela === 'embalando' && telaAntes !== 'embalando') {
+    voltarEm = voltarEm || Date.now() + 4000;            // salvou: mostra o resumo e volta ao lote
+    if (Date.now() > voltarEm) { tela = telaAntes; voltarEm = 0; }
+  }
+  mostrar('tela' + tela[0].toUpperCase() + tela.slice(1));
+  if (tela === 'lote') renderLote();
+  if (tela === 'embalando') renderEmbalando();
+  if (tela === 'videos' && !$('q').value.trim()) buscar();
+}
+let contLote = 0;
 async function atualizar() {
   try {
-    const r = await (await fetch('/api/estado')).json();
-    const a = r.agora;
-    $('modo').innerHTML = a.youtube ? '' : '<span class="selo teste">YouTube desligado (modo de teste)</span>';
-    $('selo').className = 'selo ' + (a.gravando ? 'gravando' : 'parado');
-    $('selo').textContent = a.gravando ? 'Gravando' : 'Aguardando etiqueta';
-    $('final').className = 'final' + (a.gravando ? '' : ' vazio');
-    $('final').textContent = a.gravando ? a.final : 'Mostre a etiqueta para a câmera';
-    $('canal').textContent = a.canal || '-';
-    $('rastreio').textContent = a.rastreio || '-';
-    $('tempo').textContent = a.gravando ? mmss(a.segundos) : '-';
-    $('maos').textContent = a.maos;
-    const m = a.marcas[a.marcas.length - 1];
-    $('marca').textContent = m ? `${m[1]} (${mmss(m[0])})` : '-';
-    $('fila').innerHTML = tabela(r.fila);
+    E = await (await fetch('/api/estado')).json();
+    sons();
+    if (contLote++ % 5 === 0 || E.agora.eventos.some(([t, tipo]) => tipo === 'salvo' && Date.now() / 1000 - t < 2)) {
+      lote = (await (await fetch('/api/lote')).json()).pacotes || [];
+    }
+    $('espaco').innerHTML = E.agora.aviso_espaco === 'cheio' ? `<div class="aviso erro">${ic('cloud-off')} O Drive está cheio (acima de 95%). Os vídeos novos ficam neste computador até liberar espaço ou contratar mais.</div><br>`
+      : E.agora.aviso_espaco === 'quase' ? `<div class="aviso atencao">${ic('cloud')} O Drive passou de 80%. Planos a partir de 30 GB por R$ 4,50/mês.</div><br>` : '';
+    render();
   } catch (e) { /* bancada reiniciando */ }
-  $('previa').src = '/previa.jpg?' + Date.now();
 }
-
-$('formBusca').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const q = $('q').value.trim();
-  if (!q) return;
-  const r = await (await fetch('/api/busca?q=' + encodeURIComponent(q))).json();
-  $('resultado').innerHTML = tabela(r);
-});
-
-document.addEventListener('click', async (e) => {
-  const id = e.target.dataset && e.target.dataset.proteger;
-  if (!id) return;
-  e.target.disabled = true;
-  await fetch('/api/proteger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
-  atualizar();
-  if ($('q').value.trim()) $('formBusca').requestSubmit();
-});
-
 atualizar();
 setInterval(atualizar, 1000);
 </script>

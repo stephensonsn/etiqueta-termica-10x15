@@ -350,3 +350,34 @@ class TestNomesDiferentes(unittest.TestCase):
         self.assertTrue(nomes_diferentes('Ana Silva', 'Maria Silva'))
         self.assertTrue(nomes_diferentes('Maria Beatriz', 'Lucas Rezende'))
         self.assertFalse(nomes_diferentes('', 'Lucas Rezende'))
+
+
+SHP = ['ID do pedido', 'Status do pedido', 'Número de rastreamento', 'Data prevista de envio', 'Nome do Produto',
+       'Nome da variação', 'Quantidade', 'Nome de usuário (comprador)', 'Nome do destinatário']
+
+
+class TestShopee(unittest.TestCase):
+    # Dados inventados e anônimos: o formato real da Shopee ainda precisa ser conferido com uma exportação de verdade.
+    def test_shopee_entra_com_itens_prazo_e_cancelada(self):
+        hoje = date.today().isoformat()
+        doc = documento([SHP,
+            ['2512070000AAA', 'A enviar', 'BR2600000000001', hoje + ' 23:59', 'Copo térmico', 'Azul', '2', 'comprador_teste', 'Cliente Teste'],
+            ['2512070000AAA', 'A enviar', 'BR2600000000001', hoje + ' 23:59', 'Tampa', '', '1', 'comprador_teste', 'Cliente Teste'],
+            ['2512070000BBB', 'Cancelado', 'BR2600000000002', '', 'Pote', '', '1', 'outro', 'Outra Pessoa'],
+            ['2512070000CCC', 'A enviar', 'BR2600000000003', '01/12/2026', 'Pote', '', '3', 'atrasado', 'Pessoa Atrasada']])
+        canceladas = set()
+        itens, avisos = importar_documento(doc, 'shopee.xlsx', canceladas=canceladas)
+        self.assertEqual(len(itens), 3)
+        self.assertEqual({i['channel'] for i in itens}, {'Shopee'})
+        self.assertEqual(itens[0]['buyer'], 'Cliente Teste')
+        self.assertEqual(itens[0]['quantity'], 2)
+        self.assertEqual(itens[0]['group'], itens[1]['group'], 'mesmo rastreio = mesmo pacote')
+        self.assertEqual(itens[0]['ship_date'], hoje)
+        self.assertTrue(itens[2]['ship_late'])
+        self.assertEqual(len(canceladas), 1)
+        self.assertTrue(any('CANCELADA' in a for a in avisos))
+
+    def test_shopee_sem_coluna_obrigatoria_avisa(self):
+        with self.assertRaises(ErroImportacao) as e:
+            importar_documento(documento([['ID do pedido', 'Nome do Produto', 'Quantidade'], ['1', 'X', '1']]), 's.xlsx')
+        self.assertIn('Status do pedido', str(e.exception))

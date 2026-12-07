@@ -49,6 +49,15 @@ def apito():
 
 
 def criar_canal(cfg, log):
+    """Drive: só envia depois do login por QR (antes disso o vídeo fica na fila, no computador).
+    YouTube (v1): desligado = modo de teste simulado. Nenhuma: só no computador."""
+    if cfg.get("nuvem") == "drive":
+        if os.path.exists(cfg["drive"]["token"]):
+            from nuvem_drive import ApiDrive, CanalDrive
+            return CanalDrive(ApiDrive(cfg["drive"]["token"]), log)
+        return None
+    if cfg.get("nuvem") == "nenhuma":
+        return None
     yt = cfg["youtube"]
     if yt["ligado"]:
         return CanalYouTube(yt["segredo_cliente"], yt["token"], yt["playlist_protegidos"], log)
@@ -56,8 +65,10 @@ def criar_canal(cfg, log):
 
 
 class Bancada:
-    def __init__(self, cfg, log, fontes, envio=None, relogio=time.time, cena=None):
+    def __init__(self, cfg, log, fontes, envio=None, relogio=time.time, cena=None, mac=None):
         self.cfg, self.log, self.fontes, self.relogio = cfg, log, fontes, relogio
+        self.mac = mac                      # cliente da ponte do Mac (lote do dia, login, embalado); None = sem Mac
+        self.eventos = []                   # bipes e avisos para a página: (instante, tipo, texto)
         if envio is None:
             indice = Indice(os.path.join(cfg["pasta_videos"], "indice.jsonl"))
             envio = Envio(indice, criar_canal(cfg, log), cfg, log)
@@ -81,22 +92,47 @@ class Bancada:
             "final": g.info["final"] if g else "",
             "rastreio": g.info["rastreio"] if g else "",
             "canal": g.info["canal"] if g else "",
+            "pedido": g.info.get("pedido", "") if g else "",
+            "comprador": g.info.get("comprador", "") if g else "",
+            "itens": g.info.get("itens", []) if g else [],
+            "embalagem": leitor.texto_embalagem(g.info.get("embalagem")) if g else "",
+            "embalagem_falta": bool(g and (g.info.get("embalagem") or {}).get("falta")),
+            "modalidade": g.info.get("modalidade", "") if g else "",
+            "no_lote": g.info.get("no_lote") if g else None,
+            "group": g.info.get("group", "") if g else "",
+            "inicio": g.inicio if g else 0,
+            "operador": self.operador(),
+            "eventos": self.eventos[-10:],
+            "cameras": len(self.fontes),
             "segundos": int(agora - g.inicio) if g else 0,
             "marcas": g.marcas if g else [],
             "maos": self.ultima_obs.maos if self.ultima_obs else 0,
             "zonas": self.ultima_obs.zonas if self.ultima_obs else (0, 0, 0),
             "youtube": self.cfg["youtube"]["ligado"],
+            "nuvem": self.cfg.get("nuvem", "youtube"),
+            "nuvem_ligada": self.envio.canal is not None,
+            "aviso_espaco": self.envio.aviso_espaco,
+            "espaco": self.envio.espaco,
             "pausa_envio_ate": self.envio.pausa_ate,
         }
 
+    def operador(self):
+        return self.mac.operador if self.mac else ""
+
+    def _evento(self, tipo, texto=""):
+        self.eventos = (self.eventos + [(self.relogio(), tipo, texto)])[-30:]
+
     # ---- ações da máquina
     def _iniciar(self, info, agora):
+        info["operador"] = self.operador()
+        self._evento("lida" if info.get("no_lote", True) is not False else "fora_lote",
+                     info["final"] if info.get("no_lote", True) is not False else f"{info['final']} não está no lote de hoje")
         self.gravador = Gravador(self.cfg["pasta_videos"], self.cfg["largura"], self.cfg["altura"],
                                  self.cfg["fps_gravacao"], self.cfg.get("loja", ""), self.log)
         caminho = self.gravador.abrir(info, agora)
         self.log.info("gravando %s %s (%s) -> %s", info["canal"], info["rastreio"], info["final"], os.path.basename(caminho))
-        if self.cfg["som"]:
-            apito()
+        if self.cfg["som"] and self.cfg.get("janela"):
+            apito()                         # sem a página aberta, o apito sai pelo próprio computador
 
     def _finalizar(self, motivo, g, agora):
         grav, self.gravador = self.gravador, None
@@ -116,6 +152,9 @@ class Bancada:
                 "sha256": sha256(arquivo), "tamanho": os.path.getsize(arquivo),
             }
             self.indice.adicionar(item)
+            self._evento("salvo", g.info["final"])
+            if self.mac and g.info.get("group"):
+                self.mac.avisar_embalado(g.info["group"], item["id"])
             self.log.info("salvo %s (%s, %.0f s, %s) motivo=%s", g.info["final"], g.info["rastreio"],
                           item["duracao"], f"{item['tamanho'] / 1e6:.1f} MB", motivo)
             self.envio.acordar()
@@ -132,6 +171,7 @@ class Bancada:
                 self._iniciar(acao[1], agora)
             elif acao[0] == "marcar":
                 self.log.info("marca: %s", acao[1])
+                self._evento("marca", acao[1])
 
     # ---- um passo do laço
     def passo(self):
@@ -145,7 +185,8 @@ class Bancada:
             self._prox_analise = agora + 1 / self.cfg["fps_analise"]
             for q in quadros:
                 if q is not None:
-                    etiquetas += leitor.etiquetas_na_imagem(q, self.cfg["etiquetas"], self.cfg["digitos_final"])
+                    etiquetas += leitor.etiquetas_na_imagem(q, self.cfg["etiquetas"], self.cfg["digitos_final"],
+                                                            self.mac.procurar if self.mac else None)
             obs = self.ultima_obs = self.cena.analisar(principal, agora)
         self._aplicar(self.maquina.passo(agora, etiquetas, obs), agora)
 
@@ -153,20 +194,16 @@ class Bancada:
         if self.gravador and self.maquina.atual:
             self.gravador.escrever(quadro, agora, self.maquina.atual.marcas)
         if agora >= self._prox_previa:
-            self._prox_previa = agora + 0.5
+            self._prox_previa = agora + 0.2                 # câmera ao vivo na página a 5 quadros/s
             self.ultima_previa = self._desenhar_tela(quadro)
         return True
 
     def _desenhar_tela(self, quadro):
-        """O que aparece na janela e na página: zonas, e o final grande (ou 'mostre a etiqueta')."""
+        """Câmera ao vivo da página: o quadro com as três áreas (separado, embalando, pronto)."""
         tela = quadro.copy()
         h, w = tela.shape[:2]
         for x in (w // 3, 2 * w // 3):
             cv2.line(tela, (x, 0), (x, h), (255, 255, 255), 1)
-        g = self.maquina.atual
-        texto, cor = (f"GRAVANDO {g.info['final']}", (0, 200, 0)) if g else ("MOSTRE A ETIQUETA", (0, 165, 255))
-        cv2.rectangle(tela, (0, h - 70), (w, h), (0, 0, 0), -1)
-        cv2.putText(tela, texto, (24, h - 20), cv2.FONT_HERSHEY_DUPLEX, 1.6, cor, 3, cv2.LINE_AA)
         return tela
 
     def encerrar(self):
@@ -208,8 +245,10 @@ def recuperar_parciais(bancada):
                 continue
             parcial = os.path.join(raiz, nome)
             final = parcial[:-5]
-            info = leitor.classificar(m.group(3), cfg["etiquetas"], cfg["digitos_final"])
-            if not info or os.path.getsize(parcial) < 1024:
+            info = (leitor.pelo_lote(m.group(3), bancada.mac.procurar if bancada.mac else None)
+                    or leitor.classificar(m.group(3), cfg["etiquetas"], cfg["digitos_final"])
+                    or {"canal": "", "rastreio": m.group(3), "final": m.group(2)})
+            if os.path.getsize(parcial) < 1024:
                 log.warning("parcial sem conserto, deixado como está: %s", parcial)
                 continue
             os.replace(parcial, final)
@@ -234,7 +273,12 @@ def autoteste(cfg, log, fontes):
     else:
         log.info("disco: %.1f GB livres", livre)
     log.info("ffmpeg: %s | codificador: %s", ffmpeg_exe(), codificador()[0])
-    if not cfg["youtube"]["ligado"]:
+    if cfg.get("nuvem") == "drive":
+        if not os.path.exists(cfg["drive"]["token"]):
+            log.warning("Google Drive sem login: os vídeos ficam no computador até conectar pela página (QR)")
+    elif cfg.get("nuvem") == "nenhuma":
+        log.warning("nuvem desligada: os vídeos ficam só neste computador")
+    elif not cfg["youtube"]["ligado"]:
         log.warning("YouTube DESLIGADO (modo de teste): os envios vão para logs/simulado.jsonl")
     elif not os.path.exists(cfg["youtube"]["token"]):
         log.warning("YouTube sem login: rode  python bancada.py login")
@@ -291,15 +335,26 @@ def main(argv=None):
     fontes = [fontes[0]] + [f for f in fontes[1:] if f.ok]
     if not autoteste(cfg, log, fontes):
         return 2
-    b = Bancada(cfg, log, fontes, envio=envio)
+    mac = None
+    if cfg["mac"].get("endereco"):
+        from mac import ClienteMac
+        mac = ClienteMac(cfg["mac"]["endereco"], cfg["pasta_logs"], log, cfg["mac"].get("intervalo_seg", 30))
+        mac.iniciar()
+    b = Bancada(cfg, log, fontes, envio=envio, mac=mac)
     recuperar_parciais(b)
     signal.signal(signal.SIGTERM, lambda *_: b.parar.set())     # desligar pelo sistema também salva o vídeo
     envio.iniciar()
     from pagina import iniciar_pagina
-    iniciar_pagina(b, cfg["pagina_porta"], log)
+    login_drive = None
+    if cfg.get("nuvem") == "drive":
+        from nuvem_drive import LoginTV
+        login_drive = LoginTV(cfg["drive"]["cliente"], cfg["drive"]["token"], log)
+    iniciar_pagina(b, cfg["pagina_porta"], log, login_drive, lambda: criar_canal(cfg, log))
     log.info("bancada pronta: mostre a etiqueta para a câmera. Página: http://127.0.0.1:%d", cfg["pagina_porta"])
     b.rodar()
     b.envio.parar()
+    if mac:
+        mac.parar()
     for f in fontes:
         f.fechar()
     return 0
