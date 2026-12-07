@@ -712,7 +712,7 @@ async function casarTikTok(folha) {
 
 // Endereço do TikTok no padrão do Mercado Livre: src/endereco/ (padrao.js, leitor.js e tiktok.js)
 const { linhasEndereco: textoEndereco } = require('./endereco/padrao');
-const { registrarEnderecosTikTok, caixaEnderecoTikTok, reescreverEnderecoTikTok } = require('./endereco/tiktok')({ bloco, ultimaLinha, recortar, limites, colar, codificarFH, linhasLongas, chaveValida });
+const { registrarEnderecosTikTok, caixaEnderecoTikTok, reescreverEnderecoTikTok, destacarFinalTikTok } = require('./endereco/tiktok')({ bloco, ultimaLinha, recortar, limites, colar, codificarFH, linhasLongas, chaveValida });
 
 // Faixas de linhas com tinta, separadas por linhas em branco: [[y0, y1], ...]
 function faixasDeTinta(img) {
@@ -825,6 +825,8 @@ async function montar(zpl, modo = 'junto', opcoes = {}) {
         // endereço na ordem certa (rua e número antes do complemento), com os dados que a extensão mandou
         const end = await reescreverEnderecoTikTok(img, { esperarMs: opcoes.esperarEnderecoMs || 0 });
         if (end.img) img = end.img;
+        // final do rastreio grande embaixo do código de barras, como no Mercado Livre (conferência)
+        try { const r = end.rastreio || (require('./code128').lerCodigos(img).find((c) => /^\d{10,20}$/.test(c.texto) && !chaveValida(c.texto)) || {}).texto; const f = await destacarFinalTikTok(img, r); if (f) img = f; } catch (_) { /* sai como veio */ }
         const aviso = end.img ? `endereço no padrão do Mercado Livre (rastreio ${end.rastreio}; fonte: ${end.fonte}; letra ${end.escala.end})` : `endereço como veio do TikTok: ${end.motivo}`;
         const casada = modo !== 'junto' ? null : ((opcoes.danfes && await casarTikTokCompleto(img, opcoes.danfes)) || await casarTikTok(img));
         saidaImg.push(casada
@@ -969,4 +971,4 @@ function paraTsplSku(etiquetas, opts = {}) {
   return Buffer.from(cmds.join('\r\n') + '\r\n', 'latin1');
 }
 
-module.exports = { protegerMargem, faixasDeBarras, MARGEM_SEGURA_MM, textoEnderecoTikTok: textoEndereco, registrarEnderecosTikTok, reescreverEnderecoTikTok, caixaEnderecoTikTok, casarTikTok, casarTikTokCompleto, ehTikTok, ehImagemPronta, paraTsplZlib, LAYOUT_SKU, chaveValida, acharChave, montar, separarEnvios, separarPaginas, paraPng, paraTspl, paraTsplCompacto, paraTsplSku, lerFiscal, etiquetaRegua, PREAMBULO };
+module.exports = { protegerMargem, faixasDeBarras, MARGEM_SEGURA_MM, textoEnderecoTikTok: textoEndereco, registrarEnderecosTikTok, reescreverEnderecoTikTok, _destacarFinalTikTok: destacarFinalTikTok, caixaEnderecoTikTok, casarTikTok, casarTikTokCompleto, ehTikTok, ehImagemPronta, paraTsplZlib, LAYOUT_SKU, chaveValida, acharChave, montar, separarEnvios, separarPaginas, paraPng, paraTspl, paraTsplCompacto, paraTsplSku, lerFiscal, etiquetaRegua, PREAMBULO };

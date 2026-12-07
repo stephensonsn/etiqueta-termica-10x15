@@ -140,5 +140,73 @@ async function reescreverEnderecoTikTok(folha, { esperarMs = 0, ler = lerTexto }
   return { ...r, rastreio, nome: campos.nome, fonte: e ? 'extensão' : 'leitura da etiqueta' };
 }
 
-return { registrarEnderecosTikTok, caixaEnderecoTikTok, reescreverEnderecoTikTok, lerEndereco };
+// Final do rastreio em destaque embaixo do código de barras de cima, como o Mercado Livre faz com o envio
+// (07/12/2026, para a conferência): "33201975" pequeno + "82641" grande, na mesma linha de base: os 5
+// últimos, como o Mercado Livre. Se a etiqueta não tiver o desenho esperado, sai como veio.
+async function destacarFinalTikTok(folha, rastreio) {
+  if (!/^\d{8,20}$/.test(String(rastreio || ''))) return null;
+  // código de barras de cima (barras finas, nem sempre legível pelo leitor): a faixa de linhas, no terço de
+  // cima, com muitas trocas de preto e branco
+  const alto = Math.round(folha.a * 0.35);
+  const trocas = (y) => { let n = 0; for (let x = 1; x < folha.l; x++) if (folha.bits[y * folha.l + x] !== folha.bits[y * folha.l + x - 1]) n++; return n; };
+  // 1ª faixa alta (50+ linhas) com 40+ trocas: a linha de texto do "Nº de Ref" também tem trocas, mas é baixa
+  let yi = -1, yf = -1;
+  for (let y = 0, ini = -1; y <= alto; y++) {
+    const t = y < alto && trocas(y) >= 40;
+    if (t && ini < 0) ini = y;
+    if (!t && ini >= 0) { if (y - 1 - ini >= 50) { yi = ini; yf = y - 1; break; } ini = -1; }
+  }
+  if (yi < 0) return null;
+  // barras: colunas pretas em quase toda a faixa; o grupo mais cheio (sem logotipo nem a borda da grade)
+  const barras = [];
+  for (let x = 0; x < folha.l; x++) { let n = 0; for (let y = yi; y <= yf; y++) n += folha.bits[y * folha.l + x]; if (n > (yf - yi) * 0.9) barras.push(x); }
+  const grupos = []; for (const x of barras) { const g = grupos[grupos.length - 1]; if (g && x - g[g.length - 1] <= 30) g.push(x); else grupos.push([x]); }
+  const g = grupos.sort((a, b) => b.length - a.length)[0];
+  if (!g || g.length < 30) return null;
+  // a borda vertical da grade encosta no código: coluna isolada nas pontas sai
+  while (g.length > 30 && g[g.length - 1] - g[g.length - 2] > 14) g.pop();
+  while (g.length > 30 && g[1] - g[0] > 14) g.shift();
+  const cod = { x0: g[0], x1: g[g.length - 1], y1: yf };
+  const xa = Math.max(0, cod.x0 - 10), xb = Math.min(folha.l - 1, cod.x1 + 10);
+  const tinta = (y, a = xa, b = xb) => { let n = 0; for (let x = a; x <= b; x++) n += folha.bits[y * folha.l + x]; return n; };
+  // fim real das barras, depois o número pequeno, depois a linha longa da grade
+  let yBar = cod.y1; while (yBar + 1 < folha.a && tinta(yBar + 1, cod.x0, cod.x1) > (cod.x1 - cod.x0) * 0.25) yBar++;
+  const tem = (y) => tinta(y) > 2; // linha vertical solta da grade não conta como texto
+  let y = yBar + 1; while (y < folha.a && !tem(y)) y++;
+  const tIni = y; while (y < folha.a && tem(y)) y++;
+  const tFim = y - 1;
+  if (tFim - tIni < 8 || tFim - tIni > 30) return null;
+  let grade = tFim + 1; while (grade < folha.a && tinta(grade, 0, folha.l - 1) < 400) grade++;
+  if (grade - tFim > 40) return null;
+  // área nova: as barras perdem 12 pontos embaixo (continuam lendo) e o número ganha a altura
+  const y0 = yBar - 12, y1 = grade - 4, alt = y1 - y0;
+  if (alt < 34) return null;
+  const pedaco = async (txt, h) => {
+    const img = await bloco(`^FO0,0^A0N,${h},${Math.round(h * 0.9)}^FD${txt}^FS`, h + 20);
+    const lim = limites(img); if (lim.x1 < 0) return null;
+    let t = 0; while (t < lim.y1 && !img.bits.subarray(t * img.l, (t + 1) * img.l).some(Boolean)) t++;
+    const l = lim.x1 - lim.x0 + 1, a = lim.y1 - t + 1, bits = new Uint8Array(l * a);
+    for (let yy = 0; yy < a; yy++) for (let x = 0; x < l; x++) bits[yy * l + x] = img.bits[(yy + t) * img.l + x + lim.x0];
+    return { l, a, bits };
+  };
+  const fim = rastreio.slice(-5), ini = rastreio.slice(0, -5);
+  const grande = await pedaco(fim, Math.min(46, alt));
+  const pequeno = await pedaco(ini, 24);
+  if (!grande || !pequeno || grande.a > alt) return null;
+  const larg = pequeno.l + 8 + grande.l;
+  const x0 = Math.round((cod.x0 + cod.x1) / 2 - larg / 2);
+  if (x0 < 0 || x0 + larg >= folha.l) return null;
+  // o número antigo pode ser mais largo que o código: apaga até a ponta da tinta dele
+  let ta = xa, tb = xb;
+  for (let yy = tIni; yy <= tFim; yy++) for (let x = Math.max(0, cod.x0 - 160); x <= xb; x++) if (folha.bits[yy * folha.l + x]) { ta = Math.min(ta, x); tb = Math.max(tb, x); }
+  const out = { l: folha.l, a: folha.a, bits: folha.bits.slice() };
+  for (let yy = y0; yy < y1; yy++) out.bits.fill(0, yy * out.l + xa, yy * out.l + xb + 1);
+  for (let yy = tIni - 1; yy <= tFim + 1; yy++) out.bits.fill(0, yy * out.l + ta, yy * out.l + tb + 1);
+  const base = y1 - 1; // linha de base comum
+  colar(out, pequeno, x0, base - pequeno.a + 1, pequeno.l, pequeno.a);
+  colar(out, grande, x0 + pequeno.l + 8, base - grande.a + 1, grande.l, grande.a);
+  return out;
+}
+
+return { registrarEnderecosTikTok, caixaEnderecoTikTok, reescreverEnderecoTikTok, lerEndereco, destacarFinalTikTok };
 };
