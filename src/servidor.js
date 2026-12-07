@@ -288,6 +288,7 @@ const servidor = http.createServer(async (req, res) => {
       if (req.method === 'GET' && rota === '/api/ml-etiquetas/autorizar') { try { return json({ url: mlEtiquetas.urlAutorizacao() }); } catch (e) { return json({ erro: e.message }, 400); } }
       if (req.method === 'GET' && rota === '/api/ml/autorizar') { try { return json({ url: ml.urlAutorizacao() }); } catch (e) { return json({ erro: e.message }, 400); } }
       if (req.method === 'GET' && rota === '/api/ble/proximo') return json(bleProximo() || {});
+      if (req.method === 'GET' && rota === '/api/ble/tem') return json({ tem: require('./impressora').bleTem() });
       const mPrevia = rota.match(/^\/api\/previa\/([0-9]+-[0-9]+)\.png$/);
       if (req.method === 'GET' && mPrevia) {
         const arq = path.join(DADOS, 'previa', `${mPrevia[1]}.png`);
@@ -404,7 +405,7 @@ const servidor = http.createServer(async (req, res) => {
           if (rota === '/api/ml/enviar-estoque') { const n = await ml.enviarTodos(); return json({ ...ml.estadoMl(), produtos: n }); }
           if (rota === '/api/loja/codigo') return json(await loja.definirCodigo(JSON.parse(txt || '{}')));
           if (rota === '/api/loja/gerar-ean') return json(await loja.gerarEan13(JSON.parse(txt || '{}')));
-          if (rota === '/api/ble/estado') { const b = JSON.parse(txt || '{}'); bleInformar({ achadosSemConexao: Number.isInteger(b.achadosSemConexao) ? b.achadosSemConexao : 0, bt: Number.isInteger(b.bt) ? b.bt : undefined, conectada: b.conectada === true, nome: String(b.nome || '').slice(0, 60), jaRespondeu: b.jaRespondeu === true, respondeAgora: b.respondeAgora === true, estado: Number.isInteger(b.estado) ? b.estado : undefined }); return json({}); }
+          if (rota === '/api/ble/estado') { const b = JSON.parse(txt || '{}'); bleInformar({ achadosSemConexao: Number.isInteger(b.achadosSemConexao) ? b.achadosSemConexao : 0, bt: Number.isInteger(b.bt) ? b.bt : undefined, conectada: b.conectada === true, solta: b.solta === true, nome: String(b.nome || '').slice(0, 60), jaRespondeu: b.jaRespondeu === true, respondeAgora: b.respondeAgora === true, estado: Number.isInteger(b.estado) ? b.estado : undefined }); return json({}); }
           if (rota === '/api/ble/feito') { const b = JSON.parse(txt || '{}'); bleFeito(Number(b.id), b.ok === true, String(b.erro || '').slice(0, 200)); return json({}); }
           if (rota === '/api/conferir-papel') {
             const b = JSON.parse(txt || '{}');

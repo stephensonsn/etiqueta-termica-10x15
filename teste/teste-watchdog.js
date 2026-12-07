@@ -140,4 +140,11 @@ const ruins = (a) => a.filter((x) => x.ruim);
   assert.strictEqual(m.kicks.length, 2, 'depois de 5 min tenta de novo');
 }
 
-console.log('ok watchdog: alerta, repete só com etiqueta esperando, volta estável, ignora o Mac dormindo e reinicia o conector com limite');
+// térmica solta de propósito (livre para outros aparelhos depois de 1 min parada): nunca alerta
+{
+  const m = montar({ temTrabalho: true });
+  for (let i = 0; i < 60; i++) { m.mudar({ ble: { quando: m.relogio.t, conectada: false, solta: true } }); m.passar(30000); }
+  assert.strictEqual(ruins(m.avisos).length, 0, 'solta para outros aparelhos não é desconectada');
+}
+
+console.log('ok watchdog: alerta, repete só com etiqueta esperando, volta estável, ignora o Mac dormindo e reinicia o conector com limite; solta para outros aparelhos é normal');

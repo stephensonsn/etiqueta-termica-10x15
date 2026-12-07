@@ -282,7 +282,7 @@ const bleSaude = () => ({ ...bleInfo });
 function bleInformar(info) {
   const antes = bleInfo;
   bleInfo = { ...info, quando: Date.now() };
-  if (antes.conectada && !info.conectada) suspeitar('a conexão com a impressora caiu logo depois do envio');
+  if (antes.conectada && !info.conectada && !info.solta) suspeitar('a conexão com a impressora caiu logo depois do envio');
   const e = info.estado;
   if (info.respondeAgora && Number.isInteger(e) && (e & 0xC0) === 0 && (e & 0x0F)) suspeitar(`a impressora avisou: ${problemaDaImpressora(e)}`);
 }
@@ -343,6 +343,8 @@ function situacaoBle() {
     if (estadoValido) return { ok: true, texto: (e & 0x20) ? 'Imprimindo' : 'Impressora pronta (Bluetooth)' };
     return { ok: true, texto: 'Bluetooth conectado' };
   }
+  // solta de propósito (parada há 1 min, livre para outros aparelhos): conta como pronta; o conector liga ao chegar etiqueta
+  if (novo && !bleInfo.conectada && bleInfo.solta) return { ok: true, texto: 'Bluetooth livre para outros aparelhos (liga ao imprimir)' };
   if (novo && !bleInfo.conectada) return { ok: false, texto: `Procurando ${bleInfo.nome || 'a impressora'} por Bluetooth` };
   // sem conector nativo: vale o painel aberto no Chrome
   return bleVivoPainel() ? { ok: true, texto: 'Bluetooth conectado pelo Chrome' } : { ok: false, texto: 'Bluetooth sem conexão com a impressora' };
@@ -352,6 +354,7 @@ let bleVisto = 0, bleSeq = 0;
 // (enquanto envia ele não consulta; era isso que derrubava a segunda etiqueta de um lote).
 const bleVivoPainel = () => Date.now() - bleVisto < 6000 || filaBle.some((x) => x.entregue);
 const bleVivo = () => situacaoBle().ok;
+const bleTem = () => filaBle.some((x) => !x.entregue);
 function bleProximo() {
   bleVisto = Date.now();
   const t = filaBle.find((x) => !x.entregue);
@@ -1142,4 +1145,4 @@ async function receberArquivosTikTok(arquivos) {
   return { arquivos: lista.length, etiquetas: n };
 }
 
-module.exports = { escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };
+module.exports = { escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleTem, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };

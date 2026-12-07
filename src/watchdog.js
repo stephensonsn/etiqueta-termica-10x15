@@ -38,7 +38,8 @@ function criarWatchdog({ ler, agora = () => Date.now(), notificar = () => {}, re
   const CHECKS = {
     'impressora.conexao': (s, t) => {
       if (!s.usaBluetooth || !s.conectorRodando) { mem.desconectadaDesde = null; return { ok: true }; }
-      if (s.ble.conectada) { mem.desconectadaDesde = null; return { ok: true }; }
+      // solta de propósito (livre para outros aparelhos depois de 1 min parada) também é normal
+      if (s.ble.conectada || s.ble.solta) { mem.desconectadaDesde = null; return { ok: true }; }
       mem.desconectadaDesde = mem.desconectadaDesde || t;
       const min = Math.floor((t - mem.desconectadaDesde) / MIN);
       // impressora desligada sem nada para imprimir e sem automação não é falha

@@ -60,6 +60,12 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     // kickstart) e antes de o Mac dormir, o conector termina o envio e desconecta de verdade.
     var encerrando = false
     var aoDesconectar: (() -> Void)?
+    // Livre para outros aparelhos (06/12/2026): a OIA-8370-B aceita uma ligação por vez. Parada há
+    // 1 min sem etiqueta, o conector solta a térmica; com etiqueta na ponte, liga de novo pelo UUID.
+    let soltarDepois: TimeInterval = 60
+    var solta = false
+    var ultimaAtividade = Date()
+    var perguntando = false
 
     init(caminhoConfig: String) {
         self.caminhoConfig = caminhoConfig
@@ -106,7 +112,7 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     // Tenta reconectar pelo UUID salvo primeiro (instantâneo); se falhar, cai no scan normal
     func reconectarOuProcurar() {
-        guard central.state == .poweredOn, impressora == nil, !encerrando else { return }
+        guard central.state == .poweredOn, impressora == nil, !encerrando, !solta else { return }
         if nomeAlvo.isEmpty { registrar("sem impressora escolhida (conexao.bleNome vazio); aguardando"); return }
         if !uuidFalhou, let uuid = uuidSalvo {
             let conhecidos = central.retrievePeripherals(withIdentifiers: [uuid])
@@ -124,7 +130,7 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func procurar() {
-        guard central.state == .poweredOn, impressora == nil, !encerrando else { return }
+        guard central.state == .poweredOn, impressora == nil, !encerrando, !solta else { return }
         if nomeAlvo.isEmpty { registrar("sem impressora escolhida (conexao.bleNome vazio); aguardando"); return }
         registrar("procurando a impressora \(nomeAlvo)")
         central.scanForPeripherals(withServices: nil, options: nil)
@@ -145,7 +151,7 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
-        conectandoDesde = nil; avisouDesligado = false; uuidFalhou = false; viaUUID = false; achadosSemConexao = 0
+        conectandoDesde = nil; avisouDesligado = false; uuidFalhou = false; viaUUID = false; achadosSemConexao = 0; ultimaAtividade = Date()
         // Salva o UUID para reconexão instantânea futura (sem precisar escanear)
         uuidSalvo = p.identifier
         registrar("UUID salvo para reconexão: \(p.identifier.uuidString.prefix(8))…")
@@ -252,7 +258,7 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         r.httpMethod = "POST"
         let respondeAgora = jaRespondeu && Date().timeIntervalSince(estadoQuando) < 15
         // bt: 3 = sem permissão, 4 = desligado, 5 = ligado (CBManagerState)
-        var corpo: [String: Any] = ["conectada": canal != nil, "nome": impressora?.name ?? nomeAlvo, "jaRespondeu": jaRespondeu, "respondeAgora": respondeAgora, "bt": central.state.rawValue, "achadosSemConexao": achadosSemConexao]
+        var corpo: [String: Any] = ["conectada": canal != nil, "nome": impressora?.name ?? nomeAlvo, "jaRespondeu": jaRespondeu, "respondeAgora": respondeAgora, "bt": central.state.rawValue, "achadosSemConexao": achadosSemConexao, "solta": solta]
         if let e = estado, respondeAgora { corpo["estado"] = e }
         r.httpBody = try? JSONSerialization.data(withJSONObject: corpo)
         URLSession.shared.dataTask(with: r).resume()
@@ -319,6 +325,35 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func tique() {
+        // solta para outros aparelhos: só pergunta à ponte se há etiqueta esperando; havendo, liga de novo
+        if solta {
+            if contador % 3 == 0 { informar() }
+            contador += 1
+            guard !perguntando, !encerrando, let url = URL(string: "\(ponte)/api/ble/tem") else { return }
+            perguntando = true
+            URLSession.shared.dataTask(with: url) { [weak self] d, _, _ in
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    self.perguntando = false
+                    if let d = d, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], j["tem"] as? Bool == true, self.solta {
+                        self.solta = false; self.ultimaAtividade = Date(); self.uuidFalhou = false
+                        registrar("etiqueta na fila; ligando de novo na impressora")
+                        self.informar(); self.reconectarOuProcurar()
+                    }
+                }
+            }.resume()
+            return
+        }
+        // parada há 1 min, sem envio nem etiqueta esperando: solta a térmica para outros aparelhos
+        if canal != nil, idTrabalho == nil, !ocupado, !encerrando, Date().timeIntervalSince(ultimaAtividade) > soltarDepois {
+            desconectarLimpo(motivo: "parada há 1 min", esperaEnvio: 0) { [weak self] in
+                guard let self = self else { return }
+                self.encerrando = false; self.solta = true
+                registrar("soltei a térmica para outros aparelhos; ligo de novo quando chegar etiqueta")
+                self.informar()
+            }
+            return
+        }
         // "parece conectado mas está travado": o pedido de conexão ficou sem resposta (impressora
         // desligada, fora de alcance ou presa em outro aparelho). Desiste em 12 s e procura de novo.
         if let desde = conectandoDesde, Date().timeIntervalSince(desde) > 12 {
@@ -365,7 +400,7 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                     self.ocupado = false
                     return
                 }
-                self.idTrabalho = id; self.dados = bytes; self.posicao = 0; self.ultimoAvanco = Date(); self.inicioEnvio = Date(); self.tentativas = 0
+                self.idTrabalho = id; self.ultimaAtividade = Date(); self.dados = bytes; self.posicao = 0; self.ultimoAvanco = Date(); self.inicioEnvio = Date(); self.tentativas = 0
                 registrar("enviando etiqueta \(id) (\(bytes.count) bytes)")
                 self.escrever()
             }
@@ -410,7 +445,7 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func confirmar(_ id: Int, ok: Bool, erro: String) {
-        idTrabalho = nil
+        idTrabalho = nil; ultimaAtividade = Date()
         guard let url = URL(string: "\(ponte)/api/ble/feito") else { ocupado = false; return }
         var r = URLRequest(url: url)
         r.httpMethod = "POST"
