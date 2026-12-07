@@ -61,8 +61,9 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     var encerrando = false
     var aoDesconectar: (() -> Void)?
     // Livre para outros aparelhos (06/12/2026): a OIA-8370-B aceita uma ligação por vez. Parada há
-    // 1 min sem etiqueta, o conector solta a térmica; com etiqueta na ponte, liga de novo pelo UUID.
-    let soltarDepois: TimeInterval = 60
+    // Liberação por ociosidade DESLIGADA (07/12/2026): a OIA-8370-B trava ("aceita conexão: não") depois de
+    // uma desconexão, mesmo limpa, e só volta desligando e ligando. Ligada 00:10, travou 00:18. Fica sempre conectado.
+    let soltarDepois: TimeInterval = .greatestFiniteMagnitude
     var solta = false
     var ultimaAtividade = Date()
     var perguntando = false
