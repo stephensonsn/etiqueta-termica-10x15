@@ -270,8 +270,8 @@ final class Conector: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         if impressora == nil, central.state == .poweredOn, contador % 15 == 0 {
             if !central.isScanning { reconectarOuProcurar() }
         }
-        // envio parado há mais de 4 s: a ligação morreu. Reconecta e manda de novo, sem falhar o trabalho
-        if idTrabalho != nil, Date().timeIntervalSince(ultimoAvanco) > 4, let p = impressora {
+        // envio parado há mais de 4 s com a ligação pronta (só depois de conectar; durante a conexão vale o limite de 12 s acima): a ligação morreu. Reconecta e manda de novo, sem falhar o trabalho
+        if idTrabalho != nil, canal != nil, conectandoDesde == nil, Date().timeIntervalSince(ultimoAvanco) > 4, let p = impressora {
             registrar("envio parado; reiniciando a conexão para mandar de novo")
             retomar = true
             central.cancelPeripheralConnection(p)
