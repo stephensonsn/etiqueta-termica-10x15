@@ -81,8 +81,19 @@
       const f = (o.fulfillment_module || [])[0] || {};
       const inv = (d.invoices || [])[0];
       const c = Object.fromEntries((((o.buyer_info_module || {}).shipping_address || {}).items || []).map((i) => [i.key, i.value]));
+      // cancelamento (07/12/2026, conferido no pedido real 587537506388116693): reverse_module com cancelled_time
+      // = cancelado; reverse_module sem cancelled_time = cancelamento pedido, esperando resposta; sku 140 = cancelado
+      const rev = (o.reverse_module || []).filter((r) => r && (r.reverse_order_id || r.reverse_status));
+      const st = (o.order_status_module || [])[0] || {};
+      const cancelado = rev.some((r) => Number(r.cancelled_time) > 0) || Number(st.sku_display_status) === 140 || Number(st.main_order_status) === 140;
+      const prazo = Number((o.trade_order_module || {}).latest_tts_time) * 1000 || 0;
       return {
         id: String(o.main_order_id),
+        cancelado,
+        cancelamento: !cancelado && rev.length > 0,
+        motivo: String((rev[0] || {}).reverse_reason || '').slice(0, 160),
+        prazo,                                   // entregar à transportadora até (ms); passou = o cliente pode cancelar
+        nome: (o.buyer_info_module || {}).cpf_name || '',
         unidade: String(((o.fulfill_unit_id_mapper || [])[0] || {}).fulfill_unit_id || d.fulfill_unit_id || ''),
         nfe: (inv && inv.invoice_status_v2) || NFE.SEM,
         rastreio: d.tracking_no || '',
@@ -182,7 +193,18 @@
         for (const r of pedidosJa) est.manuais[r] = agora();
         const imprimirAgora = lista.filter((p) => p.rastreio && p.unidade && (pedidosJa.has(p.rastreio)
           || (!ponte.has(p.rastreio) && !ponte.naFila.has(p.rastreio) && p.etiquetaEm && agora() - p.etiquetaEm >= MIN_IDADE_IMPRIMIR && agora() - p.etiquetaEm <= JANELA_IMPRIMIR)));
+        est.avisos = est.avisos || {};
         for (const p of imprimirAgora.slice(0, 10)) {
+          // cancelado ou com cancelamento pedido: nunca imprime (nem à mão); avisa uma vez por rastreio
+          if (p.cancelado || p.cancelamento) {
+            if (!est.avisos[p.rastreio]) log(`Não imprimi o pedido …${p.id.slice(-6)} (${p.rastreio}): ${p.cancelado ? 'cancelado' : 'cancelamento pedido pelo cliente, responda no TikTok'}${p.motivo ? ` (${p.motivo})` : ''}`);
+            est.avisos[p.rastreio] = agora();
+            continue;
+          }
+          if (p.prazo && agora() > p.prazo && !est.avisos['prazo:' + p.rastreio]) {
+            est.avisos['prazo:' + p.rastreio] = agora();
+            log(`Atenção: pedido …${p.id.slice(-6)} (${p.rastreio}) passou do prazo de despacho (${new Date(p.prazo).toLocaleString('pt-BR')}); o cliente pode cancelar a qualquer momento`);
+          }
           const t = est.tentativas[p.rastreio] || { n: 0 };
           if (!pedidosJa.has(p.rastreio) && (t.fim || t.n >= MAX_TENTATIVAS)) {
             if (!t.fim) { t.fim = true; est.tentativas[p.rastreio] = t; log(`Pedido …${p.id.slice(-6)} (${p.rastreio}): a etiqueta não saiu depois de ${MAX_TENTATIVAS} tentativas. Imprima à mão.`); }
@@ -192,6 +214,27 @@
           try { await imprimir(p); log(`Etiqueta + DANFE enviadas à térmica: pedido …${p.id.slice(-6)} (${p.rastreio})${pedidosJa.has(p.rastreio) ? ', pedido à mão' : `, tentativa ${t.n}`}`); }
           catch (e) { log(`Pedido …${p.id.slice(-6)}: não consegui imprimir (${e.message}); tento de novo em 1 minuto`); }
         }
+        // 3) cancelado DEPOIS de a etiqueta sair na térmica: quem já foi impresso e agora está cancelado (ainda na
+        // lista ou que acabou de sair dela) vai para a ponte, que avisa no painel e na bancada
+        est.vistos = est.vistos || {};
+        const naLista = new Set(lista.map((p) => p.rastreio).filter(Boolean));
+        const sairam = Object.keys(est.vistos).filter((r) => !naLista.has(r) && ponte.has(r));
+        let conferir = lista.filter((p) => p.rastreio && p.cancelado && ponte.has(p.rastreio));
+        if (sairam.length) {
+          try { conferir = conferir.concat((await detalhes(sairam.map((r) => est.vistos[r].id))).map(resumo).filter((p) => p.cancelado || p.cancelamento)); }
+          catch (e) { log(`Não conferi se ${sairam.length} pedido(s) impresso(s) foram cancelados: ${e.message}; tento na próxima rodada`); }
+        }
+        const avisar = conferir.filter((p) => p.rastreio && !est.avisos['cancel:' + p.rastreio]);
+        if (avisar.length) {
+          try {
+            await amb.fetch(`${PONTE}/api/cancelados`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cancelados: avisar.map((p) => ({ rastreio: p.rastreio, pedido: p.id, canal: 'TikTok', comprador: p.nome, motivo: p.cancelado ? p.motivo || 'cancelado' : `cancelamento pedido${p.motivo ? ': ' + p.motivo : ''}` })) }) });
+            for (const p of avisar) { est.avisos['cancel:' + p.rastreio] = agora(); log(`CANCELADO depois de impresso: pedido …${p.id.slice(-6)} (${p.rastreio}). Não envie: tire a etiqueta.`); }
+          } catch (e) { log(`Não avisei a ponte do cancelamento: ${e.message}; tento na próxima rodada`); }
+        }
+        for (const r of sairam) delete est.vistos[r];
+        for (const p of lista) if (p.rastreio) est.vistos[p.rastreio] = { id: p.id, quando: agora() };
+        for (const [k, v] of Object.entries(est.vistos)) if (agora() - v.quando > 7 * 864e5) delete est.vistos[k];
+        for (const [k, v] of Object.entries(est.avisos)) if (agora() - v > 7 * 864e5) delete est.avisos[k];
         // limpa tentativas de rastreios que já saíram ou sumiram da lista
         for (const k of Object.keys(est.tentativas)) if (ponte.has(k) || !lista.some((p) => p.rastreio === k)) delete est.tentativas[k];
         // na fila da ponte esperando a térmica: não conta como tentativa perdida (a ponte imprime quando ela voltar)

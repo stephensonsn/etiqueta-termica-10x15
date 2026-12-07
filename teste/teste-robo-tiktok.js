@@ -145,5 +145,35 @@ function tiktok(pedidosEm, extra = {}) {
   assert.equal(a.ponte.arquivos.length, 0, 'na fila da ponte: não reenvia');
   assert(!a.ponte.log.some((l) => /Imprima à mão/.test(l)), 'esperar a térmica não vira "imprima à mão"');
 
-  console.log('OK robô TikTok sem aba: 11 casos (NF-e, cadastro, imprime, não duplica, 3 tentativas, à mão, leve, rede, login, reserva, fila da ponte)');
+  // 12) cancelado ou com cancelamento pedido (07/12: pedido 587537506388116693): não imprime, nem à mão
+  const cancelado = (o, tempo) => ({ ...o, reverse_module: [{ reverse_order_id: 'R1', reverse_status: 100, reverse_reason: 'O item não foi enviado a tempo', cancelled_time: tempo }] });
+  for (const [tempo, texto] of [[1796576361, /cancelado \(O item não foi enviado a tempo\)/], [0, /cancelamento pedido pelo cliente/]]) {
+    a = ambiente({ tiktok: tiktok((ag) => [cancelado(pedido({ id: '12', nfe: 11, rastreio: 'BR12', etiquetaHa: 5 * H, agora: ag }), tempo)]) });
+    await a.robo.rodada({ imprimir: ['BR12'], forcar: true });
+    a.passar(H); await a.robo.rodada({ forcar: true });
+    assert.equal(a.ponte.arquivos.length, 0, 'cancelado não sai na térmica');
+    assert.equal(a.ponte.log.filter((l) => texto.test(l)).length, 1, 'avisa uma vez só');
+  }
+  // 13) prazo de despacho vencido: imprime, mas avisa que o cliente pode cancelar
+  a = ambiente({ tiktok: tiktok((ag) => [{ ...pedido({ id: '13', nfe: 11, rastreio: 'BR13', etiquetaHa: 5 * H, agora: ag }), trade_order_module: { latest_tts_time: Math.floor((ag - 864e5) / 1000) } }]) });
+  await a.robo.rodada();
+  assert.equal(a.ponte.arquivos.length, 1);
+  assert(a.ponte.log.some((l) => /passou do prazo de despacho/.test(l)));
+  // 14) impresso e cancelado depois: some da lista, o robô confere o pedido e avisa a ponte (uma vez)
+  let fase = 1;
+  const base14 = (ag) => pedido({ id: '14', nfe: 11, rastreio: 'BR14', etiquetaHa: 10 * H, agora: ag });
+  a = ambiente({ impressos: ['BR14'], tiktok: (url, corpo, ag, resp) => {
+    if (url.includes('/order/list')) return resp({ code: 0, data: { total_count: fase, main_orders: fase === 1 ? [base14(ag)] : [] } });
+    if (url.includes('/order/get')) return resp({ code: 0, data: { main_order: corpo.main_order_id.includes('14') ? [cancelado(base14(ag), 1796576361)] : [] } });
+    return resp({ code: 0, data: {} });
+  } });
+  await a.robo.rodada();
+  fase = 0; a.passar(H); await a.robo.rodada();
+  a.passar(H); await a.robo.rodada({ forcar: true });
+  const avisos = a.chamadas.filter((c) => c.url.startsWith('http://127.0.0.1:9100/api/cancelados'));
+  assert.equal(avisos.length, 1, 'avisa a ponte uma vez');
+  assert.deepEqual(avisos[0].corpo.cancelados.map((c) => [c.rastreio, c.pedido, c.canal]), [['BR14', '14', 'TikTok']]);
+  assert(a.ponte.log.some((l) => /CANCELADO depois de impresso: pedido …14 \(BR14\)/.test(l)));
+
+  console.log('OK robô TikTok sem aba: 14 casos (NF-e, cadastro, imprime, não duplica, 3 tentativas, à mão, leve, rede, login, reserva, fila da ponte, cancelado, prazo, cancelado depois de impresso)');
 })().catch((e) => { console.error('FALHOU', e); process.exit(1); });

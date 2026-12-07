@@ -25,6 +25,23 @@ const comEmb = montarLote({ items: ITENS, embalagens: { 'Mercado Livre:487000000
   'TikTok Shop:330000000000002': { numero: null, faltam: [{ titulo: 'Pote' }] } }, modalidades: { '48700000001': 'Flex' } }, '2026-12-07');
 assert.equal(comEmb[0].embalagem.nome, 'Envelope M'); assert.equal(comEmb[0].embalagem.peso, 0.45); assert.equal(comEmb[0].modalidade, 'Flex');
 assert.equal(comEmb[1].embalagem.falta, true, 'sem medida avisa o que falta');
+const comCanc = montarLote({ items: ITENS, cancelados: [{ rastreio: '330000000000002', motivo: 'cliente desistiu', quando: 1 },
+  { rastreio: '3300000041681', canal: 'TikTok', comprador: 'Cliente D', motivo: 'x' }] }, '2026-12-07');
+assert.equal(comCanc.length, 3, 'cancelado fora da separação entra para a bancada reconhecer');
+assert.equal(comCanc[1].cancelado.motivo, 'cliente desistiu', 'cancelado do lote fica marcado');
+assert.equal(comCanc[2].final, '1681'); assert.ok(comCanc[2].cancelado); assert.ok(!comCanc[0].cancelado);
+{
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const dados = fs.mkdtempSync(path.join(os.tmpdir(), 'canc-'));
+  let t = 1000;
+  const c = require('../src/cancelados').criar({ dados, agora: () => t });
+  assert.equal(c.registrar([{ rastreio: '3300000041681', comprador: 'Cliente D' }, { rastreio: 'x' }]), 1, 'rastreio inválido recusado');
+  assert.equal(c.registrar([{ rastreio: '3300000041681' }]), 0, 'mesmo rastreio não duplica');
+  assert.ok(c.tem('3300000041681')); assert.match(c.pendencias()[0].texto, /tire a etiqueta/);
+  assert.equal(require('../src/cancelados').criar({ dados, agora: () => t }).todos().length, 1, 'fica em disco');
+  t += 4 * 864e5; assert.equal(c.todos().length, 0, 'vence em 3 dias');
+  fs.rmSync(dados, { recursive: true, force: true });
+}
 
 function pedir(porta, metodo, rota, corpo, cab = {}) {
   return new Promise((ok, falha) => {

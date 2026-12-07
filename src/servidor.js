@@ -41,7 +41,7 @@ const arquivos = require('./arquivos').iniciar({ dados: DADOS, log, folha, pedid
 const bancadaRede = require('./bancada-rede').criar({
   cfg, log, salvar: () => salvarConfig({}),
   permitirLocal: !!process.env.ETIQUETA_SAIDA_TESTE,
-  lote: async () => { const r = await separacao.repassar('GET', 'state', null); if (r.status !== 200) throw new Error('a separação não respondeu'); const j = JSON.parse(r.corpo); return { items: j.items || [], embalagens: j.embalagens || {}, modalidades: j.modalidades || {} }; },
+  lote: async () => { const r = await separacao.repassar('GET', 'state', null); if (r.status !== 200) throw new Error('a separação não respondeu'); const j = JSON.parse(r.corpo); return { items: j.items || [], embalagens: j.embalagens || {}, modalidades: j.modalidades || {}, cancelados: cancelados.todos() }; },
   marcarEmbalado: async (b) => { const r = await separacao.repassar('POST', 'embalado', JSON.stringify(b)); const j = JSON.parse(r.corpo); if (r.status !== 200) throw new Error(j.erro || 'não marquei'); return j; },
 });
 const mlEtiquetas = require('./mlEtiquetas');
@@ -80,8 +80,9 @@ if (!emTeste) { setTimeout(() => watchdog.rodar(), 15000).unref(); setInterval((
 // Pendências para o ícone vermelho da extensão: impressora/ponte, etiquetas com erro na fila,
 // pedidos parados (sem NF-e) e automações que pararam (Mercado Livre aqui, TikTok pela extensão).
 const pendenciasExtensao = new Map(); // fonte -> { texto, quando }
+const cancelados = require('./cancelados').criar({ dados: DADOS, log });
 function pendencias() {
-  const out = [];
+  const out = [...cancelados.pendencias()]; // cancelado depois de impresso vem primeiro: a etiqueta não pode sair
   const e = estado();
   if (!e.fila.ok) out.push({ tipo: 'impressora', texto: e.fila.texto });
   for (const p of e.pedidos) if (p.estado === 'erro') out.push({ tipo: 'etiqueta', texto: p.erro || `etiqueta ${p.id} com erro na fila` });
@@ -207,7 +208,7 @@ const servidor = http.createServer(async (req, res) => {
       const host = (req.headers.host || '').toLowerCase();
       const proprio = [`127.0.0.1:${cfg.porta}`, `localhost:${cfg.porta}`];
       // a extensão do Chrome (ícone de pendências) só pode ler e avisar pendências; o resto é só do painel
-      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso' || rota === '/api/ml/impressos' || rota === '/api/automacao/abertos' || rota === '/api/ml/compradores' || rota === '/api/produtos/medidas' || rota === '/api/tiktok/robo-log' || rota === '/api/tiktok/robo-imprimir');
+      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso' || rota === '/api/ml/impressos' || rota === '/api/automacao/abertos' || rota === '/api/ml/compradores' || rota === '/api/produtos/medidas' || rota === '/api/tiktok/robo-log' || rota === '/api/tiktok/robo-imprimir' || rota === '/api/cancelados');
       if (!proprio.includes(host) || (origem && !daExtensao && !proprio.map((x) => `http://${x}`).includes(origem))) {
         res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('acesso negado');
       }
@@ -330,6 +331,12 @@ const servidor = http.createServer(async (req, res) => {
         const cap = (Array.isArray(b.captura) ? b.captura : []).slice(0, 10).map((c) => JSON.stringify({ quando: new Date().toISOString(), ...c }).slice(0, 60000));
         if (cap.length) fs.appendFileSync(path.join(pasta, 'robo-tiktok-captura.jsonl'), cap.join('\n') + '\n');
         return json({ ok: true });
+      }
+      if (req.method === 'GET' && rota === '/api/cancelados') return json({ cancelados: cancelados.todos() });
+      if (req.method === 'POST' && rota === '/api/cancelados') {
+        // o robô do TikTok avisa os pedidos cancelados depois de a etiqueta sair (o fetch do fundo da extensão vai sem Origin)
+        const b = JSON.parse(await corpo(req, 64 * 1024) || '{}');
+        return json({ novos: cancelados.registrar(b.cancelados), cancelados: cancelados.todos() });
       }
       if (req.method === 'GET' && rota === '/api/tiktok/impressos') return json({ rastreios: require('./impressora').rastreiosImpressosTikTok(), naFila: require('./impressora').rastreiosNaFilaTikTok() });
       if (req.method === 'GET' && rota === '/api/ml/impressos') {

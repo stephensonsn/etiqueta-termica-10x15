@@ -54,6 +54,11 @@
   .senha button { position: absolute; inset: 0 0 0 auto; width: 48px; min-height: 0; border: 0; background: transparent; color: var(--suave); }
   .aviso { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 10px; font-size: 15px; }
   .aviso.erro { background: var(--vermelho-claro); color: var(--vermelho); }
+  .aviso.cancelado { background: var(--vermelho); color: #fff; font-size: 17px; }
+  .aviso.cancelado b { display: block; font-size: 22px; }
+  .aviso.cancelado svg.ic { width: 32px; height: 32px; flex: none; }
+  .selo.cancelado { background: var(--vermelho-claro); color: var(--vermelho); font-weight: 800; }
+  .pac.cancelado { border-color: var(--vermelho); }
   .aviso.atencao { background: var(--laranja-claro); color: var(--laranja); }
   .drive { width: min(860px, 100%); display: grid; grid-template-columns: 280px 1fr; gap: 28px; align-items: center; }
   .qr { width: 280px; height: 280px; border: 1px solid var(--borda); border-radius: 12px; display: grid; place-items: center; background: #fff; color: var(--leve); }
@@ -74,7 +79,8 @@
   .seg button[aria-pressed="true"] { background: var(--texto); color: #fff; }
   .filtros select { width: auto; min-width: 190px; }
   .seg button { white-space: nowrap; }
-  @media (max-width: 760px) { .resumo { grid-template-columns: 1fr; } .resumo h1 { font-size: 22px; } .filtros select { flex: 1 1 100%; } .seg { width: 100%; } .seg button { flex: 1; padding: 10px 8px; } .pac { min-height: 0; } }
+  @media (max-width: 1000px) { .resumo { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) { .resumo h1 { font-size: 22px; } .filtros select { flex: 1 1 100%; } .seg { width: 100%; } .seg button { flex: 1; padding: 10px 8px; } .pac { min-height: 0; } }
   .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
   .pac { display: grid; grid-template-rows: auto auto auto 1fr auto; gap: 8px; min-height: 236px; }
   .pac .linha { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -139,6 +145,7 @@
   @media (max-width: 900px) { .vid { grid-template-columns: 1fr; } .vid .bot { justify-content: flex-start; } }
   footer { max-width: 1440px; margin: 0 auto; padding: 0 20px 24px; color: var(--leve); font-size: 13px; }
   .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--texto); color: #fff; padding: 12px 18px; border-radius: 10px; font-weight: 600; z-index: 9; }
+.canc-lote { margin: 6px 0 0; font-size: 14px; font-weight: 600; color: #b42318; }
 </style>
 </head>
 <body>
@@ -199,6 +206,7 @@
       <div>
         <h1 id="contagem">Lote de hoje</h1>
         <div class="barra-prog" aria-hidden="true"><div id="prog"></div></div>
+        <p id="cancLote" class="canc-lote oculto"></p>
       </div>
       <div class="filtros">
         <div class="seg" role="group" aria-label="Situação">
@@ -275,7 +283,7 @@ function som(tipo) {
     if (tipo === 'lida') {
       if (bipeBuf) { const b = audio.createBufferSource(); b.buffer = bipeBuf; b.connect(audio.destination); b.start(); }
       else tom(BIP_HZ, 0, BIP_SEG);
-    } else if (tipo === 'fora_lote' || tipo === 'erro') { tom(330, 0, 0.18, 0.3); tom(330, 0.24, 0.3, 0.3); }
+    } else if (tipo === 'fora_lote' || tipo === 'erro' || tipo === 'cancelado') { tom(330, 0, 0.18, 0.3); tom(330, 0.24, 0.3, 0.3); }
   } catch (e) { /* sem som neste navegador */ }
 }
 $('btSom').onclick = () => { if (audio) audio.resume(); $('btSom').classList.add('oculto'); };
@@ -331,16 +339,19 @@ function embTexto(e) {
 }
 function cartao(p) {
   const gravando = E.agora.gravando && E.agora.group === p.group;
-  const selo = gravando ? `<span class="selo gravando">${ic('circle-dot')} Gravando</span>`
+  const selo = p.cancelado ? `<span class="selo cancelado">${ic('circle-x')} Cancelado: não embale</span>`
+    : gravando ? `<span class="selo gravando">${ic('circle-dot')} Gravando</span>`
     : p.embalado ? `<span class="selo feito">${ic('package-check')} Embalado com vídeo</span>`
     : p.atrasado ? `<span class="selo atrasado">${ic('clock')} Atrasado</span>` : `<span class="selo embalar">${ic('box')} A embalar</span>`;
   const itens = p.itens || [];
   const lista = itens.slice(0, 3).map((i) => `<li><b>${esc(i.quantidade)} ×</b><span>${esc(i.titulo)}${i.variacao ? ' · ' + esc(i.variacao) : ''}</span></li>`).join('')
     + (itens.length > 3 ? `<li><b></b><span>+${itens.length - 3} itens</span></li>` : '');
-  return `<article class="cartao pac ${p.embalado ? 'feito' : ''}">
+  return `<article class="cartao pac ${p.cancelado ? 'cancelado' : p.embalado ? 'feito' : ''}">
     <div class="linha"><span class="fim">${esc(p.final || '-')}</span><span class="chip">${ic(p.canal === 'Shopee' ? 'store' : 'truck')} ${esc(p.canal)}</span></div>
     <div class="quem">${esc(p.comprador || p.recebe || 'Sem nome')}${p.pedido ? ' · pedido ' + esc(p.pedido) : ''}</div>
-    <div class="emb-linha ${p.embalagem && p.embalagem.falta ? 'falta' : ''}">${ic('package')}<span>${esc(embTexto(p.embalagem))}${p.modalidade ? ' · ' + esc(p.modalidade) : ''}</span></div>
+    ${p.cancelado
+      ? `<div class="emb-linha falta">${ic('circle-x')}<span>Tire a etiqueta: não envie${p.cancelado.motivo ? ' · ' + esc(p.cancelado.motivo) : ''}</span></div>`
+      : `<div class="emb-linha ${p.embalagem && p.embalagem.falta ? 'falta' : ''}">${ic('package')}<span>${esc(embTexto(p.embalagem))}${p.modalidade ? ' · ' + esc(p.modalidade) : ''}</span></div>`}
     <ul>${lista}</ul>
     <div>${selo}</div></article>`;
 }
@@ -348,11 +359,15 @@ function renderLote() {
   const canais = [...new Set(lote.map((p) => p.canal))].sort();
   const sel = $('canal'), atual = sel.value;
   sel.innerHTML = '<option value="">Todos os canais</option>' + canais.map((c) => `<option ${c === atual ? 'selected' : ''}>${esc(c)}</option>`).join('');
-  const feitos = lote.filter((p) => p.embalado).length;
-  $('contagem').textContent = lote.length ? `${feitos} de ${lote.length} embalados hoje` : 'Lote de hoje';
-  $('prog').style.width = lote.length ? `${(feitos / lote.length) * 100}%` : '0';
+  const validos = lote.filter((p) => !p.cancelado);
+  const feitos = validos.filter((p) => p.embalado).length;
+  const canc = lote.length - validos.length;
+  $('contagem').textContent = validos.length ? `${feitos} de ${validos.length} embalados hoje` : 'Lote de hoje';
+  $('cancLote').textContent = canc ? `${canc} cancelado${canc > 1 ? 's' : ''} depois de impresso: tire a etiqueta` : '';
+  $('cancLote').classList.toggle('oculto', !canc);
+  $('prog').style.width = validos.length ? `${(feitos / validos.length) * 100}%` : '0';
   const ver = lote.filter((p) => (filtro === 'todos' || (filtro === 'feitos') === !!p.embalado) && (!sel.value || p.canal === sel.value))
-    .sort((a, b) => (!!a.embalado - !!b.embalado) || (b.atrasado - a.atrasado) || String(a.final).localeCompare(String(b.final)));
+    .sort((a, b) => (!!b.cancelado - !!a.cancelado) || (!!a.embalado - !!b.embalado) || (b.atrasado - a.atrasado) || String(a.final).localeCompare(String(b.final)));
   $('grade').innerHTML = ver.map(cartao).join('') || `<p class="vazio">${E.mac.endereco ? 'Nenhum pacote neste filtro.' : 'Sem o endereço do Mac no config.json, o lote não aparece. A bancada grava pelas etiquetas mesmo assim.'}</p>`;
 }
 document.querySelectorAll('[data-filtro]').forEach((b) => b.onclick = () => {
@@ -378,6 +393,7 @@ function renderEmbalando() {
   const etapa = (ok, icone, txt) => `<div class="etapa ${ok ? 'feita' : ''}">${ic(ok ? 'circle-check' : icone)}${txt}</div>`;
   const itens = (a.itens || []).map((i) => `<li><b>${esc(i.quantidade)}</b><span>${esc(i.titulo)}${i.variacao ? `<small>${esc(i.variacao)}</small>` : ''}</span></li>`).join('');
   $('painel').innerHTML = `
+    ${a.cancelado ? `<div class="aviso cancelado">${ic('circle-x')}<span><b>CANCELADO: não embale</b>O pedido foi cancelado depois de a etiqueta sair. Separe o produto de volta e tire a etiqueta.${a.cancelado.motivo ? ' Motivo: ' + esc(a.cancelado.motivo) : ''}</span></div>` : ''}
     ${a.no_lote === false ? `<div class="aviso atencao">${ic('triangle-alert')} Esta etiqueta não está no lote de hoje. O vídeo está sendo gravado mesmo assim: confira o pedido.</div>` : ''}
     <div><div class="sub">Final</div><div class="finalg">${esc(a.final)}</div></div>
     <dl class="dados">

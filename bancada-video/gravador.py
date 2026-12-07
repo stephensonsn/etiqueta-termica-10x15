@@ -72,7 +72,8 @@ def _cortar(d, texto, f, largura):
 
 def desenhar_caixas(quadro, caixas):
     """Quadrado em volta de cada etiqueta lida, com o pedido e o final em cima (tela ao vivo e vídeo).
-    caixas: [(cantos [(x, y)*4] já na escala do quadro, texto, no_lote)]. Verde = do lote; laranja = fora do lote."""
+    caixas: [(cantos [(x, y)*4] já na escala do quadro, texto, situação)]. situação: True = do lote (verde),
+    False = fora do lote (laranja), "cancelado" = cancelado depois de impresso (vermelho)."""
     if not caixas:
         return quadro
     h, w = quadro.shape[:2]
@@ -81,7 +82,7 @@ def desenhar_caixas(quadro, caixas):
     d = ImageDraw.Draw(img)
     f = fonte(int(20 * e))
     for cantos, texto, no_lote in caixas:
-        cor = (20, 170, 90) if no_lote else (235, 140, 20)        # RGB
+        cor = (210, 30, 30) if no_lote == "cancelado" else (20, 170, 90) if no_lote else (235, 140, 20)   # RGB
         xs, ys = [c[0] for c in cantos], [c[1] for c in cantos]
         m = int(10 * e)                                           # folga em volta do código
         x0, y0, x1, y1 = max(min(xs) - m, 0), max(min(ys) - m, 0), min(max(xs) + m, w - 1), min(max(ys) + m, h - 1)
@@ -127,7 +128,9 @@ def desenhar_tarja(largura, info, inicio_real, agora_real, marcas, loja=""):
     if loja:
         l3 += f"   {loja}"
     d.text((x, int(70 * e)), _cortar(d, l3, fonte(int(20 * e)), resto), font=fonte(int(20 * e)), fill=(255, 255, 255, 220))
-    if info.get("no_lote") is False:
+    if info.get("cancelado"):
+        d.text((x, int(92 * e)), "CANCELADO: NÃO EMBALAR, NÃO ENVIAR", font=fonte(int(16 * e)), fill=(255, 90, 90, 255))
+    elif info.get("no_lote") is False:
         d.text((x, int(92 * e)), "Fora do lote de hoje", font=fonte(int(16 * e)), fill=(255, 170, 60, 255))
     return np.array(img)
 

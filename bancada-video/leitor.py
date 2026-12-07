@@ -75,7 +75,8 @@ def pelo_lote(texto, procurar):
             return {"canal": canal, "rastreio": p.get("rastreio") or p.get("codigo") or cand, "final": p.get("final") or cand[-5:],
                     "pedido": p.get("pedido", ""), "pacote": p.get("pacote", ""), "group": p.get("group", ""),
                     "comprador": p.get("comprador") or p.get("recebe", ""), "itens": p.get("itens", []), "no_lote": True,
-                    "embalagem": p.get("embalagem"), "modalidade": p.get("modalidade", "")}
+                    "embalagem": p.get("embalagem"), "modalidade": p.get("modalidade", ""),
+                    "cancelado": p.get("cancelado")}
     return None
 
 

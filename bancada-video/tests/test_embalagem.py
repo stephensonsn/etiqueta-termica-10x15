@@ -38,3 +38,11 @@ def test_quadrado_com_pedido_em_volta_da_etiqueta():
     assert not saida[250, 480].any(), "o código fica visível, sem preencher"
     canto = gravador.desenhar_caixas(img.copy(), [([(0, 0), (80, 0), (80, 40), (0, 40)], "final 1", False)])
     assert canto.shape == img.shape, "etiqueta no topo: o rótulo vai para baixo sem sair da imagem"
+
+
+def test_cancelado_no_lote_marca_e_caixa_vermelha():
+    import leitor
+    pac = {"canal": "TikTok", "rastreio": "3300000041681", "final": "1681", "cancelado": {"motivo": "cliente desistiu"}}
+    info = leitor.pelo_lote("3300000041681", lambda c: pac if c == "3300000041681" else None)
+    assert info["cancelado"]["motivo"] == "cliente desistiu"
+    assert leitor.pelo_lote("3300000041681", lambda c: {**pac, "cancelado": None})["cancelado"] is None

@@ -2,7 +2,7 @@
 import fs from 'fs'
 import path from 'path'
 const dir = path.resolve(process.argv[2])
-const nomes = ['package','video','search','log-out','cloud','cloud-off','wifi','wifi-off','circle-check','hand','box','arrow-right','scan-line','copy','download','image','shield','shield-check','triangle-alert','user','qr-code','volume-2','list-checks','clock','truck','store','circle-dot','package-check','eye','eye-off']
+const nomes = ['package','video','search','log-out','cloud','cloud-off','wifi','wifi-off','circle-check','hand','box','arrow-right','scan-line','copy','download','image','shield','shield-check','triangle-alert','user','qr-code','volume-2','list-checks','clock','truck','store','circle-dot','package-check','eye','eye-off','circle-x']
 const out = {}
 for (const n of nomes) {
   let m = await import(path.join(dir, `${n}.mjs`))

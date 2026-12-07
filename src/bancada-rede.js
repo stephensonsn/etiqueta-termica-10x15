@@ -51,7 +51,7 @@ function textoEmbalagem(e) {
 }
 
 function montarLote(entrada, hoje) {
-  const { items, embalagens = {}, modalidades = {} } = Array.isArray(entrada) ? { items: entrada } : (entrada || {});
+  const { items, embalagens = {}, modalidades = {}, cancelados = [] } = Array.isArray(entrada) ? { items: entrada } : (entrada || {});
   const grupos = new Map();
   for (const i of items || []) {
     if (!(i.ship_late || (i.ship_date && i.ship_date <= hoje) || !i.ship_date)) continue;
@@ -67,6 +67,19 @@ function montarLote(entrada, hoje) {
     const p = grupos.get(g);
     p.itens.push({ titulo: i.title || '', variacao: i.variation || '', quantidade: Number(i.quantity) || 1, sku: i.sku || '' });
     if (i.embalado && !p.embalado) p.embalado = i.embalado;
+  }
+  // cancelado depois de impresso: a bancada mostra "CANCELADO: não embale" ao ler a etiqueta, mesmo que a
+  // separação já tenha tirado o pedido do lote
+  const porCodigo = new Map();
+  for (const p of grupos.values()) for (const k of [p.rastreio, p.codigo, String(p.group).split(":").pop()]) if (k) porCodigo.set(String(k).toUpperCase(), p);
+  for (const c of cancelados) {
+    const p = porCodigo.get(String(c.rastreio).toUpperCase());
+    if (p) { p.cancelado = { motivo: c.motivo || '', quando: c.quando || 0 }; continue; }
+    grupos.set(`cancelado:${c.rastreio}`, {
+      group: `cancelado:${c.rastreio}`, canal: c.canal || '', pedido: c.pedido || '', pacote: '', comprador: c.comprador || '', recebe: '',
+      final: String(c.rastreio).slice(-4), rastreio: c.rastreio, codigo: c.rastreio, conta: '', atrasado: false, data: '', embalado: null,
+      itens: [], embalagem: null, modalidade: '', cancelado: { motivo: c.motivo || '', quando: c.quando || 0 },
+    });
   }
   return [...grupos.values()];
 }
@@ -129,7 +142,8 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
         const d = new Date(agora());
         const hoje = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         const pacotes = montarLote(await lote(), hoje);
-        return resp(res, 200, { hoje, pacotes, embalados: pacotes.filter((p) => p.embalado).length, total: pacotes.length });
+        const validos = pacotes.filter((p) => !p.cancelado); // cancelado não conta no "x de y embalados"
+        return resp(res, 200, { hoje, pacotes, embalados: validos.filter((p) => p.embalado).length, total: validos.length });
       }
       if (req.method === 'POST' && rota === '/bancada/embalado') {
         const b = await lerCorpo(req);

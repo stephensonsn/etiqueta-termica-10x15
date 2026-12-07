@@ -100,6 +100,7 @@ class Bancada:
             "embalagem_falta": bool(g and (g.info.get("embalagem") or {}).get("falta")),
             "modalidade": g.info.get("modalidade", "") if g else "",
             "no_lote": g.info.get("no_lote") if g else None,
+            "cancelado": g.info.get("cancelado") if g else None,
             "group": g.info.get("group", "") if g else "",
             "inicio": g.inicio if g else 0,
             "operador": self.operador(),
@@ -126,8 +127,14 @@ class Bancada:
     # ---- ações da máquina
     def _iniciar(self, info, agora):
         info["operador"] = self.operador()
-        self._evento("lida" if info.get("no_lote", True) is not False else "fora_lote",
-                     info["final"] if info.get("no_lote", True) is not False else f"{info['final']} não está no lote de hoje")
+        if info.get("cancelado"):
+            # cancelado depois de impresso: grava assim mesmo (é a prova de que não foi enviado), mas avisa forte
+            motivo = (info["cancelado"] or {}).get("motivo", "") if isinstance(info["cancelado"], dict) else ""
+            self.log.warning("CANCELADO lido na bancada: %s %s (%s)", info["canal"], info["rastreio"], motivo or "sem motivo")
+            self._evento("cancelado", f"{info['final']} foi cancelado: não embale")
+        else:
+                self._evento("lida" if info.get("no_lote", True) is not False else "fora_lote",
+                         info["final"] if info.get("no_lote", True) is not False else f"{info['final']} não está no lote de hoje")
         self.gravador = Gravador(self.cfg["pasta_videos"], self.cfg["largura"], self.cfg["altura"],
                                  self.cfg["fps_gravacao"], self.cfg.get("loja", ""), self.log)
         caminho = self.gravador.abrir(info, agora)
@@ -210,6 +217,8 @@ class Bancada:
         sx, sy = self.cfg["largura"] / e["tamanho"][0], self.cfg["altura"] / e["tamanho"][1]
         cantos = [(int(x * sx), int(y * sy)) for x, y in e["cantos"]]
         partes = [f"Pedido {e['pedido']}" if e.get("pedido") else e.get("canal", ""), f"final {e['final']}"]
+        if e.get("cancelado"):
+            return cantos, f"CANCELADO · final {e['final']} · não embale", "cancelado"
         if e.get("no_lote") is False:
             partes.append("fora do lote")
         return cantos, " · ".join(p for p in partes if p), e.get("no_lote") is not False
