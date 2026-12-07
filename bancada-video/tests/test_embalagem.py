@@ -27,3 +27,14 @@ def test_tarja_com_embalagem_nao_quebra():
     tarja = gravador.desenhar_tarja(960, info, time.time(), time.time(), [], "ana")
     saida = gravador.aplicar_tarja(img.copy(), tarja)
     assert saida.shape == img.shape and saida.any()
+
+
+def test_quadrado_com_pedido_em_volta_da_etiqueta():
+    img = np.zeros((540, 960, 3), dtype=np.uint8)
+    cantos = [(400, 200), (560, 200), (560, 300), (400, 300)]
+    saida = gravador.desenhar_caixas(img.copy(), [(cantos, "Pedido 2000001 · final 88166", True)])
+    assert tuple(saida[190, 480]) == (20, 170, 90), "borda verde em volta do código"
+    assert saida[170:190, 400:600].any(), "rótulo com o pedido em cima do quadrado"
+    assert not saida[250, 480].any(), "o código fica visível, sem preencher"
+    canto = gravador.desenhar_caixas(img.copy(), [([(0, 0), (80, 0), (80, 40), (0, 40)], "final 1", False)])
+    assert canto.shape == img.shape, "etiqueta no topo: o rótulo vai para baixo sem sair da imagem"

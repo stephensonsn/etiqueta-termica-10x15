@@ -26,7 +26,7 @@ import leitor
 from cameras import Camera, listar_cameras, montar
 from cena import Cena
 from comum import carregar_config, iniciar_log
-from gravador import Gravador, codificador, ffmpeg_exe
+from gravador import Gravador, codificador, desenhar_caixas, ffmpeg_exe
 from indice import Indice, sha256
 from maquina import Maquina
 from youtube import CanalSimulado, CanalYouTube, Envio
@@ -80,6 +80,7 @@ class Bancada:
         self._prox_analise = 0.0
         self.ultima_obs = None
         self.ultima_previa = None
+        self._caixas, self._caixas_ate = [], 0.0       # quadrado com o pedido em volta da etiqueta lida
         self._prox_previa = 0.0
         self.parar = threading.Event()
 
@@ -183,24 +184,40 @@ class Bancada:
         etiquetas, obs = [], None
         if agora >= self._prox_analise:
             self._prox_analise = agora + 1 / self.cfg["fps_analise"]
-            for q in quadros:
+            for i, q in enumerate(quadros):
                 if q is not None:
-                    etiquetas += leitor.etiquetas_na_imagem(q, self.cfg["etiquetas"], self.cfg["digitos_final"],
-                                                            self.mac.procurar if self.mac else None)
+                    achadas = leitor.etiquetas_na_imagem(q, self.cfg["etiquetas"], self.cfg["digitos_final"],
+                                                         self.mac.procurar if self.mac else None)
+                    etiquetas += achadas
+                    if i == 0:
+                        caixas = [self._caixa(e) for e in achadas]
+                        if caixas:                          # some 0,6 s depois que a etiqueta sai da câmera
+                            self._caixas, self._caixas_ate = caixas, agora + 0.6
             obs = self.ultima_obs = self.cena.analisar(principal, agora)
         self._aplicar(self.maquina.passo(agora, etiquetas, obs), agora)
 
         quadro = montar(principal, quadros[1] if len(quadros) > 1 else None, self.cfg["largura"], self.cfg["altura"])
+        caixas = self._caixas if agora < self._caixas_ate else []
         if self.gravador and self.maquina.atual:
-            self.gravador.escrever(quadro, agora, self.maquina.atual.marcas)
+            self.gravador.escrever(quadro, agora, self.maquina.atual.marcas, caixas)
         if agora >= self._prox_previa:
             self._prox_previa = agora + 0.2                 # câmera ao vivo na página a 5 quadros/s
-            self.ultima_previa = self._desenhar_tela(quadro)
+            self.ultima_previa = self._desenhar_tela(quadro, caixas)
         return True
 
-    def _desenhar_tela(self, quadro):
-        """Câmera ao vivo da página: o quadro com as três áreas (separado, embalando, pronto)."""
-        tela = quadro.copy()
+    def _caixa(self, e):
+        """Cantos da etiqueta na escala do quadro gravado + o texto do rótulo."""
+        sx, sy = self.cfg["largura"] / e["tamanho"][0], self.cfg["altura"] / e["tamanho"][1]
+        cantos = [(int(x * sx), int(y * sy)) for x, y in e["cantos"]]
+        partes = [f"Pedido {e['pedido']}" if e.get("pedido") else e.get("canal", ""), f"final {e['final']}"]
+        if e.get("no_lote") is False:
+            partes.append("fora do lote")
+        return cantos, " · ".join(p for p in partes if p), e.get("no_lote") is not False
+
+    def _desenhar_tela(self, quadro, caixas=None):
+        """Câmera ao vivo da página: o quadro com as três áreas (separado, embalando, pronto)
+        e o quadrado com o pedido em volta da etiqueta lida."""
+        tela = desenhar_caixas(quadro.copy(), caixas) if caixas else quadro.copy()
         h, w = tela.shape[:2]
         for x in (w // 3, 2 * w // 3):
             cv2.line(tela, (x, 0), (x, h), (255, 255, 255), 1)

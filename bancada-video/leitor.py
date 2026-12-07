@@ -11,13 +11,21 @@ import zxingcpp
 FORMATOS = [zxingcpp.BarcodeFormat.Code128, zxingcpp.BarcodeFormat.QRCode]
 
 
-def ler_codigos(imagem):
-    """Lista de (formato, texto) achados na imagem (numpy BGR ou cinza)."""
+def _ler(imagem):
     try:
-        achados = zxingcpp.read_barcodes(imagem, formats=FORMATOS, try_rotate=True, try_downscale=True)
+        return zxingcpp.read_barcodes(imagem, formats=FORMATOS, try_rotate=True, try_downscale=True)
     except Exception:
         return []
-    return [(str(b.format).split(".")[-1], b.text) for b in achados if b.text]
+
+
+def _cantos(b):
+    p = b.position
+    return [(int(c.x), int(c.y)) for c in (p.top_left, p.top_right, p.bottom_right, p.bottom_left)]
+
+
+def ler_codigos(imagem):
+    """Lista de (formato, texto) achados na imagem (numpy BGR ou cinza)."""
+    return [(str(b.format).split(".")[-1], b.text) for b in _ler(imagem) if b.text]
 
 
 def _candidatos(texto):
@@ -85,9 +93,12 @@ def identificar(texto, regras, digitos_final=5, procurar=None):
 def etiquetas_na_imagem(imagem, regras, digitos_final=5, procurar=None):
     """Etiquetas de envio válidas na imagem, sem repetir."""
     vistos, saida = set(), []
-    for _fmt, texto in ler_codigos(imagem):
-        info = identificar(texto, regras, digitos_final, procurar)
+    for b in _ler(imagem):
+        if not b.text:
+            continue
+        info = identificar(b.text, regras, digitos_final, procurar)
         if info and info["rastreio"] not in vistos:
             vistos.add(info["rastreio"])
-            saida.append(info)
+            # cantos do código na imagem: a bancada desenha o quadrado com o pedido em volta dele
+            saida.append({**info, "cantos": _cantos(b), "tamanho": (imagem.shape[1], imagem.shape[0])})
     return saida

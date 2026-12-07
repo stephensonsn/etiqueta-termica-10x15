@@ -70,6 +70,31 @@ def _cortar(d, texto, f, largura):
     return texto + "..."
 
 
+def desenhar_caixas(quadro, caixas):
+    """Quadrado em volta de cada etiqueta lida, com o pedido e o final em cima (tela ao vivo e vídeo).
+    caixas: [(cantos [(x, y)*4] já na escala do quadro, texto, no_lote)]. Verde = do lote; laranja = fora do lote."""
+    if not caixas:
+        return quadro
+    h, w = quadro.shape[:2]
+    e = w / 960
+    img = Image.fromarray(quadro)
+    d = ImageDraw.Draw(img)
+    f = fonte(int(20 * e))
+    for cantos, texto, no_lote in caixas:
+        cor = (20, 170, 90) if no_lote else (235, 140, 20)        # RGB
+        xs, ys = [c[0] for c in cantos], [c[1] for c in cantos]
+        m = int(10 * e)                                           # folga em volta do código
+        x0, y0, x1, y1 = max(min(xs) - m, 0), max(min(ys) - m, 0), min(max(xs) + m, w - 1), min(max(ys) + m, h - 1)
+        d.rectangle((x0, y0, x1, y1), outline=cor, width=max(int(4 * e), 2))
+        tl = int(d.textlength(texto, font=f)) + int(16 * e)
+        ta = int(30 * e)
+        ty = y0 - ta if y0 - ta >= 0 else min(y1, h - ta)         # rótulo em cima; sem espaço, embaixo
+        tx = min(x0, max(w - tl, 0))
+        d.rectangle((tx, ty, tx + tl, ty + ta), fill=cor)
+        d.text((tx + int(8 * e), ty + int(4 * e)), texto, font=f, fill=(255, 255, 255))
+    return np.array(img)
+
+
 def desenhar_tarja(largura, info, inicio_real, agora_real, marcas, loja=""):
     """Tarja de cima (RGBA): REC piscando, final grande, pedido, canal, comprador, data e hora, quem embalou."""
     e = largura / 960                                   # escala: os tamanhos abaixo são para 960 px
@@ -176,7 +201,7 @@ class Gravador:
         self._tarja_chave, self._tarja, self._rodape = None, None, None
         return self.final
 
-    def escrever(self, quadro, agora_real, marcas):
+    def escrever(self, quadro, agora_real, marcas, caixas=None):
         if not self.proc:
             return
         chave = (int(agora_real * 2), len(marcas))      # 2x por segundo: o REC pisca
@@ -187,7 +212,8 @@ class Gravador:
         esperado = int((agora_real - self.inicio) * self.fps) + 1
         if self.n >= esperado:
             return                                    # adiantado: descarta
-        q = aplicar_tarja(aplicar_tarja(quadro.copy(), self._tarja), self._rodape, embaixo=True).tobytes()
+        base = desenhar_caixas(quadro.copy(), caixas) if caixas else quadro.copy()
+        q = aplicar_tarja(aplicar_tarja(base, self._tarja), self._rodape, embaixo=True).tobytes()
         try:
             for _ in range(min(esperado - self.n, self.fps * 2)):   # atrasado: repete (no máximo 2 s)
                 self.proc.stdin.write(q)
