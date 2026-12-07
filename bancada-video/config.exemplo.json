@@ -1,0 +1,17 @@
+{
+  "cameras": [0, 1],
+  "largura": 1280,
+  "altura": 720,
+  "fps_gravacao": 12,
+  "janela": true,
+  "som": true,
+  "loja": "",
+  "fim_automatico_seg": 8,
+  "duracao_maxima_seg": 600,
+  "youtube": {
+    "ligado": false,
+    "guardar_dias": 90,
+    "envios_por_dia": 95
+  },
+  "local_dias_apos_envio": 3
+}

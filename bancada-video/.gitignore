@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+config.json
+client_secret*.json
+token-youtube.json
+videos/
+logs/
+modelos/*.task
+treinamento/_trabalho/
+treinamento/gerar_video.log

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bancada de vídeo</title>
+<style>
+  :root {
+    --fundo: #f4f5f7; --cartao: #fff; --borda: #e3e5e9; --texto: #1d2129; --suave: #5f6673;
+    --verde: #12805c; --verde-claro: #e3f4ec; --laranja: #b25e09; --laranja-claro: #fdf0e1;
+    --vermelho: #b42318; --vermelho-claro: #fdecea; --azul: #1f5fbf; --raio: 12px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--fundo); color: var(--texto); }
+  main { max-width: 1280px; margin: 0 auto; padding: 24px 20px 48px; display: grid; gap: 20px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  .cartao { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 20px; }
+  .topo { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 20px; align-items: stretch; }
+  @media (max-width: 900px) { .topo { grid-template-columns: minmax(0, 1fr); } }
+  .previa { width: 100%; aspect-ratio: 16 / 9; background: #111; border-radius: 8px; object-fit: contain; display: block; }
+  .selo { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 999px; font-weight: 600; font-size: 14px; }
+  .selo.gravando { background: var(--verde-claro); color: var(--verde); }
+  .selo.parado { background: var(--laranja-claro); color: var(--laranja); }
+  .selo.teste { background: var(--laranja-claro); color: var(--laranja); }
+  .estado { display: grid; gap: 16px; align-content: start; }
+  .final { font-size: 64px; font-weight: 800; letter-spacing: 2px; line-height: 1; font-variant-numeric: tabular-nums; }
+  .final.vazio { font-size: 22px; font-weight: 600; color: var(--suave); letter-spacing: 0; }
+  .linhas { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 15px; }
+  .linhas dt { color: var(--suave); }
+  .linhas dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .busca { display: flex; gap: 12px; flex-wrap: wrap; }
+  .busca input { flex: 1 1 260px; font: inherit; font-size: 18px; padding: 12px 14px; border: 1px solid var(--borda); border-radius: 8px; min-height: 48px; }
+  .busca input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #9ec1f5; outline-offset: 2px; }
+  button { font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 8px; border: 1px solid var(--borda); background: #fff; cursor: pointer; min-height: 44px; }
+  button.primario { background: var(--texto); color: #fff; border-color: var(--texto); }
+  button:disabled { opacity: .5; cursor: default; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th { text-align: left; color: var(--suave); font-weight: 600; font-size: 13px; padding: 8px 10px; border-bottom: 1px solid var(--borda); }
+  td { padding: 10px; border-bottom: 1px solid var(--borda); vertical-align: top; font-variant-numeric: tabular-nums; }
+  td.fim { font-size: 20px; font-weight: 800; }
+  .tabela { overflow-x: auto; }
+  .marca { display: inline-block; margin: 2px 6px 2px 0; font-size: 13px; color: var(--azul); }
+  .rot { font-weight: 600; font-size: 13px; padding: 2px 10px; border-radius: 999px; white-space: nowrap; }
+  .rot.ok { background: var(--verde-claro); color: var(--verde); }
+  .rot.fila { background: var(--laranja-claro); color: var(--laranja); }
+  .rot.erro { background: var(--vermelho-claro); color: var(--vermelho); }
+  .rot.prot { background: #e8eefb; color: var(--azul); }
+  .vazio-lista { color: var(--suave); padding: 12px 0; }
+  .acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+  a { color: var(--azul); }
+  footer { color: var(--suave); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Bancada de vídeo</h1>
+    <span id="modo"></span>
+  </header>
+
+  <section class="topo">
+    <div class="cartao"><img id="previa" class="previa" alt="Prévia das câmeras da bancada"></div>
+    <div class="cartao estado">
+      <span id="selo" class="selo parado">Aguardando etiqueta</span>
+      <div id="final" class="final vazio">Mostre a etiqueta para a câmera</div>
+      <dl class="linhas">
+        <dt>Canal</dt><dd id="canal">-</dd>
+        <dt>Rastreio</dt><dd id="rastreio">-</dd>
+        <dt>Tempo</dt><dd id="tempo">-</dd>
+        <dt>Mãos na mesa</dt><dd id="maos">-</dd>
+        <dt>Última marca</dt><dd id="marca">-</dd>
+      </dl>
+    </div>
+  </section>
+
+  <section class="cartao">
+    <h2>Achar o vídeo de um pedido</h2>
+    <form class="busca" id="formBusca">
+      <input id="q" inputmode="numeric" autocomplete="off" placeholder="Final (ex.: 82641) ou rastreio completo" aria-label="Final ou rastreio">
+      <button class="primario" type="submit">Buscar</button>
+    </form>
+    <div class="tabela" id="resultado"></div>
+  </section>
+
+  <section class="cartao">
+    <h2>Últimos vídeos</h2>
+    <div class="tabela" id="fila"></div>
+  </section>
+
+  <footer>Os vídeos ficam privados no YouTube por 90 dias. Protegido = pedido com reclamação, nunca é apagado.</footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const hora = (t) => new Date(t * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const mmss = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function classe(v) {
+  if (v.protegido) return 'prot';
+  if (v.estado === 'enviado' && !v.simulado) return 'ok';
+  if (v.estado === 'erro') return 'erro';
+  return 'fila';
+}
+
+function tabela(lista) {
+  if (!lista.length) return '<p class="vazio-lista">Nenhum vídeo encontrado.</p>';
+  const linhas = lista.map((v) => {
+    const base = v.youtube || (v.local ? `/video/${encodeURIComponent(v.id)}` : '');
+    const sep = v.youtube ? '?t=' : '#t=';
+    const marcas = v.marcas.map(([s, t]) => base
+      ? `<a class="marca" href="${base}${sep}${Math.floor(s)}" target="_blank" rel="noopener">${mmss(s)} ${esc(t)}</a>`
+      : `<span class="marca">${mmss(s)} ${esc(t)}</span>`).join('');
+    const abrir = [
+      v.youtube ? `<a href="${v.youtube}" target="_blank" rel="noopener">YouTube</a>` : '',
+      v.local ? `<a href="/video/${encodeURIComponent(v.id)}" target="_blank">Arquivo local</a>` : '',
+    ].filter(Boolean).join(' · ') || (v.simulado ? 'Modo de teste' : '-');
+    return `<tr>
+      <td class="fim">${esc(v.final)}</td>
+      <td>${esc(v.rastreio)}<br><small>${esc(v.canal)}</small></td>
+      <td>${hora(v.inicio)}<br><small>${mmss(v.duracao)}</small></td>
+      <td><span class="rot ${classe(v)}" title="${esc(v.erro)}">${esc(v.rotulo)}</span></td>
+      <td>${abrir}<div>${marcas}</div></td>
+      <td><div class="acoes"><button data-proteger="${esc(v.id)}" ${v.protegido ? 'disabled' : ''}>${v.protegido ? 'Protegido' : 'Proteger'}</button></div></td>
+    </tr>`;
+  }).join('');
+  return `<table><thead><tr><th>Final</th><th>Rastreio</th><th>Data e duração</th><th>Situação</th><th>Vídeo e marcas</th><th></th></tr></thead><tbody>${linhas}</tbody></table>`;
+}
+
+async function atualizar() {
+  try {
+    const r = await (await fetch('/api/estado')).json();
+    const a = r.agora;
+    $('modo').innerHTML = a.youtube ? '' : '<span class="selo teste">YouTube desligado (modo de teste)</span>';
+    $('selo').className = 'selo ' + (a.gravando ? 'gravando' : 'parado');
+    $('selo').textContent = a.gravando ? 'Gravando' : 'Aguardando etiqueta';
+    $('final').className = 'final' + (a.gravando ? '' : ' vazio');
+    $('final').textContent = a.gravando ? a.final : 'Mostre a etiqueta para a câmera';
+    $('canal').textContent = a.canal || '-';
+    $('rastreio').textContent = a.rastreio || '-';
+    $('tempo').textContent = a.gravando ? mmss(a.segundos) : '-';
+    $('maos').textContent = a.maos;
+    const m = a.marcas[a.marcas.length - 1];
+    $('marca').textContent = m ? `${m[1]} (${mmss(m[0])})` : '-';
+    $('fila').innerHTML = tabela(r.fila);
+  } catch (e) { /* bancada reiniciando */ }
+  $('previa').src = '/previa.jpg?' + Date.now();
+}
+
+$('formBusca').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const q = $('q').value.trim();
+  if (!q) return;
+  const r = await (await fetch('/api/busca?q=' + encodeURIComponent(q))).json();
+  $('resultado').innerHTML = tabela(r);
+});
+
+document.addEventListener('click', async (e) => {
+  const id = e.target.dataset && e.target.dataset.proteger;
+  if (!id) return;
+  e.target.disabled = true;
+  await fetch('/api/proteger', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+  atualizar();
+  if ($('q').value.trim()) $('formBusca').requestSubmit();
+});
+
+atualizar();
+setInterval(atualizar, 1000);
+</script>
+</body>
+</html>

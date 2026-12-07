@@ -1,0 +1,309 @@
+"""Bancada de vídeo: grava a embalagem de cada pedido, ligada ao rastreio lido na etiqueta.
+
+Uso:
+  python bancada.py                  roda a bancada (câmeras da config)
+  python bancada.py --fonte v.mp4    roda com um vídeo no lugar da câmera 1 (teste)
+  python bancada.py cameras          lista as webcams que respondem
+  python bancada.py login            login do YouTube (uma vez; quem faz é o dono da conta)
+  python bancada.py enviar           manda agora o que está na fila
+  python bancada.py limpar           apaga cópias locais enviadas e vídeos do YouTube com mais de 90 dias
+  python bancada.py proteger 82641   protege (não apaga nunca) o vídeo desse final ou rastreio
+"""
+import argparse
+import os
+import platform
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+import cv2
+
+import leitor
+from cameras import Camera, listar_cameras, montar
+from cena import Cena
+from comum import carregar_config, iniciar_log
+from gravador import Gravador, codificador, ffmpeg_exe
+from indice import Indice, sha256
+from maquina import Maquina
+from youtube import CanalSimulado, CanalYouTube, Envio
+
+
+def apito():
+    try:
+        if platform.system() == "Darwin":
+            subprocess.Popen(["afplay", "/System/Library/Sounds/Tink.aiff"])
+        elif platform.system() == "Windows":
+            import winsound
+            winsound.MessageBeep()
+        elif shutil.which("paplay") and os.path.exists("/usr/share/sounds/freedesktop/stereo/complete.oga"):
+            subprocess.Popen(["paplay", "/usr/share/sounds/freedesktop/stereo/complete.oga"])
+        else:
+            sys.stdout.write("\a")
+            sys.stdout.flush()
+    except Exception:
+        pass
+
+
+def criar_canal(cfg, log):
+    yt = cfg["youtube"]
+    if yt["ligado"]:
+        return CanalYouTube(yt["segredo_cliente"], yt["token"], yt["playlist_protegidos"], log)
+    return CanalSimulado(os.path.join(cfg["pasta_logs"], "simulado.jsonl"))
+
+
+class Bancada:
+    def __init__(self, cfg, log, fontes, envio=None, relogio=time.time, cena=None):
+        self.cfg, self.log, self.fontes, self.relogio = cfg, log, fontes, relogio
+        if envio is None:
+            indice = Indice(os.path.join(cfg["pasta_videos"], "indice.jsonl"))
+            envio = Envio(indice, criar_canal(cfg, log), cfg, log)
+        self.envio, self.indice = envio, envio.indice
+        self.cena = cena or Cena(log)
+        self.maquina = Maquina(cfg["fim_automatico_seg"], cfg["duracao_maxima_seg"], cfg["zona_limiar"])
+        self.gravador = None
+        self._fechando = []
+        self._prox_analise = 0.0
+        self.ultima_obs = None
+        self.ultima_previa = None
+        self._prox_previa = 0.0
+        self.parar = threading.Event()
+
+    # ---- estado para a página
+    def estado(self):
+        g = self.maquina.atual
+        agora = self.relogio()
+        return {
+            "gravando": bool(g),
+            "final": g.info["final"] if g else "",
+            "rastreio": g.info["rastreio"] if g else "",
+            "canal": g.info["canal"] if g else "",
+            "segundos": int(agora - g.inicio) if g else 0,
+            "marcas": g.marcas if g else [],
+            "maos": self.ultima_obs.maos if self.ultima_obs else 0,
+            "zonas": self.ultima_obs.zonas if self.ultima_obs else (0, 0, 0),
+            "youtube": self.cfg["youtube"]["ligado"],
+            "pausa_envio_ate": self.envio.pausa_ate,
+        }
+
+    # ---- ações da máquina
+    def _iniciar(self, info, agora):
+        self.gravador = Gravador(self.cfg["pasta_videos"], self.cfg["largura"], self.cfg["altura"],
+                                 self.cfg["fps_gravacao"], self.cfg.get("loja", ""), self.log)
+        caminho = self.gravador.abrir(info, agora)
+        self.log.info("gravando %s %s (%s) -> %s", info["canal"], info["rastreio"], info["final"], os.path.basename(caminho))
+        if self.cfg["som"]:
+            apito()
+
+    def _finalizar(self, motivo, g, agora):
+        grav, self.gravador = self.gravador, None
+        if not grav:
+            return
+
+        def fechar():
+            arquivo = grav.fechar()
+            if not arquivo:
+                self.log.error("vídeo de %s não foi salvo", g.info["rastreio"])
+                return
+            item = {
+                "id": os.path.splitext(os.path.basename(arquivo))[0],
+                "arquivo": arquivo, **g.info,
+                "inicio": g.inicio, "fim": agora, "duracao": round(agora - g.inicio, 1),
+                "marcas": g.marcas, "motivo": motivo,
+                "sha256": sha256(arquivo), "tamanho": os.path.getsize(arquivo),
+            }
+            self.indice.adicionar(item)
+            self.log.info("salvo %s (%s, %.0f s, %s) motivo=%s", g.info["final"], g.info["rastreio"],
+                          item["duracao"], f"{item['tamanho'] / 1e6:.1f} MB", motivo)
+            self.envio.acordar()
+
+        fio = threading.Thread(target=fechar, daemon=False)
+        fio.start()
+        self._fechando = [f for f in self._fechando if f.is_alive()] + [fio]
+
+    def _aplicar(self, acoes, agora):
+        for acao in acoes:
+            if acao[0] == "finalizar":
+                self._finalizar(acao[1], acao[2], agora)
+            elif acao[0] == "iniciar":
+                self._iniciar(acao[1], agora)
+            elif acao[0] == "marcar":
+                self.log.info("marca: %s", acao[1])
+
+    # ---- um passo do laço
+    def passo(self):
+        agora = self.relogio()
+        quadros = [f.ler() for f in self.fontes]
+        principal = quadros[0]
+        if principal is None:
+            return False
+        etiquetas, obs = [], None
+        if agora >= self._prox_analise:
+            self._prox_analise = agora + 1 / self.cfg["fps_analise"]
+            for q in quadros:
+                if q is not None:
+                    etiquetas += leitor.etiquetas_na_imagem(q, self.cfg["etiquetas"], self.cfg["digitos_final"])
+            obs = self.ultima_obs = self.cena.analisar(principal, agora)
+        self._aplicar(self.maquina.passo(agora, etiquetas, obs), agora)
+
+        quadro = montar(principal, quadros[1] if len(quadros) > 1 else None, self.cfg["largura"], self.cfg["altura"])
+        if self.gravador and self.maquina.atual:
+            self.gravador.escrever(quadro, agora, self.maquina.atual.marcas)
+        if agora >= self._prox_previa:
+            self._prox_previa = agora + 0.5
+            self.ultima_previa = self._desenhar_tela(quadro)
+        return True
+
+    def _desenhar_tela(self, quadro):
+        """O que aparece na janela e na página: zonas, e o final grande (ou 'mostre a etiqueta')."""
+        tela = quadro.copy()
+        h, w = tela.shape[:2]
+        for x in (w // 3, 2 * w // 3):
+            cv2.line(tela, (x, 0), (x, h), (255, 255, 255), 1)
+        g = self.maquina.atual
+        texto, cor = (f"GRAVANDO {g.info['final']}", (0, 200, 0)) if g else ("MOSTRE A ETIQUETA", (0, 165, 255))
+        cv2.rectangle(tela, (0, h - 70), (w, h), (0, 0, 0), -1)
+        cv2.putText(tela, texto, (24, h - 20), cv2.FONT_HERSHEY_DUPLEX, 1.6, cor, 3, cv2.LINE_AA)
+        return tela
+
+    def encerrar(self):
+        self._aplicar(self.maquina.encerrar(self.relogio()), self.relogio())
+        for f in self._fechando:
+            f.join(timeout=320)
+
+    def rodar(self):
+        janela = self.cfg["janela"]
+        intervalo = 1 / max(self.cfg["fps_gravacao"], 1) / 2
+        try:
+            while not self.parar.is_set():
+                if not self.passo():
+                    if all(getattr(f, "arquivo", False) and not f.ok for f in self.fontes[:1]):
+                        self.log.info("fim do vídeo de teste")
+                        break
+                    time.sleep(0.05)
+                    continue
+                if janela and self.ultima_previa is not None:
+                    cv2.imshow("Bancada", self.ultima_previa)
+                    if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
+                        break
+                time.sleep(intervalo)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            self.encerrar()
+            if janela:
+                cv2.destroyAllWindows()
+
+
+def recuperar_parciais(bancada):
+    """Vídeo que ficou .part (queda de energia, travou): vira .mp4 e entra na fila, sem duplicar."""
+    cfg, log = bancada.cfg, bancada.log
+    for raiz, _, arqs in os.walk(cfg["pasta_videos"]):
+        for nome in arqs:
+            m = re.match(r"(\d{8}-\d{6})_(\w+)_(\w+)\.mp4\.part$", nome)
+            if not m:
+                continue
+            parcial = os.path.join(raiz, nome)
+            final = parcial[:-5]
+            info = leitor.classificar(m.group(3), cfg["etiquetas"], cfg["digitos_final"])
+            if not info or os.path.getsize(parcial) < 1024:
+                log.warning("parcial sem conserto, deixado como está: %s", parcial)
+                continue
+            os.replace(parcial, final)
+            inicio = time.mktime(time.strptime(m.group(1), "%Y%m%d-%H%M%S"))
+            fim = os.path.getmtime(final)
+            bancada.indice.adicionar({"id": os.path.splitext(os.path.basename(final))[0], "arquivo": final, **info,
+                                      "inicio": inicio, "fim": fim, "duracao": round(fim - inicio, 1), "marcas": [],
+                                      "motivo": "recuperado", "sha256": sha256(final), "tamanho": os.path.getsize(final)})
+            log.warning("recuperado vídeo interrompido: %s", os.path.basename(final))
+
+
+def autoteste(cfg, log, fontes):
+    ok = True
+    for i, f in enumerate(fontes, 1):
+        if not f.ok:
+            log.error("câmera %d (%s) não abriu", i, f.fonte)
+            ok = ok and i > 1          # sem a 2ª câmera ainda dá para gravar
+    livre = shutil.disk_usage(cfg["pasta_videos"]).free / 1e9
+    if livre < 2:
+        log.error("disco quase cheio: %.1f GB livres", livre)
+        ok = False
+    else:
+        log.info("disco: %.1f GB livres", livre)
+    log.info("ffmpeg: %s | codificador: %s", ffmpeg_exe(), codificador()[0])
+    if not cfg["youtube"]["ligado"]:
+        log.warning("YouTube DESLIGADO (modo de teste): os envios vão para logs/simulado.jsonl")
+    elif not os.path.exists(cfg["youtube"]["token"]):
+        log.warning("YouTube sem login: rode  python bancada.py login")
+    return ok
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Bancada de vídeo da embalagem")
+    ap.add_argument("comando", nargs="?", default="rodar",
+                    choices=["rodar", "cameras", "login", "enviar", "limpar", "proteger"])
+    ap.add_argument("alvo", nargs="?", help="final ou rastreio (proteger)")
+    ap.add_argument("--fonte", action="append", help="vídeo ou índice de câmera no lugar da config (pode repetir)")
+    ap.add_argument("--config", help="outro config.json")
+    ap.add_argument("--sem-janela", action="store_true")
+    a = ap.parse_args(argv)
+
+    cfg = carregar_config(a.config)
+    if a.sem_janela:
+        cfg["janela"] = False
+    log = iniciar_log(cfg["pasta_logs"])
+
+    if a.comando == "cameras":
+        print("Webcams que respondem:", listar_cameras() or "nenhuma")
+        return 0
+    if a.comando == "login":
+        yt = cfg["youtube"]
+        if not os.path.exists(yt["segredo_cliente"]):
+            print(f"Falta o arquivo {yt['segredo_cliente']} (veja o LEIA-ME, passo do Google).")
+            return 1
+        CanalYouTube(yt["segredo_cliente"], yt["token"], yt["playlist_protegidos"], log).credenciais(interativo=True)
+        print("Login feito. Agora ponha \"ligado\": true em youtube no config.json.")
+        return 0
+
+    indice = Indice(os.path.join(cfg["pasta_videos"], "indice.jsonl"))
+    envio = Envio(indice, criar_canal(cfg, log), cfg, log)
+    if a.comando == "enviar":
+        print("enviados:", envio.processar_fila())
+        return 0
+    if a.comando == "limpar":
+        print("apagados (local, YouTube):", envio.limpar())
+        return 0
+    if a.comando == "proteger":
+        achados = indice.buscar(a.alvo or "")
+        if not achados:
+            print("nenhum vídeo com", a.alvo)
+            return 1
+        for v in achados:
+            envio.proteger(v["id"])
+            print("protegido:", v["final"], v["rastreio"], v.get("youtube_id", "(ainda não enviado)"))
+        return 0
+
+    origens = [int(x) if str(x).isdigit() else x for x in (a.fonte or cfg["cameras"])]
+    fontes = [Camera(o, cfg["largura"], cfg["altura"], log) for o in origens]
+    fontes = [fontes[0]] + [f for f in fontes[1:] if f.ok]
+    if not autoteste(cfg, log, fontes):
+        return 2
+    b = Bancada(cfg, log, fontes, envio=envio)
+    recuperar_parciais(b)
+    signal.signal(signal.SIGTERM, lambda *_: b.parar.set())     # desligar pelo sistema também salva o vídeo
+    envio.iniciar()
+    from pagina import iniciar_pagina
+    iniciar_pagina(b, cfg["pagina_porta"], log)
+    log.info("bancada pronta: mostre a etiqueta para a câmera. Página: http://127.0.0.1:%d", cfg["pagina_porta"])
+    b.rodar()
+    b.envio.parar()
+    for f in fontes:
+        f.fechar()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
