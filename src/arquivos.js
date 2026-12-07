@@ -20,7 +20,8 @@ const MAX_HISTORICO = 60;
 
 // ---------- regras puras (testadas em teste/teste-arquivos.js) ----------
 const canalDe = (p) => (/tiktok/i.test(`${p.tipo || ''} ${p.origem || ''} ${p.channel || ''}`) ? 'tiktok' : 'ml');
-const contaDe = (p) => String(p.nick || '').trim();
+// conta VENDEDORA: só a impressão automática do ML grava (origem "ML <apelido>"). p.nick é o comprador, nunca usar.
+const contaDe = (p) => ((String(p.origem || '').match(/^ML (.+)$/) || [])[1] || '').trim();
 // SE: canais vazio = qualquer; contas vazio = qualquer conta do ML (conta só filtra pedidos do Mercado Livre)
 function passaSe(p, se = {}) {
   const canal = canalDe(p);

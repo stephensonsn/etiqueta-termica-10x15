@@ -99,7 +99,7 @@ export function EditorRegra({ aberto, inicial, dados, filas, salvando, onFechar,
                       <Chip key={c} ativo={r.se.contas.includes(c)} onClick={() => muda((x) => { x.se.contas = alterna(x.se.contas, c) })}>{c}</Chip>
                     ))}
                   </div>
-                : <p className='text-sm text-muted-foreground'>Nenhuma conta vista ainda nas etiquetas.</p>}
+                : <p className='text-sm text-muted-foreground'>Nenhuma conta conectada. A conta vendedora só é conhecida nas etiquetas da impressão automática do Mercado Livre (Configurações); as baixadas do site contam em qualquer conta.</p>}
             </div>
           </Passo>
 

@@ -24,13 +24,14 @@ const ev = (min) => ({ tipo: 'impressa', quando: new Date(T0 + min * 60000).toIS
 
   // 1) canal, conta e contagem com SE
   const pedidos = [
-    { id: 'A', tipo: 'envio + Danfe', origem: 'Downloads', nick: 'LLFH', impressoes: 1, eventos: [ev(10)] },
-    { id: 'A', tipo: 'envio + Danfe', origem: 'Downloads', nick: 'LLFH', impressoes: 1, eventos: [ev(20)] }, // mesmo envio
+    { id: 'A', tipo: 'envio + Danfe', origem: 'ML LLFH', nick: 'comprador1', impressoes: 1, eventos: [ev(10)] },
+    { id: 'A', tipo: 'envio + Danfe', origem: 'ML LLFH', nick: 'comprador1', impressoes: 1, eventos: [ev(20)] }, // mesmo envio
     { id: 'B', tipo: 'envio + Danfe (TikTok)', origem: 'TikTok', impressoes: 2, eventos: [ev(-120), ev(30)] }, // reimpressão
     { id: 'C', tipo: 'fiscal', impressoes: 1, eventos: [ev(15)] },
-    { id: 'E', tipo: 'envio', origem: 'Downloads', nick: 'OUTRA', impressoes: 1, impressaEm: new Date(T0 + 40 * 60000).toISOString() },
+    { id: 'E', tipo: 'envio', origem: 'ML OUTRA', nick: 'LLFH', impressoes: 1, impressaEm: new Date(T0 + 40 * 60000).toISOString() },
     { id: 'F', tipo: 'envio + Danfe (TikTok)', origem: 'TikTok', impressoes: 1, eventos: [ev(50)] },
   ];
+  assert.equal(A.contaDe(pedidos[0]), 'LLFH'); assert.equal(A.contaDe({ origem: 'Downloads', nick: 'COMPRADOR' }), '', 'apelido do comprador não é conta');
   assert.equal(A.canalDe(pedidos[2]), 'tiktok'); assert.equal(A.canalDe(pedidos[0]), 'ml');
   assert.equal(A.canalDe({ channel: 'TikTok Shop' }), 'tiktok', 'item da separação');
   const h = [T0, T0 + 3600e3];
@@ -72,7 +73,7 @@ const ev = (min) => ({ tipo: 'impressa', quando: new Date(T0 + min * 60000).toIS
   const downloads = path.join(base, 'Downloads'); fs.mkdirSync(downloads);
   fs.writeFileSync(path.join(downloads, 'cartinha_trendtoy_10x15cm.pdf'), PDF);
   let agora = seg(7, 1);
-  const lista = [{ id: 'X1', tipo: 'envio', origem: 'Downloads', nick: 'LLFH', impressoes: 1, impressaEm: new Date(agora.getTime() - 3600e3).toISOString() },
+  const lista = [{ id: 'X1', tipo: 'envio', origem: 'ML LLFH', impressoes: 1, impressaEm: new Date(agora.getTime() - 3600e3).toISOString() },
     { id: 'X2', tipo: 'envio (TikTok)', origem: 'TikTok', impressoes: 1, impressaEm: new Date(agora.getTime() - 7200e3).toISOString() }];
   const feitos = []; let falhas = 0; const esperas = []; const checks = [];
   const folha = { imprimirArquivo: async (c, nome, fila, o) => { if (falhas) { falhas--; throw new Error('lp caiu'); } feitos.push({ fila, ...o }); return { fila, copias: o.copias, trabalho: 'J-1', situacao: 'fila' }; } };
@@ -81,7 +82,7 @@ const ev = (min) => ({ tipo: 'impressa', quando: new Date(T0 + min * 60000).toIS
   let s = novo();
   let e = s.estado();
   assert.equal(e.arquivos.length, 1); assert.equal(e.regras.length, 1, 'regra padrão das 07:00');
-  assert.equal(e.regras[0].previa, 2); assert.deepEqual(e.opcoes.contas, ['LLFH', 'TRENDTOY']);
+  assert.equal(e.regras[0].previa, 2); assert.deepEqual(e.opcoes.contas, ['LLFH', 'TRENDTOY'], 'só contas vendedoras');
   await s.tique();
   assert.deepEqual(feitos, [{ fila: 'Brother', copias: 2, rascunho: true, papel: 'A4', ajustar: true }], '2 cópias A4 ajustadas, rascunho');
   s = novo(); await s.tique();
