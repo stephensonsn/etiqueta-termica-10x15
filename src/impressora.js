@@ -573,8 +573,11 @@ function gravarHistorico(forcar = false) {
     if (!fs.existsSync(path.join(DADOS, 'previa', `${p.jid}.png`))) continue; // sem a imagem não dá para reimprimir
     // interrompida no meio pela reinicialização: não reenvia sozinha (evita etiqueta dobrada)
     if (!Array.isArray(p.eventos)) p.eventos = [{ quando: p.hora, tipo: 'chegou', detalhe: p.origem || '' }]; // histórico de antes da linha do tempo
-    if (p.estado === 'enviando') { p.estado = 'erro'; p.erro = 'a ponte reiniciou durante a impressão; confira o papel e reimprima se faltou'; p.eventos.push({ quando: new Date().toISOString(), tipo: 'falhou', detalhe: p.erro }); }
-    p.repetir = false;
+    const interrompida = p.estado === 'enviando';
+    if (interrompida) { p.estado = 'erro'; p.erro = 'a ponte reiniciou durante a impressão; confira o papel e reimprima se faltou'; p.eventos.push({ quando: new Date().toISOString(), tipo: 'falhou', detalhe: p.erro }); }
+    // esperando a térmica (nunca saiu, falhou sem chegar a enviar) continua na reimpressão automática depois
+    // de reiniciar a ponte (06/12: Carla e Andreia perderam a vez quando a ponte foi atualizada)
+    p.repetir = p.repetir === true && !interrompida && p.estado === 'erro' && !p.impressoes;
     pedidos.push(p);
   }
   pedidos.sort((a, b) => (a.hora < b.hora ? 1 : -1));
