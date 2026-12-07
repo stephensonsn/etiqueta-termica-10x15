@@ -5,3 +5,4 @@ logs/
 instalar.log
 __pycache__/
 *.tmp
+instalar-*.log

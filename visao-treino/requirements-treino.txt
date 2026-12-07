@@ -10,3 +10,9 @@ pillow>=10.1
 pycocotools>=2.0
 loguru
 tabulate
+psutil
+thop
+tqdm
+tensorboard
+ninja
+# YOLOX (Apache-2.0): treinar_detector.py clona em dados/YOLOX e usa pelo caminho (o pip install dele falha no Mac)
