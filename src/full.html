@@ -77,6 +77,8 @@
   .rolo canvas { display: block; width: 100%; height: auto; background: transparent; }
   .qtd { width: 88px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; text-align: right; font-weight: 700; min-height: 40px; justify-self: end; }
   .acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
+  .rolo-cfg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto auto; grid-auto-flow: column; gap: 4px 12px; margin-top: 16px; align-items: end; }
+  .rolo-cfg select, .rolo-cfg input { width: 100%; min-height: 40px; }
 
   /* conferência */
   .conf { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
@@ -123,6 +125,7 @@
     .linha .c-cod { grid-column: 1 / -1; order: -1; }
     .linha .c-ean { grid-column: 1; }
     .avisos { grid-column: 1 / -1; }
+    .rolo-cfg { grid-template-columns: 1fr; grid-auto-flow: row; }
     .linhaconf { grid-template-columns: minmax(0, 1fr) 80px; }
     .linhaconf .c-cod { grid-column: 1 / -1; }
     .ind { padding: 12px 14px; } .ind .v { font-size: 22px; }
@@ -188,6 +191,19 @@
       <div class="card">
         <div class="card-title">Etiquetas de produto</div>
         <div class="card-sub">Uma por unidade, com o Código ML em código de barras. Cole por fora da embalagem translúcida, sem cobrir o EAN de fábrica.</div>
+        <div class="rolo-cfg">
+          <label class="rodape" for="rolo">Rolo de etiqueta</label>
+          <select id="rolo" class="qtd" style="width:auto">
+            <option value="40x25-2">40 x 25 mm · 2 colunas (padrão do ML)</option>
+            <option value="40x25-1">40 x 25 mm · 1 coluna (padrão do ML)</option>
+            <option value="10x15">Rolo 10 x 15 de envio · 10 por folha, para recortar</option>
+            <option value="estoque">Rolo do Estoque (35 x 25 · 3 colunas)</option>
+          </select>
+          <label class="rodape" for="rolo-margem">Ajuste à esquerda (mm)</label>
+          <input id="rolo-margem" class="qtd" type="number" step="0.5" min="0" max="10" inputmode="decimal">
+          <label class="rodape" for="rolo-espaco">Espaço entre colunas (mm)</label>
+          <input id="rolo-espaco" class="qtd" type="number" step="0.5" min="0" max="10" inputmode="decimal">
+        </div>
         <div class="acoes">
           <label class="rodape" for="sobra">Sobra para perdas</label>
           <select id="sobra" class="qtd" style="width:auto"><option value="0">0%</option><option value="2" selected>2%</option><option value="5">5%</option><option value="10">10%</option></select>
@@ -203,7 +219,7 @@
         <div class="card-title">Prévia</div>
         <div class="card-sub" id="previa-sub">Rolo do Estoque</div>
         <div class="rolo" style="margin-top:12px"><canvas id="previa"></canvas></div>
-        <p class="rodape" style="margin-top:12px">As medidas do rolo são as mesmas da tela Estoque. Antes do lote, imprima a linha de teste e leia com o leitor.</p>
+        <p class="rodape" style="margin-top:12px">O ML aceita a etiqueta de 40 x 25 mm: o código de barras precisa de margem branca dos lados. Antes do lote, imprima a linha de teste e leia com o leitor. Se as colunas saírem deslocadas, mude o ajuste à esquerda ou o espaço entre colunas.</p>
       </div>
     </div>
   </section>
@@ -252,7 +268,36 @@ const ler = (k, pad) => { try { return JSON.parse(localStorage.getItem(k)) ?? pa
 const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* sem armazenamento */ } };
 const num = (n) => Number(n || 0).toLocaleString('pt-BR');
 const PADRAO = { larguraMm: 35, alturaMm: 25, espacoColunasMm: 2.2, margemEsqMm: 1, colunas: 3, gapMm: 2, densidade: 8, velocidade: 4 };
-const medidas = () => ({ ...PADRAO, ...ler('sku-medidas', {}) });
+// rolo do Full (07/12/2026): 40 x 25 é o menor que o ML oferece; o rolo de 35 mm do Estoque deixa o
+// código ML sem margem branca. Cada rolo guarda o próprio ajuste fino (margem e espaço entre colunas).
+const ROLOS = {
+  '40x25-2': { larguraMm: 40, alturaMm: 25, colunas: 2, espacoColunasMm: 3, margemEsqMm: 2, gapMm: 2, densidade: 8, velocidade: 4 },
+  '40x25-1': { larguraMm: 40, alturaMm: 25, colunas: 1, espacoColunasMm: 0, margemEsqMm: 2, gapMm: 2, densidade: 8, velocidade: 4 },
+  // folha 10 x 15 (rolo de envio): 2 x 5 etiquetas de 40 x 25 com marcas de corte; a prévia mostra uma linha
+  '10x15': { larguraMm: 40, alturaMm: 25, colunas: 2, espacoColunasMm: 8, margemEsqMm: 6, gapMm: 2, densidade: 8, velocidade: 4, folha: true },
+};
+const roloAtual = () => ler('full-rolo', { tipo: '40x25-2', ajuste: {} });
+const medidas = () => {
+  const r = roloAtual();
+  const base = r.tipo === 'estoque' ? { ...PADRAO, ...ler('sku-medidas', {}) } : { ...(ROLOS[r.tipo] || ROLOS['40x25-2']) };
+  return { ...base, ...((r.ajuste || {})[r.tipo] || {}) };
+};
+function mostrarRolo() {
+  const r = roloAtual(), m = medidas();
+  $('rolo').value = r.tipo; $('rolo-margem').value = m.margemEsqMm; $('rolo-espaco').value = m.espacoColunasMm;
+  $('rolo-espaco').disabled = m.colunas < 2 || !!m.folha; $('rolo-margem').disabled = !!m.folha;
+}
+$('rolo').onchange = () => { const r = roloAtual(); r.tipo = $('rolo').value; guardar('full-rolo', r); mostrarRolo(); if (dados) desenharEtiquetas(); };
+for (const [id, campo] of [['rolo-margem', 'margemEsqMm'], ['rolo-espaco', 'espacoColunasMm']]) {
+  $(id).onchange = () => {
+    const r = roloAtual(), v = Math.max(0, Math.min(10, Number($(id).value) || 0));
+    r.ajuste = r.ajuste || {}; r.ajuste[r.tipo] = { ...(r.ajuste[r.tipo] || {}), [campo]: v };
+    guardar('full-rolo', r); mostrarRolo(); if (dados) previa();
+  };
+}
+mostrarRolo();
+// mesma conta do src/full.js (cabeNaEtiqueta): barras + 10 módulos brancos de cada lado, 2 pontos por módulo
+const semMargem = (codigoMl) => { const w = dados && dados.barras[codigoMl]; if (!w) return false; const mod = w.reduce((a, b) => a + b, 0); return (mod + 20) * 2 > Math.round(medidas().larguraMm * 8); };
 let toastT;
 function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('show'), 3500); }
 async function api(rota, corpo) {
@@ -353,7 +398,9 @@ function desenharEtiquetas() {
   $('lista-etiquetas').querySelectorAll('input').forEach((i) => {
     i.onchange = () => { const n = Math.max(0, Math.min(999, Math.floor(Number(i.value) || 0))); qtds[i.dataset.cod] = n; i.value = n; guardar(`full-qtd-${atual}`, qtds); totalEtiquetas(); };
   });
-  $('avisos-etiqueta').innerHTML = (dados.avisosEtiqueta || []).map((t) => `<div class="av alerta" style="margin-top:8px">${esc(t)}</div>`).join('') +
+  const estreita = e.itens.filter((it) => it.codigoMl && semMargem(it.codigoMl)).length;
+  $('avisos-etiqueta').innerHTML = (estreita ? `<div class="av erro" style="margin-top:8px">Este rolo tem ${String(medidas().larguraMm).replace('.', ',')} mm: o código de barras do ML fica sem a margem branca que o leitor precisa e pode sair cortado. Use o rolo 40 x 25 mm.</div>` : '') +
+    (dados.avisosEtiqueta || []).map((t) => `<div class="av alerta" style="margin-top:8px">${esc(t)}</div>`).join('') +
     (dados.analise.podeEtiquetar ? '' : '<div class="av erro" style="margin-top:8px">Há produto com erro na análise. Corrija no anúncio e importe a lista de novo.</div>');
   totalEtiquetas(); previa();
 }
@@ -370,7 +417,7 @@ function previa() {
   const m = medidas(), PM = 8, cv = $('previa'), ctx = cv.getContext('2d');
   const wCol = Math.round(m.larguraMm * PM), hEt = Math.round(m.alturaMm * PM), passo = Math.round((m.larguraMm + m.espacoColunasMm) * PM);
   cv.width = Math.round((m.margemEsqMm * 2 + m.colunas * m.larguraMm + (m.colunas - 1) * m.espacoColunasMm) * PM); cv.height = hEt;
-  $('previa-sub').textContent = `${m.larguraMm} x ${m.alturaMm} mm · ${m.colunas} coluna(s) · modelo da etiqueta do Mercado Livre`;
+  $('previa-sub').textContent = m.folha ? 'Folha 10 x 15: 10 etiquetas de 40 x 25 mm (2 por linha), recorte pelas marcas dos cantos' : `${m.larguraMm} x ${m.alturaMm} mm · ${m.colunas} coluna(s) · modelo da etiqueta do Mercado Livre`;
   const esc2 = hEt / 200, Y = { barras: 10, altBarras: 60, codigo: 76, titulo1: 106, titulo2: 120, variacao: 136, sku: 158 };
   Object.keys(Y).forEach((k) => { Y[k] = Math.round(Y[k] * esc2); });
   const sem = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');

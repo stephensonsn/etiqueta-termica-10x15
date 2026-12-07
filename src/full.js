@@ -193,9 +193,13 @@ function analisar(envio, produtosLoja = []) {
 }
 
 // ---------- etiquetas de produto (35 x 25 mm) ----------
-const LARGURA_UTIL_PONTOS = 35 * 8 - 32; // 35 mm a 203 dpi, menos 2 mm de cada lado
+// Code 128 pede margem branca de 10 módulos de cada lado para o leitor achar o começo e o fim
+// (07/12/2026: no rolo de 35 mm o código ML encostou na borda e uma coluna saiu cortada; por isso o
+// menor tamanho que o ML oferece é 40 x 25 mm)
+const ZONA_LIVRE_MODULOS = 10;
+const cabeNaEtiqueta = (cod, larguraMm) => (cod.modulos + 2 * ZONA_LIVRE_MODULOS) * 2 <= Math.round(larguraMm * 8);
 
-function etiquetas(envio, { sobraPct = 2, quantidades = {} } = {}) {
+function etiquetas(envio, { sobraPct = 2, quantidades = {}, larguraMm = 40 } = {}) {
   const lista = [], avisos = [];
   for (const it of envio.itens) {
     if (!it.codigoMl) continue;
@@ -203,7 +207,7 @@ function etiquetas(envio, { sobraPct = 2, quantidades = {} } = {}) {
     if (q <= 0) continue;
     const cod = codificar128(it.codigoMl);
     if (!provaDeLeitura(cod)) throw new Error(`a prova de leitura falhou para ${it.codigoMl}`);
-    if (cod.modulos * 2 > LARGURA_UTIL_PONTOS) avisos.push(`${it.codigoMl}: as barras não cabem em 35 mm com 0,25 mm por barra; use o rolo 50 x 25`);
+    if (!cabeNaEtiqueta(cod, larguraMm)) avisos.push(`${it.codigoMl}: na etiqueta de ${String(larguraMm).replace('.', ',')} mm o código de barras fica sem a margem branca que o leitor do Mercado Livre precisa; use o rolo 40 x 25 mm`);
     // última linha como a do ML ("SKU: ..."); sem SKU, mostra o EAN para quem confere na bancada
     const linha = it.sku ? `SKU: ${it.sku}` : it.ean ? `EAN: ${it.ean}` : '';
     for (let k = 0; k < q; k++) lista.push({ modelo: 'full', nome: it.titulo, variacao: it.variacao || '', barcode: it.codigoMl, code128: { tspl: cod.tspl, modulos: cod.modulos }, sku: linha });
@@ -331,4 +335,4 @@ function criar({ dados, log = () => {} }) {
   return { listar, ler, importar, salvar, conferir, desfazer, fecharVolume, zerarConferencia, remover, pasta };
 }
 
-module.exports = { criar, lerPreparacao, textoDoPdf, analisar, etiquetas, etiquetaVolume, codificar128, provaDeLeitura, gtinValido, CHECKLIST, CODIGO_ML };
+module.exports = { cabeNaEtiqueta, criar, lerPreparacao, textoDoPdf, analisar, etiquetas, etiquetaVolume, codificar128, provaDeLeitura, gtinValido, CHECKLIST, CODIGO_ML };

@@ -10,12 +10,15 @@ const os = require('os');
 const net = require('net');
 const plataforma = require('./plataforma');
 let siteVisto = 0; // última vez que o site do Mercado Livre procurou a impressora
-const { automacao, lojaAtiva, bleSaude, conferirPapel, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ, DADOS } = require('./impressora');
+const { aguardandoNoCanal, pausa, CANAIS, automacao, lojaAtiva, bleSaude, conferirPapel, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ, DADOS } = require('./impressora');
 const loja = require('./loja');
 loja.iniciar({ cfg, log, RAIZ: DADOS });
 const ml = require('./ml');
 ml.iniciar({ cfg, log, RAIZ: DADOS, loja });
 ml.aoSalvarConfig(() => salvarConfig({}));
+// etiquetas que chegaram com a impressão pausada e ainda não saíram
+const esperando = (canal) => aguardandoNoCanal(canal);
+const impressaoEstado = () => ({ pausa: { ...pausa() }, esperando: Object.fromEntries(CANAIS.map((c) => [c, esperando(c).length])), conferirTudo: cfg.imprimir === 'conferir' });
 const separacao = require('./separacao');
 const vendas = require('./vendas');
 const folha = require('./folha');
@@ -90,7 +93,8 @@ const produtosLoja = () => { try { return loja.estadoLoja().produtos || []; } ca
 function medidasRolo(o = {}) {
   const n = (v, min, max, pad) => (Number.isFinite(Number(v)) ? Math.min(max, Math.max(min, Number(v))) : pad);
   return { larguraMm: n(o.larguraMm, 20, 108, 35), alturaMm: n(o.alturaMm, 15, 60, 25), colunas: Math.round(n(o.colunas, 1, 3, 3)), espacoColunasMm: n(o.espacoColunasMm, 0, 10, 2.2),
-    margemEsqMm: n(o.margemEsqMm, 0, 10, 1), gapMm: n(o.gapMm, 0, 10, 2), densidade: Math.round(n(o.densidade, 1, 15, 8)), velocidade: Math.round(n(o.velocidade, 1, 6, 4)) };
+    margemEsqMm: n(o.margemEsqMm, 0, 10, 1), gapMm: n(o.gapMm, 0, 10, 2), densidade: Math.round(n(o.densidade, 1, 15, 8)), velocidade: Math.round(n(o.velocidade, 1, 6, 4)),
+    folha: o.folha === true };
 }
 function pendencias() {
   const out = [...cancelados.pendencias()]; // cancelado depois de impresso vem primeiro: a etiqueta não pode sair
@@ -219,7 +223,7 @@ const servidor = http.createServer(async (req, res) => {
       const host = (req.headers.host || '').toLowerCase();
       const proprio = [`127.0.0.1:${cfg.porta}`, `localhost:${cfg.porta}`];
       // a extensão do Chrome (ícone de pendências) só pode ler e avisar pendências; o resto é só do painel
-      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso' || rota === '/api/ml/impressos' || rota === '/api/automacao/abertos' || rota === '/api/ml/compradores' || rota === '/api/produtos/medidas' || rota === '/api/tiktok/robo-log' || rota === '/api/tiktok/robo-imprimir' || rota === '/api/cancelados');
+      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota.startsWith('/api/impressao') || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso' || rota === '/api/ml/impressos' || rota === '/api/automacao/abertos' || rota === '/api/ml/compradores' || rota === '/api/produtos/medidas' || rota === '/api/tiktok/robo-log' || rota === '/api/tiktok/robo-imprimir' || rota === '/api/cancelados');
       if (!proprio.includes(host) || (origem && !daExtensao && !proprio.map((x) => `http://${x}`).includes(origem))) {
         res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('acesso negado');
       }
@@ -327,6 +331,8 @@ const servidor = http.createServer(async (req, res) => {
       }
       if (req.method === 'GET' && rota === '/api/ml') return json(ml.estadoMl());
       if (req.method === 'GET' && rota === '/api/pendencias') return json({ pendencias: pendencias() });
+      // pausa da impressão automática por canal (ícone da extensão e Fila de impressão)
+      if (req.method === 'GET' && rota === '/api/impressao') return json(impressaoEstado());
       if (req.method === 'GET' && rota === '/api/saude/detalhe') return json(watchdog.detalhe());
       if (req.method === 'GET' && rota === '/api/pendencias-fiscais') return json(pendenciasFiscais());
       // robô do TikTok sem aba: pedidos de impressão à mão (por rastreio), entregues uma vez só
@@ -429,6 +435,15 @@ const servidor = http.createServer(async (req, res) => {
       if (req.method === 'POST') {
         const txt = await corpo(req);
         try {
+          if (rota === '/api/impressao') { const b = JSON.parse(txt || '{}'); salvarConfig({ pausa: b.pausa || {} }); return json(impressaoEstado()); }
+          if (rota === '/api/impressao/imprimir-esperando') {
+            const { canal } = JSON.parse(txt || '{}');
+            if (!CANAIS.includes(canal)) return json({ erro: 'canal desconhecido' }, 400);
+            const lista = esperando(canal).reverse(); // ordem de chegada
+            let n = 0;
+            for (const p of lista) { try { await imprimirPedido(p.jid); n++; } catch (e) { log(`ERRO ao imprimir ${p.id} (esperando ${canal}): ${e.message}`); } }
+            return json({ impressas: n, ...impressaoEstado() });
+          }
           if (rota === '/api/config') { const r = salvarConfig(JSON.parse(txt || '{}')); aplicarAutomacao(); return json(r); }
           // pulso da extensão a cada minuto: prova que o caminho Chrome -> ponte funciona; leva o estado
           // da automação do TikTok e os pedidos travados por dado fiscal. A resposta devolve o que a
@@ -574,9 +589,9 @@ const servidor = http.createServer(async (req, res) => {
               if (!an.podeEtiquetar && !b.mesmoComErro) return json({ erro: 'há produto com erro na análise; corrija antes de etiquetar' }, 400);
               const quantidades = {};
               for (const [k, v] of Object.entries(b.quantidades || {})) quantidades[String(k)] = Math.max(0, Math.min(999, Math.floor(Number(v) || 0)));
-              let { etiquetas: lista, avisos } = full.etiquetas(e, { sobraPct: Number(b.sobra ?? 2), quantidades });
+              let { etiquetas: lista, avisos } = full.etiquetas(e, { sobraPct: Number(b.sobra ?? 2), quantidades, larguraMm: medidasRolo(b.opts).larguraMm });
               if (b.so) lista = lista.filter((x) => x.barcode === String(b.so));
-              if (b.teste) lista = lista.slice(0, medidasRolo(b.opts).colunas);
+              if (b.teste) lista = lista.slice(0, medidasRolo(b.opts).folha ? 10 : medidasRolo(b.opts).colunas);
               if (!lista.length) return json({ erro: 'nenhuma etiqueta para imprimir' }, 400);
               const n = await imprimirLista(lista);
               log(`Full: envio ${e.id}: ${n} etiqueta(s) de produto${b.teste ? ' (teste)' : ''}`);

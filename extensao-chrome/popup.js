@@ -70,7 +70,7 @@ async function desenharTikTok() {
   const robo = !lig || !ttRobo ? '' : ttRobo.saude === 'ok' && Date.now() - (Number(ttRobo.em) || 0) < 3 * 60 * 1000
     ? ` Robô sem aba: em dia (última conferência ${hm(ttRobo.em)}).`
     : ttRobo.saude === 'falhou' ? ` Robô sem aba parado: ${ttRobo.motivo || 'sem resposta do TikTok'}; a aba faz tudo.` : '';
-  est.textContent = (lig ? 'Ligada: emite a nota e imprime os pedidos novos, na aba do grupo Automação.' : 'Desligada: não emite nota nem imprime.') + robo;
+  est.textContent = (lig ? 'Ligada: emite a nota e manda a etiqueta para a impressão, na aba do grupo Automação.' : 'Desligada: não emite nota nem manda etiqueta.') + robo;
   bt.textContent = lig ? 'Desligar' : 'Ligar';
   bt.classList.add(lig ? 'desl' : 'prim');
   bt.onclick = async () => {
@@ -111,7 +111,7 @@ async function desenharMl() {
   const bt = document.getElementById('mlBotao');
   bt.hidden = acesso;
   document.getElementById('mlEstado').textContent = acesso
-    ? 'Ligada: emite a nota e imprime as etiquetas prontas, na aba do grupo Automação.'
+    ? 'Ligada: emite a nota e manda as etiquetas prontas para a impressão, na aba do grupo Automação.'
     : 'A extensão está sem acesso ao Mercado Livre: nada é emitido nem impresso.';
   bt.onclick = async () => {
     let ok = false;
@@ -122,3 +122,77 @@ async function desenharMl() {
 }
 try { chrome.storage.onChanged.addListener((m, a) => { if (a === 'local' && m.mlAuto) desenharMl(); }); } catch (_) { /* nada */ }
 desenharMl();
+
+// ---------- Impressão automática por canal (07/12/2026) ----------
+// Pausar = só a impressão: a etiqueta chega (e a nota é emitida), mas espera na Fila de impressão.
+// Retomar não imprime as que esperaram: o botão "Imprimir as N" faz isso quando a pessoa quiser.
+const CANAIS = [['mercadoLivre', 'Mercado Livre'], ['tiktok', 'TikTok'], ['shopee', 'Shopee']];
+let impEstado = null, impOcupado = false;
+async function impApi(metodo, rota, corpo) {
+  const r = await fetch(APP + rota, { method: metodo, cache: 'no-store', headers: corpo ? { 'content-type': 'application/json' } : {}, body: corpo ? JSON.stringify(corpo) : undefined });
+  if (!r.ok) throw new Error(`a ponte respondeu ${r.status}`);
+  return r.json();
+}
+function desenharImpressao() {
+  const sec = document.getElementById('impressao'), ul = document.getElementById('canais');
+  const resumo = document.getElementById('impResumo'), tudo = document.getElementById('impTudo');
+  sec.classList.toggle('fora', !impEstado);
+  if (!impEstado) {
+    resumo.textContent = 'A ponte não respondeu: não dá para pausar daqui agora.';
+    tudo.disabled = true;
+    ul.replaceChildren(...CANAIS.map(([, nome]) => linhaCanal(nome, null, 0)));
+    return;
+  }
+  const { pausa, esperando, conferirTudo } = impEstado;
+  const nPaus = CANAIS.filter(([c]) => pausa[c]).length;
+  const nEsp = CANAIS.reduce((a, [c]) => a + (esperando[c] || 0), 0);
+  resumo.textContent = conferirTudo ? 'A Fila está em "Conferir antes": nada sai sozinho.'
+    : nPaus === 0 ? 'Imprimindo sozinha nos 3 canais.'
+    : nPaus === 3 ? `Pausada nos 3 canais${nEsp ? ` · ${nEsp} esperando` : ''}.`
+    : `Parcial: ${nPaus} de 3 pausado(s)${nEsp ? ` · ${nEsp} esperando` : ''}.`;
+  tudo.disabled = impOcupado;
+  tudo.textContent = nPaus === 3 ? 'Retomar tudo' : 'Pausar tudo';
+  tudo.className = nPaus === 3 ? 'retomar' : 'pausar';
+  tudo.onclick = () => mudarPausa(Object.fromEntries(CANAIS.map(([c]) => [c, nPaus !== 3])));
+  ul.replaceChildren(...CANAIS.map(([c, nome]) => linhaCanal(nome, c, esperando[c] || 0)));
+}
+function linhaCanal(nome, canal, esperam) {
+  const li = document.createElement('li');
+  const pausado = !!(canal && impEstado && impEstado.pausa[canal]);
+  li.className = 'canal' + (pausado ? ' pausado' : '');
+  const n = document.createElement('span'); n.className = 'canal-nome'; n.textContent = nome;
+  const est = document.createElement('span'); est.className = 'canal-est';
+  est.textContent = !canal ? 'Sem resposta da ponte' : pausado ? `Pausado${esperam ? ` · ${esperam} esperando na fila` : ': guarda na fila'}` : `Imprime sozinho${esperam ? ` · ${esperam} na fila` : ''}`;
+  const chave = document.createElement('button');
+  chave.type = 'button'; chave.className = 'chave'; chave.setAttribute('role', 'switch');
+  chave.setAttribute('aria-checked', String(!!canal && !pausado));
+  chave.setAttribute('aria-label', `Impressão automática do ${nome}: ${pausado ? 'pausada' : 'ligada'}`);
+  chave.disabled = !canal || impOcupado;
+  chave.onclick = () => mudarPausa({ [canal]: !pausado });
+  li.append(n, chave, est);
+  if (canal && esperam > 0) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'imprimir-n'; b.disabled = impOcupado;
+    b.textContent = `Imprimir as ${esperam} que esperam`;
+    b.onclick = async () => {
+      if (!confirm(`Imprimir agora as ${esperam} etiqueta(s) do ${nome} que estão esperando?`)) return;
+      impOcupado = true; desenharImpressao();
+      try { impEstado = await impApi('POST', '/api/impressao/imprimir-esperando', { canal }); } catch (_) { /* mostra o que a ponte disser na próxima volta */ }
+      impOcupado = false; desenharImpressao();
+    };
+    li.append(b);
+  }
+  return li;
+}
+async function mudarPausa(pausa) {
+  impOcupado = true; desenharImpressao();
+  try { impEstado = await impApi('POST', '/api/impressao', { pausa }); } catch (_) { impEstado = null; }
+  impOcupado = false; desenharImpressao();
+}
+async function lerImpressao() {
+  if (impOcupado) return;
+  try { impEstado = await impApi('GET', '/api/impressao'); } catch (_) { impEstado = null; }
+  desenharImpressao();
+}
+lerImpressao();
+setInterval(lerImpressao, 5000);

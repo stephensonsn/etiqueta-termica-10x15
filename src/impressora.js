@@ -48,6 +48,23 @@ function automacao() {
 }
 const lojaAtiva = (loja) => { const a = automacao(); return !!(a.ligado && a.lojas[loja]); };
 
+// Pausa da impressão por canal (07/12/2026): a etiqueta continua chegando (e a nota sendo emitida),
+// mas fica "aguardando" na Fila de impressão até alguém mandar imprimir. Ao retomar, só as novas saem
+// sozinhas; as que esperaram continuam na fila. Impressão manual nunca é barrada.
+const CANAIS = ['mercadoLivre', 'tiktok', 'shopee'];
+function pausa() {
+  const atual = cfg.pausa && typeof cfg.pausa === 'object' ? cfg.pausa : {};
+  cfg.pausa = Object.fromEntries(CANAIS.map((c) => [c, atual[c] === true]));
+  return cfg.pausa;
+}
+function canalDe(origem, et = {}) {
+  const t = `${et.tipo || ''} ${et.id || ''} ${origem || ''}`;
+  if (/tiktok/i.test(t)) return 'tiktok';
+  if (/shopee/i.test(t)) return 'shopee';
+  return 'mercadoLivre';
+}
+const pausado = (canal) => !!pausa()[canal];
+
 const LIMITES = {
   deslocXmm: [-20, 20], deslocYmm: [-30, 30], densidade: [0, 15], velocidade: [2, 8],
   gapMm: [0, 10], offsetMm: [0, 10], faixaLinhas: [0, 1198],
@@ -67,6 +84,13 @@ function salvarConfig(novo) {
   if (typeof novo.impressoraFolha === 'string') cfg.impressoraFolha = novo.impressoraFolha.slice(0, 120);
   if (typeof novo.configurado === 'boolean') cfg.configurado = novo.configurado;
   if (typeof novo.limparDownloads === 'boolean') cfg.limparDownloads = novo.limparDownloads;
+  if (novo.pausa && typeof novo.pausa === 'object') {
+    const atual = pausa();
+    for (const c of CANAIS) if (typeof novo.pausa[c] === 'boolean' && novo.pausa[c] !== atual[c]) {
+      atual[c] = novo.pausa[c];
+      log(`impressão automática ${atual[c] ? 'pausada' : 'retomada'}: ${c}`);
+    }
+  }
   // impressão automática por loja (Configurações): chave geral + Mercado Livre e TikTok
   if (novo.automacao && typeof novo.automacao === 'object') {
     const a = novo.automacao;
@@ -637,7 +661,7 @@ let gravacaoAgendada = false;
 
 function registrar(id, tipo, origem, img) {
   const jid = `${carimbo()}-${++seq}`;
-  const p = { jid, id, tipo, origem, hora: new Date().toISOString(), estado: 'aguardando', erro: '', impressoes: 0 };
+  const p = { jid, id, tipo, origem, canal: canalDe(origem, { id, tipo }), hora: new Date().toISOString(), estado: 'aguardando', erro: '', impressoes: 0 };
   evento(p, 'chegou', origem);
   fs.writeFileSync(path.join(DADOS, 'previa', `${jid}.png`), paraPng(img));
   pedidos.unshift(p);
@@ -670,7 +694,7 @@ async function imprimirPedido(jid) {
   } catch (e) {
     p.estado = 'erro'; p.erro = e.message;
     evento(p, 'falhou', e.message);
-    if (cfg.imprimir === 'direto') p.repetir = true;
+    if (cfg.imprimir === 'direto' && !pausado(p.canal || canalDe(p.origem, p))) p.repetir = true;
     throw e;
   }
   return p;
@@ -809,7 +833,9 @@ async function receberZpl(zpl, { origem = 'manual', imprimir = cfg.imprimir === 
       if (rem) p.remetente = rem;
       feitos.push(p);
       // fluxo contínuo: a etiqueta entra na fila de impressão e a próxima já começa a ser montada
-      if (imprimir) impressoes.push(naFilaDeImpressao(() => imprimirPedido(p.jid)).catch((err) => { p.repetir = true; log(`ERRO ao imprimir ${id}: ${err.message} (vai tentar de novo sozinho)`); }));
+      const sai = imprimir && !pausado(p.canal);
+      if (imprimir && !sai) { evento(p, 'pausada', `impressão automática pausada (${p.canal})`); log(`pausado (${p.canal}): envio ${id} guardado na fila`); }
+      if (sai) impressoes.push(naFilaDeImpressao(() => imprimirPedido(p.jid)).catch((err) => { p.repetir = true; log(`ERRO ao imprimir ${id}: ${err.message} (vai tentar de novo sozinho)`); }));
     }
     log(`${imprimir ? 'na fila de impressão' : 'aguardando conferência'}: envio ${id} via ${origem} (${etiquetas.map((e) => e.tipo).join(', ')})`);
     await new Promise((ok) => setImmediate(ok)); // deixa a impressão andar entre uma montagem e outra
@@ -1015,7 +1041,7 @@ function escolherReenvio(lista, agora = Date.now()) {
 let repetindo = false;
 setInterval(async () => {
   if (repetindo || cfg.imprimir !== 'direto') return;
-  const { imprimir, descartar } = escolherReenvio(pedidos);
+  const { imprimir, descartar } = escolherReenvio(pedidos.filter((p) => !pausado(p.canal || canalDe(p.origem, p))));
   if (!imprimir.length && !descartar.length) return;
   if (!conexoesDisponiveis().length) return;
   repetindo = true;
@@ -1158,4 +1184,6 @@ async function receberArquivosTikTok(arquivos) {
   return { arquivos: lista.length, etiquetas: n };
 }
 
-module.exports = { remetenteDe, escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleTem, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };
+// fila sem montar o estado inteiro (o ícone da extensão consulta a cada 5 s)
+const aguardandoNoCanal = (canal) => pedidos.filter((p) => p.estado === 'aguardando' && (p.canal || canalDe(p.origem, p)) === canal);
+module.exports = { aguardandoNoCanal, pausa, canalDe, pausado, CANAIS, remetenteDe, escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleTem, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };

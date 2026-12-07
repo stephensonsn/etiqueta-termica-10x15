@@ -29,10 +29,41 @@
   nav a:hover { background: #F8FAFC; border-color: #CBD5E1; }
   nav a:focus-visible { outline: 2px solid #2563EB; outline-offset: 2px; }
   nav svg { width: 16px; height: 16px; flex: none; stroke: #2563EB; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  /* impressão automática por canal (07/12/2026): verde = imprimindo, laranja = pausado */
+  .imp { padding: 12px 14px; border-bottom: 1px solid #E2E8F0; }
+  .imp-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .imp-topo strong { display: block; }
+  .imp-sub { color: #64748B; font-size: 12px; }
+  .imp-topo button { flex: 0 0 auto; min-width: 112px; min-height: 36px; }
+  .imp-topo button.pausar { background: #FFF7ED; border-color: #FED7AA; color: #C2410C; }
+  .imp-topo button.retomar { background: #16A34A; border-color: #16A34A; color: #fff; }
+  .canais { list-style: none; margin: 10px 0 0; padding: 0; max-height: none; overflow: visible; display: grid; gap: 6px; }
+  .canal { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; min-height: 44px; padding: 8px 10px; border: 1px solid #E2E8F0; border-radius: 8px; border-bottom: 1px solid #E2E8F0; }
+  .canal.pausado { background: #FFF7ED; border-color: #FED7AA; }
+  .canal-nome { font-weight: 600; }
+  .canal-est { grid-column: 1; color: #64748B; font-size: 12px; }
+  .canal.pausado .canal-est { color: #C2410C; }
+  .canal .imprimir-n { grid-column: 1 / -1; justify-self: start; flex: none; padding: 4px 10px; font-size: 12px; color: #2563EB; border-color: #BFDBFE; background: #EFF6FF; }
+  .chave { grid-row: 1 / span 2; grid-column: 2; flex: none; position: relative; width: 44px; height: 26px; padding: 0; border-radius: 999px; border: 0; background: #F97316; cursor: pointer; transition: background .15s; }
+  .chave::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+  .chave[aria-checked="true"] { background: #16A34A; }
+  .chave[aria-checked="true"]::after { transform: translateX(18px); }
+  .chave:focus-visible, .imp button:focus-visible { outline: 2px solid #2563EB; outline-offset: 2px; }
+  .chave:disabled { opacity: .45; cursor: not-allowed; }
+  .imp.fora .canais { opacity: .6; }
+  .selo.laranja { background: #FFEDD5; color: #C2410C; }
+  @media (prefers-reduced-motion: reduce) { .chave, .chave::after { transition: none; } }
 </style>
 </head>
 <body>
 <header><h1>Etiqueta Térmica 10x15</h1><span id="selo" class="selo ok">Tudo certo</span></header>
+<section id="impressao" class="imp" aria-labelledby="imp-titulo">
+  <div class="imp-topo">
+    <div><strong id="imp-titulo">Impressão automática</strong><span id="impResumo" class="imp-sub">Conferindo a ponte…</span></div>
+    <button id="impTudo" type="button" disabled>Pausar tudo</button>
+  </div>
+  <ul class="canais" id="canais" aria-label="Impressão automática por canal"></ul>
+</section>
 <nav aria-label="Menu da ponte">
   <a data-ir="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/></svg>Início</a>
   <a data-ir="/fila"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg>Fila de impressão</a>
@@ -42,11 +73,11 @@
   <a data-ir="/impressora"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Impressora</a>
 </nav>
 <section id="tiktok" class="tt">
-  <div class="tt-linha"><div><strong>Impressão automática do TikTok</strong><div id="ttEstado" class="tt-estado"></div></div><button id="ttBotao" type="button"></button></div>
+  <div class="tt-linha"><div><strong>Emissão automática do TikTok</strong><div id="ttEstado" class="tt-estado"></div></div><button id="ttBotao" type="button"></button></div>
   <button id="ttMonitor" type="button" class="monitor">Abrir monitor de status</button>
 </section>
 <section id="ml" class="tt" hidden>
-  <div class="tt-linha"><div><strong>Impressão automática do Mercado Livre</strong><div id="mlEstado" class="tt-estado"></div></div><button id="mlBotao" type="button" class="prim" hidden>Permitir</button></div>
+  <div class="tt-linha"><div><strong>Emissão automática do Mercado Livre</strong><div id="mlEstado" class="tt-estado"></div></div><button id="mlBotao" type="button" class="prim" hidden>Permitir</button></div>
 </section>
 <ul id="lista"></ul>
 <div id="vazio" class="vazio" hidden>Nenhuma pendência. As etiquetas estão saindo normalmente.</div>

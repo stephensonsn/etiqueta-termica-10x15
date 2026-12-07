@@ -955,17 +955,43 @@ function paraTsplSku(etiquetas, opts = {}) {
     let corte = txt.lastIndexOf(' ', max); if (corte < max / 2) corte = max;
     return [txt.slice(0, corte).trim(), txt.slice(corte).trim().slice(0, max)];
   };
-  function desenharFull(cmds, col, et, codigo) {
+  function desenharFull(cmds, col, et, codigo, oy = 0) {
     const xb = col + Math.round((wCol - et.code128.modulos * 2) / 2);
-    cmds.push(`BARCODE ${xb},${FY.barras},"128M",${FY.altBarras},0,0,2,2,"${et.code128.tspl}"`);
+    cmds.push(`BARCODE ${xb},${FY.barras + oy},"128M",${FY.altBarras},0,0,2,2,"${et.code128.tspl}"`);
     const [cw] = FONTE_TSPL[3];
     const xc = col + Math.max(8, Math.round((wCol - codigo.length * cw) / 2));
-    cmds.push(`TEXT ${xc},${FY.codigo},"3",0,1,1,"${codigo}"`, `TEXT ${xc + 1},${FY.codigo},"3",0,1,1,"${codigo}"`);
+    cmds.push(`TEXT ${xc},${FY.codigo + oy},"3",0,1,1,"${codigo}"`, `TEXT ${xc + 1},${FY.codigo + oy},"3",0,1,1,"${codigo}"`);
     const [l1, l2] = duasLinhas(limparFull(et.nome || 'Produto'), Math.floor((wCol - 16) / FONTE_TSPL[1][0]));
-    esq(cmds, col, FY.titulo1, 1, l1);
-    if (l2) esq(cmds, col, FY.titulo2, 1, l2);
-    if (et.variacao) esq(cmds, col, FY.variacao, 1, limparFull(et.variacao), true);
-    if (et.sku) esq(cmds, col, et.variacao ? FY.sku : FY.variacao + 6, 1, limparFull(et.sku));
+    esq(cmds, col, FY.titulo1 + oy, 1, l1);
+    if (l2) esq(cmds, col, FY.titulo2 + oy, 1, l2);
+    if (et.variacao) esq(cmds, col, FY.variacao + oy, 1, limparFull(et.variacao), true);
+    if (et.sku) esq(cmds, col, et.variacao ? FY.sku + oy : FY.variacao + 6 + oy, 1, limparFull(et.sku));
+  }
+
+  // Folha 10 x 15 para recortar (07/12/2026): enquanto não chega o rolo 40 x 25, as etiquetas do Full
+  // saem no rolo de envio que já está na impressora, 2 colunas x 5 linhas por folha. Cada etiqueta de
+  // 40 x 25 mm fica no meio de uma célula de 48 x 29 mm, com marcas só nos cantos para guiar a tesoura
+  // (linha inteira perto do código de barras poderia ser lida como barra).
+  if (opts.folha) {
+    const CEL_W = 48 * PM, CEL_H = 29 * PM, COLS = 2, LINS = 5;
+    const ox = Math.round((100 * PM - COLS * CEL_W) / 2), oy0 = Math.round((150 * PM - LINS * CEL_H) / 2);
+    const marca = 3 * PM;
+    const out = ['\r\n'.repeat(1024) + 'SIZE 100 mm,150 mm', `GAP ${gapMm} mm,0 mm`, 'REFERENCE 0,0', 'DIRECTION 0', 'OFFSET 0 mm', `DENSITY ${densidade}`, `SPEED ${velocidade}`];
+    const porFolha = COLS * LINS;
+    for (let i = 0; i < etiquetas.length; i += porFolha) {
+      out.push('CLS');
+      etiquetas.slice(i, i + porFolha).forEach((et, k) => {
+        const cx = ox + (k % COLS) * CEL_W, cy = oy0 + Math.floor(k / COLS) * CEL_H;
+        // marcas de corte nos 4 cantos da célula (L de 3 mm, 2 pontos de espessura)
+        for (const [x, y, dx, dy] of [[cx, cy, 1, 1], [cx + CEL_W, cy, -1, 1], [cx, cy + CEL_H, 1, -1], [cx + CEL_W, cy + CEL_H, -1, -1]]) {
+          out.push(`BAR ${dx > 0 ? x : x - marca},${dy > 0 ? y : y - 2},${marca},2`, `BAR ${dx > 0 ? x : x - 2},${dy > 0 ? y : y - marca},2,${marca}`);
+        }
+        const codigo = String(et.barcode || '').replace(/[^\x20-\x7e]/g, '').replace(/"/g, '');
+        if (et.code128 && /^[!0-9A-Za-z]+$/.test(et.code128.tspl)) desenharFull(out, cx + Math.round((CEL_W - wCol) / 2), et, codigo, cy + Math.round((CEL_H - hEt) / 2));
+      });
+      out.push('PRINT 1,1');
+    }
+    return Buffer.from(out.join('\r\n') + '\r\n', 'latin1');
   }
 
   const cmds = [

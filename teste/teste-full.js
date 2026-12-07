@@ -94,6 +94,18 @@ function listaSintetica(itens, frete = '11112222') {
   const sob = full.etiquetas(lido, { sobraPct: 0, quantidades: { AAAA11111: 1, BBBB22222: 0 } });
   assert.strictEqual(sob.etiquetas.length, 2, 'quantidade escolhida por produto vale mais que a sobra');
   console.log('ok etiqueta Full: modelo do ML, sobra e quantidade por produto');
+  // rolo de 35 mm: aviso de margem branca; 40 mm: sem aviso
+  assert.ok(full.etiquetas(lido, { sobraPct: 0, larguraMm: 35 }).avisos.length === 3, '35 mm avisa: o código fica sem margem branca');
+  assert.strictEqual(full.etiquetas(lido, { sobraPct: 0, larguraMm: 40 }).avisos.length, 0);
+  // folha 10 x 15 para recortar: 10 por folha, marcas nos cantos
+  const folha = paraTsplSku(Array.from({ length: 12 }, () => etiquetas[0]), { larguraMm: 40, alturaMm: 25, folha: true }).toString('latin1');
+  assert.ok(folha.includes('SIZE 100 mm,150 mm'));
+  assert.strictEqual((folha.match(/PRINT 1,1/g) || []).length, 2, '12 etiquetas = 2 folhas');
+  assert.strictEqual((folha.match(/BARCODE /g) || []).length, 12);
+  assert.strictEqual((folha.match(/^BAR /gm) || []).length, 12 * 8, '4 cantos em L por etiqueta');
+  const ys = [...folha.matchAll(/BARCODE \d+,(\d+),/g)].slice(0, 10).map((m) => Number(m[1]));
+  assert.strictEqual(new Set(ys).size, 5, '5 linhas por folha');
+  console.log('ok folha 10x15 para recortar e aviso de rolo estreito');
 
   // ---- envio salvo, conferência e volumes ----
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'full-teste-'));
