@@ -242,4 +242,15 @@ function estado() {
 }
 const pendencias = () => (cfg.mlEtiquetas && cfg.mlEtiquetas.ligado ? dados.pendencias : []);
 
-module.exports = { fiscais, urlAnuncio, iniciar, urlAutorizacao, adicionarConta, adicionarComTokens, salvarConfig, estado, pendencias, rodada };
+// fotos de um anúncio da loja (07/12/2026), para o catálogo da visão da bancada (visao-treino/buscar_referencias.py).
+// Só leitura, pela API oficial com a conta conectada; a página pública do anúncio recusa robôs.
+async function fotosDoAnuncio(id) {
+  const m = String(id || '').toUpperCase().replace('-', '').match(/^(ML[A-Z]\d{6,14})$/);
+  if (!m) throw Object.assign(new Error('anúncio inválido'), { definitivo: true });
+  const contas = (cfg && cfg.mlEtiquetas && cfg.mlEtiquetas.contas) || [];
+  if (!contas.length) throw Object.assign(new Error('nenhuma conta do Mercado Livre conectada'), { definitivo: true });
+  const j = await chamar(contas[0], `/items/${m[1]}?attributes=id,title,pictures`);
+  return { id: j.id, titulo: j.title || '', fotos: (j.pictures || []).map((f) => f.secure_url || f.url).filter(Boolean).slice(0, 12) };
+}
+
+module.exports = { fotosDoAnuncio, fiscais, urlAnuncio, iniciar, urlAutorizacao, adicionarConta, adicionarComTokens, salvarConfig, estado, pendencias, rodada };

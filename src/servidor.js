@@ -332,6 +332,10 @@ const servidor = http.createServer(async (req, res) => {
         if (cap.length) fs.appendFileSync(path.join(pasta, 'robo-tiktok-captura.jsonl'), cap.join('\n') + '\n');
         return json({ ok: true });
       }
+      if (req.method === 'GET' && rota === '/api/ml/fotos') {   // fotos do anúncio para o catálogo da visão (só leitura)
+        try { return json(await mlEtiquetas.fotosDoAnuncio(new URL(req.url, 'http://x').searchParams.get('item'))); }
+        catch (e) { return json({ erro: e.message }, e.definitivo ? 400 : 502); }
+      }
       if (req.method === 'GET' && rota === '/api/cancelados') return json({ cancelados: cancelados.todos() });
       if (req.method === 'POST' && rota === '/api/cancelados') {
         // o robô do TikTok avisa os pedidos cancelados depois de a etiqueta sair (o fetch do fundo da extensão vai sem Origin)

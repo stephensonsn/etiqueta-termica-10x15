@@ -25,6 +25,7 @@ import cv2
 import leitor
 from cameras import Camera, listar_cameras, montar
 from cena import Cena
+from visao import Visao
 from comum import carregar_config, iniciar_log
 from gravador import Gravador, codificador, desenhar_caixas, ffmpeg_exe
 from indice import Indice, sha256
@@ -65,7 +66,7 @@ def criar_canal(cfg, log):
 
 
 class Bancada:
-    def __init__(self, cfg, log, fontes, envio=None, relogio=time.time, cena=None, mac=None):
+    def __init__(self, cfg, log, fontes, envio=None, relogio=time.time, cena=None, mac=None, visao=None):
         self.cfg, self.log, self.fontes, self.relogio = cfg, log, fontes, relogio
         self.mac = mac                      # cliente da ponte do Mac (lote do dia, login, embalado); None = sem Mac
         self.eventos = []                   # bipes e avisos para a página: (instante, tipo, texto)
@@ -74,6 +75,7 @@ class Bancada:
             envio = Envio(indice, criar_canal(cfg, log), cfg, log)
         self.envio, self.indice = envio, envio.indice
         self.cena = cena or Cena(log)
+        self.visao = visao or Visao(cfg, log)       # produtos na bancada; sem modelos fica desligada
         self.maquina = Maquina(cfg["fim_automatico_seg"], cfg["duracao_maxima_seg"], cfg["zona_limiar"])
         self.gravador = None
         self._fechando = []
@@ -105,6 +107,9 @@ class Bancada:
             "inicio": g.inicio if g else 0,
             "operador": self.operador(),
             "eventos": self.eventos[-10:],
+            "visao": self.visao.ligada,
+            "conferencia": self.visao.parcial() if g else [],
+            "alertas_visao": self.visao.alertas() if g else [],
             "cameras": len(self.fontes),
             "segundos": int(agora - g.inicio) if g else 0,
             "marcas": g.marcas if g else [],
@@ -135,6 +140,7 @@ class Bancada:
         else:
                 self._evento("lida" if info.get("no_lote", True) is not False else "fora_lote",
                          info["final"] if info.get("no_lote", True) is not False else f"{info['final']} não está no lote de hoje")
+        self.visao.novo_pedido(info)
         self.gravador = Gravador(self.cfg["pasta_videos"], self.cfg["largura"], self.cfg["altura"],
                                  self.cfg["fps_gravacao"], self.cfg.get("loja", ""), self.log)
         caminho = self.gravador.abrir(info, agora)
@@ -146,6 +152,12 @@ class Bancada:
         grav, self.gravador = self.gravador, None
         if not grav:
             return
+        conferencia = self.visao.fechar()
+        if conferencia:
+            self.log.info("conferência de %s: %s", g.info["final"], "; ".join(conferencia))
+            if self.visao.avisa(conferencia):
+                g.marcas.append((round(agora - g.inicio, 1), "Conferência: " + "; ".join(conferencia)))
+                self._evento("conferencia", f"{g.info['final']}: " + "; ".join(conferencia))
 
         def fechar():
             arquivo = grav.fechar()
@@ -156,7 +168,7 @@ class Bancada:
                 "id": os.path.splitext(os.path.basename(arquivo))[0],
                 "arquivo": arquivo, **g.info,
                 "inicio": g.inicio, "fim": agora, "duracao": round(agora - g.inicio, 1),
-                "marcas": g.marcas, "motivo": motivo,
+                "marcas": g.marcas, "motivo": motivo, "conferencia": conferencia,
                 "sha256": sha256(arquivo), "tamanho": os.path.getsize(arquivo),
             }
             self.indice.adicionar(item)
@@ -201,10 +213,11 @@ class Bancada:
                         if caixas:                          # some 0,6 s depois que a etiqueta sai da câmera
                             self._caixas, self._caixas_ate = caixas, agora + 0.6
             obs = self.ultima_obs = self.cena.analisar(principal, agora)
+            self.visao.enviar(principal)
         self._aplicar(self.maquina.passo(agora, etiquetas, obs), agora)
 
         quadro = montar(principal, quadros[1] if len(quadros) > 1 else None, self.cfg["largura"], self.cfg["altura"])
-        caixas = self._caixas if agora < self._caixas_ate else []
+        caixas = (self._caixas if agora < self._caixas_ate else []) + (self.visao.caixas() if self.visao.ligada else [])
         if self.gravador and self.maquina.atual:
             self.gravador.escrever(quadro, agora, self.maquina.atual.marcas, caixas)
         if agora >= self._prox_previa:
@@ -233,6 +246,7 @@ class Bancada:
         return tela
 
     def encerrar(self):
+        self.visao.parar.set()
         self._aplicar(self.maquina.encerrar(self.relogio()), self.relogio())
         for f in self._fechando:
             f.join(timeout=320)

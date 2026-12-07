@@ -1,0 +1,7 @@
+.venv/
+dados/
+saida/
+logs/
+instalar.log
+__pycache__/
+*.tmp

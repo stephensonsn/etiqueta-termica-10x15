@@ -47,6 +47,19 @@ PADRAO = {
         "tentativas": 5,
     },
     "local_dias_apos_envio": 3,
+    # reconhecer os produtos (visao.py). Sem os modelos em modelos/, fica desligada sozinha.
+    # Os avisos só ligam depois de medir nos vídeos reais (contagem >= 95%, produto certo >= 90%).
+    "visao": {
+        "ligado": True,
+        "fps": 4,                      # análises por segundo (linha própria; não atrasa a gravação)
+        "limiar_deteccao": 0.35,
+        "limiar_produto": 0.55,        # semelhança mínima para dar nome ao produto
+        "sumir_seg": 1.0,              # produto que some por esse tempo encerra a trilha
+        "avisar_contagem": False,      # aviso laranja "não vi 1 Copo" / "a mais"
+        "avisar_errado": False,        # aviso laranja "produto de fora do pedido"
+        "coletar": True,               # pedidos de um SKU só guardam recortes para o catálogo
+        "recortes_por_sku": 30,
+    },
 }
 
 

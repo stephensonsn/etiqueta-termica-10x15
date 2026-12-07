@@ -50,6 +50,16 @@ function textoEmbalagem(e) {
   return { nome: e.nome || '', sigla: e.sigla || '', tipo: e.tipo || '', volumes: Number(e.volumes) || 1, peso: e.peso ?? null, medidas: e.medidas || null };
 }
 
+// O que se pega na prateleira (igual à separação, pedidos.chave_produto): o SKU; sem SKU, o anúncio e a variação.
+// A visão da bancada usa essa chave para achar as fotos do produto no catálogo.
+const normal = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+function chaveProduto(i) {
+  const sku = String(i.sku || '').trim().toUpperCase();
+  if (sku) return sku;
+  const anuncio = String(i.product_id || '').trim();
+  return anuncio ? `anuncio:${anuncio}|${normal(i.variation)}` : '';
+}
+
 function montarLote(entrada, hoje) {
   const { items, embalagens = {}, modalidades = {}, cancelados = [] } = Array.isArray(entrada) ? { items: entrada } : (entrada || {});
   const grupos = new Map();
@@ -65,7 +75,7 @@ function montarLote(entrada, hoje) {
       });
     }
     const p = grupos.get(g);
-    p.itens.push({ titulo: i.title || '', variacao: i.variation || '', quantidade: Number(i.quantity) || 1, sku: i.sku || '' });
+    p.itens.push({ titulo: i.title || '', variacao: i.variation || '', quantidade: Number(i.quantity) || 1, sku: chaveProduto(i) });
     if (i.embalado && !p.embalado) p.embalado = i.embalado;
   }
   // cancelado depois de impresso: a bancada mostra "CANCELADO: não embale" ao ler a etiqueta, mesmo que a
@@ -236,4 +246,4 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
   return { aplicar, parar, configurar, estado: estadoPainel };
 }
 
-module.exports = { criar, ipPrivado, ipDaRede, montarLote, gerarHash, confere, PORTA_PADRAO };
+module.exports = { chaveProduto, criar, ipPrivado, ipDaRede, montarLote, gerarHash, confere, PORTA_PADRAO };

@@ -17,3 +17,6 @@ embalados-pendentes.json
 
 # som do leitor (arquivo baixado pelo usuário; licença não conferida, não vai para o repositório público)
 sons/*.mp3
+
+# fotos dos bancos gratuitos (licença não permite redistribuir as fotos soltas)
+treinamento/imagens/

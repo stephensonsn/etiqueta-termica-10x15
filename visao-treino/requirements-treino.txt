@@ -1,0 +1,12 @@
+# Só no Mac (treino e catálogo). A bancada não precisa disso: ela roda os .onnx com OpenCV/onnxruntime.
+torch>=2.4
+torchvision>=0.19
+transformers>=4.45      # DINOv2-S (identificador) e OWLv2 (rotulagem automática), ambos Apache-2.0
+onnx>=1.16
+onnxruntime>=1.19
+opencv-python>=4.9
+numpy>=1.26
+pillow>=10.1
+pycocotools>=2.0
+loguru
+tabulate

@@ -124,6 +124,10 @@
   .embal.falta { background: var(--laranja-claro); color: var(--laranja); }
   .itens { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
   .itens li { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 10px; font-size: 17px; }
+  .itens li.com-conta { grid-template-columns: 64px 1fr auto; }
+  .itens .conta { display: inline-flex; align-items: center; gap: 6px; font-style: normal; font-weight: 800; font-size: 15px; padding: 4px 10px; border-radius: 999px; background: var(--laranja-claro, #fff4e5); color: var(--laranja, #b54708); white-space: nowrap; }
+  .itens .conta.ok { background: var(--verde-claro, #e7f6ee); color: var(--verde, #067647); }
+  .itens .conta svg.ic { width: 16px; height: 16px; }
   .itens li b { font-size: 26px; font-weight: 900; text-align: center; font-variant-numeric: tabular-nums; }
   .itens small { display: block; color: var(--suave); font-size: 14px; }
   .etapas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -283,7 +287,7 @@ function som(tipo) {
     if (tipo === 'lida') {
       if (bipeBuf) { const b = audio.createBufferSource(); b.buffer = bipeBuf; b.connect(audio.destination); b.start(); }
       else tom(BIP_HZ, 0, BIP_SEG);
-    } else if (tipo === 'fora_lote' || tipo === 'erro' || tipo === 'cancelado') { tom(330, 0, 0.18, 0.3); tom(330, 0.24, 0.3, 0.3); }
+    } else if (tipo === 'fora_lote' || tipo === 'erro' || tipo === 'cancelado' || tipo === 'conferencia') { tom(330, 0, 0.18, 0.3); tom(330, 0.24, 0.3, 0.3); }
   } catch (e) { /* sem som neste navegador */ }
 }
 $('btSom').onclick = () => { if (audio) audio.resume(); $('btSom').classList.add('oculto'); };
@@ -391,9 +395,18 @@ function renderEmbalando() {
   }
   const marcas = a.marcas.map((m) => m[1]);
   const etapa = (ok, icone, txt) => `<div class="etapa ${ok ? 'feita' : ''}">${ic(ok ? 'circle-check' : icone)}${txt}</div>`;
-  const itens = (a.itens || []).map((i) => `<li><b>${esc(i.quantidade)}</b><span>${esc(i.titulo)}${i.variacao ? `<small>${esc(i.variacao)}</small>` : ''}</span></li>`).join('');
+  // contagem da visão (só com os modelos instalados): "1 de 2" por item, verde quando completa
+  const seguro = (t) => String(t || '').replace(/[^\p{L}\p{N}_-]/gu, '_').slice(0, 60) || 'sem-sku';   // igual a visao._seguro
+  const conta = Object.fromEntries((a.visao ? a.conferencia || [] : []).map((c) => [c.sku, c]));
+  const itens = (a.itens || []).map((i) => {
+    const c = conta[seguro(i.sku)];
+    const cont = c ? `<em class="conta ${c.vistos >= c.esperados ? 'ok' : ''}" title="Produtos que a câmera viu ir para a caixa">${ic(c.vistos >= c.esperados ? 'circle-check' : 'eye')}${c.vistos} de ${c.esperados}</em>` : '';
+    return `<li class="${c ? 'com-conta' : ''}"><b>${esc(i.quantidade)}</b><span>${esc(i.titulo)}${i.variacao ? `<small>${esc(i.variacao)}</small>` : ''}</span>${cont}</li>`;
+  }).join('');
+  const alertas = (a.alertas_visao || []).map((t) => `<div class="aviso atencao">${ic('triangle-alert')} ${esc(t)}. Confira antes de fechar.</div>`).join('');
   $('painel').innerHTML = `
     ${a.cancelado ? `<div class="aviso cancelado">${ic('circle-x')}<span><b>CANCELADO: não embale</b>O pedido foi cancelado depois de a etiqueta sair. Separe o produto de volta e tire a etiqueta.${a.cancelado.motivo ? ' Motivo: ' + esc(a.cancelado.motivo) : ''}</span></div>` : ''}
+    ${alertas}
     ${a.no_lote === false ? `<div class="aviso atencao">${ic('triangle-alert')} Esta etiqueta não está no lote de hoje. O vídeo está sendo gravado mesmo assim: confira o pedido.</div>` : ''}
     <div><div class="sub">Final</div><div class="finalg">${esc(a.final)}</div></div>
     <dl class="dados">

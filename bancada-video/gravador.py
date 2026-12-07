@@ -70,6 +70,11 @@ def _cortar(d, texto, f, largura):
     return texto + "..."
 
 
+# situação do quadrado -> cor (RGB). Produtos (visao.py): True = item do pedido, False = produto errado,
+# None = não reconhecido (cinza), "embalagem" = caixa/envelope (azul).
+CORES_CAIXA = {"cancelado": (210, 30, 30), None: (110, 110, 110), "embalagem": (40, 110, 220)}
+
+
 def desenhar_caixas(quadro, caixas):
     """Quadrado em volta de cada etiqueta lida, com o pedido e o final em cima (tela ao vivo e vídeo).
     caixas: [(cantos [(x, y)*4] já na escala do quadro, texto, situação)]. situação: True = do lote (verde),
@@ -82,7 +87,7 @@ def desenhar_caixas(quadro, caixas):
     d = ImageDraw.Draw(img)
     f = fonte(int(20 * e))
     for cantos, texto, no_lote in caixas:
-        cor = (210, 30, 30) if no_lote == "cancelado" else (20, 170, 90) if no_lote else (235, 140, 20)   # RGB
+        cor = CORES_CAIXA.get(no_lote, (20, 170, 90) if no_lote else (235, 140, 20))   # RGB
         xs, ys = [c[0] for c in cantos], [c[1] for c in cantos]
         m = int(10 * e)                                           # folga em volta do código
         x0, y0, x1, y1 = max(min(xs) - m, 0), max(min(ys) - m, 0), min(max(xs) + m, w - 1), min(max(ys) + m, h - 1)
