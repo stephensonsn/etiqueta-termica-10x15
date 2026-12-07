@@ -77,8 +77,12 @@
   .rolo canvas { display: block; width: 100%; height: auto; background: transparent; }
   .qtd { width: 88px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; text-align: right; font-weight: 700; min-height: 40px; justify-self: end; }
   .acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
-  .rolo-cfg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto auto; grid-auto-flow: column; gap: 4px 12px; margin-top: 16px; align-items: end; }
-  .rolo-cfg select, .rolo-cfg input { width: 100%; min-height: 40px; }
+  /* rolo numa linha inteira; ajuste, espaço e sobra juntos embaixo, mesma largura e altura */
+  .rolo-cfg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 16px 0 12px; }
+  .rolo-cfg .campo { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .rolo-cfg .campo-rolo { grid-column: 1 / -1; }
+  .rolo-cfg select, .rolo-cfg input { width: 100%; min-width: 0; min-height: 40px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-weight: 600; background: var(--card); color: inherit; text-overflow: ellipsis; }
+  .rolo-cfg input { text-align: right; }
 
   /* conferência */
   .conf { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
@@ -125,7 +129,7 @@
     .linha .c-cod { grid-column: 1 / -1; order: -1; }
     .linha .c-ean { grid-column: 1; }
     .avisos { grid-column: 1 / -1; }
-    .rolo-cfg { grid-template-columns: 1fr; grid-auto-flow: row; }
+    .rolo-cfg { grid-template-columns: 1fr; }
     .linhaconf { grid-template-columns: minmax(0, 1fr) 80px; }
     .linhaconf .c-cod { grid-column: 1 / -1; }
     .ind { padding: 12px 14px; } .ind .v { font-size: 22px; }
@@ -192,21 +196,27 @@
         <div class="card-title">Etiquetas de produto</div>
         <div class="card-sub">Uma por unidade, com o Código ML em código de barras. Cole por fora da embalagem translúcida, sem cobrir o EAN de fábrica.</div>
         <div class="rolo-cfg">
-          <label class="rodape" for="rolo">Rolo de etiqueta</label>
-          <select id="rolo" class="qtd" style="width:auto">
-            <option value="40x25-2">40 x 25 mm · 2 colunas (padrão do ML)</option>
-            <option value="40x25-1">40 x 25 mm · 1 coluna (padrão do ML)</option>
-            <option value="10x15">Rolo 10 x 15 de envio · 8 por folha (46 x 30, 2 colunas), para recortar</option>
-            <option value="estoque">Rolo do Estoque (35 x 25 · 3 colunas)</option>
-          </select>
-          <label class="rodape" for="rolo-margem">Ajuste à esquerda (mm)</label>
-          <input id="rolo-margem" class="qtd" type="number" step="0.5" min="0" max="10" inputmode="decimal">
-          <label class="rodape" for="rolo-espaco">Espaço entre colunas (mm)</label>
-          <input id="rolo-espaco" class="qtd" type="number" step="0.5" min="0" max="10" inputmode="decimal">
-        </div>
-        <div class="acoes">
-          <label class="rodape" for="sobra">Sobra para perdas</label>
-          <select id="sobra" class="qtd" style="width:auto"><option value="0">0%</option><option value="2" selected>2%</option><option value="5">5%</option><option value="10">10%</option></select>
+          <div class="campo campo-rolo">
+            <label class="rodape" for="rolo">Rolo de etiqueta</label>
+            <select id="rolo">
+              <option value="40x25-2">40 x 25 mm · 2 colunas (padrão do ML)</option>
+              <option value="40x25-1">40 x 25 mm · 1 coluna (padrão do ML)</option>
+              <option value="10x15">10 x 15 de envio · 8 por folha, para recortar</option>
+              <option value="estoque">Rolo do Estoque · 35 x 25, 3 colunas</option>
+            </select>
+          </div>
+          <div class="campo">
+            <label class="rodape" for="rolo-margem">Ajuste à esquerda (mm)</label>
+            <input id="rolo-margem" type="number" step="0.5" min="0" max="10" inputmode="decimal">
+          </div>
+          <div class="campo">
+            <label class="rodape" for="rolo-espaco">Espaço entre colunas (mm)</label>
+            <input id="rolo-espaco" type="number" step="0.5" min="0" max="10" inputmode="decimal">
+          </div>
+          <div class="campo">
+            <label class="rodape" for="sobra">Sobra para perdas</label>
+            <select id="sobra"><option value="0">0%</option><option value="2" selected>2%</option><option value="5">5%</option><option value="10">10%</option></select>
+          </div>
         </div>
         <div class="linhas" id="lista-etiquetas"></div>
         <div id="avisos-etiqueta"></div>
