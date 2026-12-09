@@ -88,6 +88,50 @@ const cancelados = require('./cancelados').criar({ dados: DADOS, log });
 const full = require('./full');
 const fullEnvios = full.criar({ dados: DADOS, log });
 const mlFull = require('./mlFull').criar({ chamar: ml.chamar, conectado: ml.conectado, dados: DADOS, log });
+// Padrões de impressão (selo FRÁGIL e outros avisos): modelos salvos, prévia e selo no envio
+const padroes = require('./padroes').criar({ dados: DADOS, log });
+const selos = require('./selos');
+const previaTspl = require('./previaTspl');
+const faixaSquishy = (m = {}) => selos.faixaEstoque(padroes.doSquishy(), Math.round((Number(m.larguraMm) || 35) * 8) - 32);
+// cópia da prévia em <dados>/previa (as 20 mais novas de cada tipo), para conferir depois sem imprimir
+function guardarPrevia(tipo, png) {
+  const dir = path.join(DADOS, 'previa');
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const d = new Date(), z = (n) => String(n).padStart(2, '0');
+    const nome = `${tipo}-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.png`;
+    fs.writeFileSync(path.join(dir, nome), png);
+    const velhas = fs.readdirSync(dir).filter((f) => f.startsWith(`${tipo}-`)).sort().reverse().slice(20);
+    for (const f of velhas) fs.rmSync(path.join(dir, f), { force: true });
+    return path.join(dir, nome);
+  } catch (e) { log(`prévia não guardada: ${e.message}`); return ''; }
+}
+function imgParaPng(img, escala = 1) {
+  const { PNG } = require('pngjs');
+  const p = new PNG({ width: img.l * escala, height: img.a * escala });
+  for (let y = 0; y < p.height; y++) for (let x = 0; x < p.width; x++) {
+    const v = img.bits[Math.floor(y / escala) * img.l + Math.floor(x / escala)] ? 0 : 255, k = (y * p.width + x) * 4;
+    p.data[k] = p.data[k + 1] = p.data[k + 2] = v; p.data[k + 3] = v ? 0 : 255; // fundo transparente
+  }
+  return PNG.sync.write(p);
+}
+// selo de um padrão no tamanho de cada rolo; "rascunho" vem da tela antes de salvar
+async function seloDoPadrao(p, rolo, medidas) {
+  const n = require('./padroes').normalizar({ nome: 'rascunho', ...p });
+  return selos.montarSelo(n, selos.caixaDoRolo(rolo || n.rolo, medidas));
+}
+// selo no envio: só com a chave ligada e "squishy" escrito na etiqueta (título no DANFE/DACE ou no envio)
+require('./impressora').definirSeloNoEnvio(async (img, zpl) => {
+  if (!padroes.envioLigado() || !selos.ehSquishy(selos.textoDoZpl(zpl))) return null;
+  const p = padroes.doSquishy();
+  for (const [l, a] of [[36, 24], [30, 20], [24, 16], [28, 12], [22, 10], [18, 8]]) {
+    const selo = await selos.montarSelo({ ...p, posicao: p.posicao === 'texto' ? 'texto' : 'esquerda', tamanhoMm: Math.min(p.tamanhoMm, a / 3) }, { l: l * 8, a: a * 8 });
+    const r = selos.carimbar(img, selo);
+    if (r) { log(`selo "${p.nome}" carimbado na etiqueta de envio (squishy)`); return r; }
+  }
+  log('selo no envio: sem espaço livre na etiqueta; saiu sem o selo para não encavalar');
+  return null;
+});
 const produtosLoja = () => { try { return loja.estadoLoja().produtos || []; } catch { return []; } };
 // medidas do rolo vindas da tela (as mesmas do Estoque); só números dentro de limites
 function medidasRolo(o = {}) {
@@ -164,7 +208,7 @@ const STATUS_OK = (() => {
 // ---------- app do painel (React, build em src/web) ----------
 const WEB = path.join(__dirname, 'web');
 const roboImprimir = new Set(); // rastreios do TikTok que o robô da extensão imprime na próxima rodada
-const ROTAS_APP = new Set(['/', '/fila', '/separacao', '/arquivos', '/estoque', '/full', '/mercado-livre', '/impressora', '/impressora/configurar', '/configuracoes']);
+const ROTAS_APP = new Set(['/', '/fila', '/separacao', '/arquivos', '/estoque', '/full', '/padroes', '/mercado-livre', '/impressora', '/impressora/configurar', '/configuracoes']);
 const TIPOS = { '.html': 'text/html;charset=UTF-8', '.js': 'text/javascript;charset=UTF-8', '.css': 'text/css;charset=UTF-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2' };
 const SEGURANCA = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'no-referrer' };
 function arquivoDoApp(rota) {
@@ -404,6 +448,23 @@ const servidor = http.createServer(async (req, res) => {
         if (!fs.existsSync(arq)) { res.writeHead(404); return res.end(); }
         res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=3600' }); return res.end(fs.readFileSync(arq));
       }
+      if (req.method === 'GET' && rota === '/api/padroes') return json(padroes.listar());
+      const mPicto = rota.match(/^\/api\/selos\/picto\/([a-z]+)\.png$/);
+      if (req.method === 'GET' && mPicto) {
+        if (!selos.PICTOGRAMAS[mPicto[1]]) { res.writeHead(404); return res.end(); }
+        const h = Math.max(16, Math.min(200, Number(new URL(req.url, 'http://x').searchParams.get('h')) || 64));
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'max-age=3600' });
+        return res.end(imgParaPng(selos.pictograma(mPicto[1], h)));
+      }
+      if (req.method === 'GET' && rota === '/api/selo/faixa.png') {
+        // faixa do topo da etiqueta de estoque (taça + FRÁGIL), no tamanho real em pontos: a prévia do Estoque usa
+        const larg = Number(new URL(req.url, 'http://x').searchParams.get('larguraMm')) || 35;
+        try {
+          const img = await faixaSquishy({ larguraMm: Math.max(20, Math.min(108, larg)) });
+          res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Selo-Y': String(selos.FAIXA.y) });
+          return res.end(imgParaPng(img));
+        } catch (e) { return json({ erro: e.message }, 400); }
+      }
       if (req.method === 'POST' && rota === '/api/zpl') {
         // aceita o .txt ou o .zip inteiro (Mercado Livre e Shopee)
         const dados = await corpo(req, 64 * 1024 * 1024, true);
@@ -599,11 +660,51 @@ const servidor = http.createServer(async (req, res) => {
             }
             return json({ erro: 'rota do Full desconhecida' }, 404);
           }
+          if (rota === '/api/padroes/salvar') return json(padroes.salvar(JSON.parse(txt || '{}').padrao));
+          if (rota === '/api/padroes/duplicar') return json(padroes.duplicar(JSON.parse(txt || '{}').id));
+          if (rota === '/api/padroes/excluir') return json(padroes.excluir(JSON.parse(txt || '{}').id));
+          if (rota === '/api/padroes/envio') return json(padroes.envio(JSON.parse(txt || '{}').ligado === true));
+          if (rota === '/api/padroes/previa' || rota === '/api/padroes/imprimir') {
+            // prévia (PNG) ou impressão de "quantidade" selos sozinhos, no rolo de 3 colunas ou na folha 10x15
+            const b = JSON.parse(txt || '{}');
+            const p = b.id ? padroes.ler(b.id) : b.padrao;
+            if (!p) return json({ erro: 'padrão não encontrado' }, 404);
+            const rolo = selos.ROLOS[b.rolo] ? b.rolo : (selos.ROLOS[p.rolo] ? p.rolo : 'estoque3');
+            const m = medidasRolo(b.opts);
+            const selo = await seloDoPadrao(p, rolo, m);
+            if (!selo) return json({ erro: 'o padrão está vazio' }, 400);
+            const qtd = Math.max(1, Math.min(999, Math.floor(Number(b.quantidade) || 1)));
+            if (rota === '/api/padroes/previa') {
+              const porPagina = rolo === 'folha10x15' ? 8 : m.colunas;
+              const r = await previaTspl.png(selos.tsplSelos(selo, Math.min(qtd, porPagina), rolo, m), { etiquetas: rolo === 'estoque3' ? previaTspl.caixasRolo(m) : null });
+              if (b.guardar) guardarPrevia('selo', r.png);
+              res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Largura-Mm': String(r.l / 8), 'X-Altura-Mm': String(r.a / 8) });
+              return res.end(r.png);
+            }
+            await enviarBruto(selos.tsplSelos(selo, qtd, rolo, m));
+            log(`selos: ${qtd} "${p.nome || 'sem nome'}" enviado(s) para a impressora (${selos.ROLOS[rolo].nome})`);
+            return json({ ok: true, quantidade: qtd });
+          }
+          if (rota === '/api/sku/previa') {
+            // prévia da primeira linha do rolo de estoque, do mesmo comando que vai para a impressora
+            const { etiquetas, opts } = JSON.parse(txt || '{}');
+            if (!Array.isArray(etiquetas) || !etiquetas.length) return json({ erro: 'lista de etiquetas vazia' }, 400);
+            const m = medidasRolo(opts);
+            const linha = etiquetas.slice(0, m.colunas);
+            const o = { ...(opts || {}), ...m, folha: false };
+            if (linha.some((e) => e && e.fragil)) o.selo = await faixaSquishy(m);
+            const r = await previaTspl.png(require('./etiqueta').paraTsplSku(linha, o), { etiquetas: previaTspl.caixasRolo(m) });
+            const arq = guardarPrevia('estoque', r.png);
+            res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Arquivo': encodeURIComponent(path.basename(arq)) });
+            return res.end(r.png);
+          }
           if (rota === '/api/sku/imprimir') {
             const { etiquetas, opts } = JSON.parse(txt || '{}');
             if (!Array.isArray(etiquetas) || !etiquetas.length) return json({ erro: 'lista de etiquetas vazia' }, 400);
             const { paraTsplSku } = require('./etiqueta');
-            const tspl = paraTsplSku(etiquetas, opts || {});
+            const o = { ...(opts || {}) };
+            if (etiquetas.some((e) => e && e.fragil)) o.selo = await faixaSquishy(medidasRolo(opts));
+            const tspl = paraTsplSku(etiquetas, o);
             await enviarBruto(tspl);
             log(`SKU: impressas ${etiquetas.length} etiqueta(s) via /api/sku/imprimir`);
             return json({ ok: true, quantidade: etiquetas.length });

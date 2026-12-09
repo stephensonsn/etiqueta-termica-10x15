@@ -56,7 +56,7 @@
   .ferramentas { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 16px 0 8px; }
   .busca { flex: 1 1 220px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; min-height: 44px; }
   .lista { display: grid; gap: 0; }
-  .item { display: grid; grid-template-columns: minmax(0, 1fr) 190px 70px 132px; gap: 12px; align-items: center; padding: 12px 4px; border-bottom: 1px solid var(--border); }
+  .item { display: grid; grid-template-columns: minmax(0, 1fr) 190px 70px 236px; gap: 12px; align-items: center; padding: 12px 4px; border-bottom: 1px solid var(--border); }
   .item.cab { font-size: 12px; font-weight: 600; color: var(--muted); padding-top: 4px; padding-bottom: 8px; }
   .item.ativo { background: var(--primary-light); }
   .item .nome { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -68,6 +68,19 @@
   .qtd button:disabled { color: #CBD5E1; cursor: not-allowed; }
   .qtd input { border: 0; border-left: 1px solid var(--border); border-right: 1px solid var(--border); text-align: center; font-weight: 700; font-size: 15px; width: 100%; -moz-appearance: textfield; }
   .qtd input::-webkit-outer-spin-button, .qtd input::-webkit-inner-spin-button { -webkit-appearance: none; }
+  /* Frágil (09/12/2026): chave ao lado da quantidade; ligada sozinha em squishy */
+  .acoes-item { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+  .fragil { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--muted); font-weight: 600; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .fragil .sw { width: 28px; height: 16px; border-radius: 999px; background: #CBD5E1; position: relative; flex: none; transition: background .15s; }
+  .fragil .sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .fragil[aria-pressed="true"] { color: var(--text); border-color: var(--text); }
+  .fragil[aria-pressed="true"] .sw { background: var(--text); }
+  .fragil[aria-pressed="true"] .sw::after { left: 14px; }
+  .fragil:disabled { opacity: .45; cursor: not-allowed; }
+  .selos-grade { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: center; margin-top: 16px; }
+  .selos-grade .rolo img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+  .selos-acoes { display: grid; gap: 12px; justify-items: start; }
+  .previa-exata img { display: block; width: 100%; height: auto; margin-top: 10px; border-radius: 6px; image-rendering: pixelated; }
   .vazio { padding: 32px 16px; text-align: center; color: var(--muted); }
   .vazio strong { display: block; color: var(--text); margin-bottom: 4px; }
 
@@ -113,7 +126,9 @@
     main { padding: 16px; }
     header { padding: 12px 16px; }
     .loja-grade, .bipe, .medidas { grid-template-columns: minmax(0, 1fr); }
-    .item { grid-template-columns: minmax(0, 1fr) 132px; }
+    .item { grid-template-columns: minmax(0, 1fr); }
+    .item .acoes-item { order: 4; justify-content: space-between; }
+    .selos-grade { grid-template-columns: minmax(0, 1fr); }
     .item .cod-col { grid-column: 1 / -1; order: 3; }
     .item .est-col, .item.cab { display: none; }
     .barra-in { flex-wrap: wrap; padding: 12px 16px; }
@@ -168,6 +183,7 @@
           <div class="card-sub">Tamanho e posições iguais aos do papel</div>
         </div>
         <div class="rolo"><svg id="svg-previa" role="img" aria-label="Prévia da linha de etiquetas"></svg></div>
+        <details class="previa-exata" id="det-exata"><summary>Prévia exata do papel (PNG)</summary><img id="img-exata" alt="Prévia exata da primeira linha, gerada do comando da impressora"><div class="aviso" id="exata-info"></div></details>
         <div class="aviso" id="aviso-ean">EAN-13 interno começa com 200: serve para bipar na sua loja. Mercado Livre e Shopee exigem EAN registrado na GS1 Brasil.</div>
         <details id="det-medidas">
           <summary>Medidas do rolo e impressão</summary>
@@ -184,6 +200,22 @@
           <div class="linha-acoes"><button class="btn-link" id="medidas-padrao">Voltar ao padrão (35 x 25 mm, 3 colunas)</button></div>
         </details>
       </aside>
+    </div>
+  </section>
+
+  <section class="card" id="so-selos" aria-labelledby="t-selos">
+    <div class="card-title" id="t-selos">Só selos FRÁGIL</div>
+    <div class="card-sub">3 por linha, no mesmo rolo de 3 colunas. O desenho vem do padrão de squishy (<a href="/padroes" target="_top" style="color:var(--primary);font-weight:600">Padrões de impressão</a>).</div>
+    <div class="selos-grade">
+      <div class="rolo"><img id="selos-previa" alt="Prévia de uma linha de selos FRÁGIL"></div>
+      <div class="selos-acoes">
+        <div class="field">
+          <label for="selos-qtd">Quantidade de selos</label>
+          <div class="qtd"><button type="button" id="selos-menos" aria-label="Menos um selo">−</button><input id="selos-qtd" type="number" min="1" max="999" value="3" aria-label="Quantidade de selos"><button type="button" id="selos-mais" aria-label="Mais um selo">+</button></div>
+          <small id="selos-linhas">1 linha</small>
+        </div>
+        <button class="btn btn-primary" id="selos-imprimir">Imprimir 3 selos</button>
+      </div>
     </div>
   </section>
 
@@ -298,9 +330,14 @@ $('medidas-padrao').onclick = () => { medidas = { ...PADRAO }; guardar('sku-medi
 let loja = null, qtd = ler('sku-qtd', {}), filtro = '', assinatura = '';
 const produtos = () => (loja ? loja.produtos : []);
 const imprimiveis = () => produtos().filter((p) => eanValido(p.barcode) && (qtd[p.chave] || 0) > 0);
+// Frágil: ligado sozinho quando o nome ou o SKU tem "squishy"; o que a pessoa muda fica guardado por produto
+let fragilEscolha = ler('sku-fragil', {});
+const ehSquishy = (p) => /squish/i.test(`${p.nome || ''} ${p.sku || ''}`);
+const fragilDe = (p) => (p.chave in fragilEscolha ? !!fragilEscolha[p.chave] : ehSquishy(p));
+function definirFragil(p, v) { if (v === ehSquishy(p)) delete fragilEscolha[p.chave]; else fragilEscolha[p.chave] = v; guardar('sku-fragil', fragilEscolha); }
 function etiquetasEmOrdem() {
   const out = [];
-  for (const p of imprimiveis()) for (let i = 0; i < qtd[p.chave]; i++) out.push({ nome: p.nome, cor: p.cor, sku: p.sku, barcode: p.barcode });
+  for (const p of imprimiveis()) for (let i = 0; i < qtd[p.chave]; i++) out.push({ nome: p.nome, cor: p.cor, sku: p.sku, barcode: p.barcode, ...(fragilDe(p) ? { fragil: true } : {}) });
   return out;
 }
 function definirQtd(chave, n) { n = Math.max(0, Math.min(999, Math.floor(Number(n) || 0))); if (n) qtd[chave] = n; else delete qtd[chave]; guardar('sku-qtd', qtd); }
@@ -314,7 +351,7 @@ function desenharLista() {
   const f = filtro.trim().toLowerCase();
   const vis = produtos().filter((p) => !f || [p.nome, p.cor, p.sku, p.barcode].some((x) => String(x || '').toLowerCase().includes(f)));
   const cab = document.createElement('div'); cab.className = 'item cab';
-  cab.innerHTML = '<div>Produto</div><div class="cod-col">Código de barras</div><div class="num est-col">Estoque</div><div class="num">Etiquetas</div>';
+  cab.innerHTML = '<div>Produto</div><div class="cod-col">Código de barras</div><div class="num est-col">Estoque</div><div class="num">Selo e etiquetas</div>';
   const linhas = vis.map((p) => {
     const ok = eanValido(p.barcode), n = qtd[p.chave] || 0, sit = situacaoEan(p.barcode);
     const el = document.createElement('div'); el.className = 'item' + (ok && n ? ' ativo' : '');
@@ -338,7 +375,14 @@ function desenharLista() {
     mais.onclick = () => { definirQtd(p.chave, (qtd[p.chave] || 0) + 1); atualizar(); };
     inp.onchange = () => { definirQtd(p.chave, inp.value); atualizar(); };
     c4.append(menos, inp, mais);
-    el.append(c1, c2, c3, c4);
+    const fr = document.createElement('button'); fr.type = 'button'; fr.className = 'fragil';
+    fr.setAttribute('aria-pressed', String(fragilDe(p))); fr.setAttribute('aria-label', 'Selo FRÁGIL na etiqueta de ' + p.nome);
+    fr.title = ehSquishy(p) ? 'Squishy: o selo FRÁGIL vem ligado; clique para tirar' : 'Põe a faixa FRÁGIL no topo da etiqueta';
+    fr.innerHTML = '<span class="sw" aria-hidden="true"></span>Frágil';
+    fr.disabled = !ok;
+    fr.onclick = () => { definirFragil(p, !fragilDe(p)); atualizar(); };
+    const c5 = document.createElement('div'); c5.className = 'acoes-item'; c5.append(fr, c4);
+    el.append(c1, c2, c3, c5);
     return el;
   });
   lista.replaceChildren(cab, ...(linhas.length ? linhas : [Object.assign(document.createElement('div'), { className: 'vazio', textContent: 'Nenhum produto com "' + filtro + '".' })]));
@@ -376,10 +420,79 @@ function desenharPrevia() {
     partes.push(`<path d="${d}" fill="#000"/>`);
     txt(col, Y.codigo, 2, e.barcode);
     if (e.sku) txt(col, Y.sku, 1, limpar(e.sku));
+    // faixa FRÁGIL no topo: a mesma imagem e a mesma conta de posição de paraTsplSku
+    if (e.fragil && faixa.ok && faixa.img.naturalHeight <= Y.nome - 4) {
+      const fw = faixa.img.naturalWidth, fh = faixa.img.naturalHeight;
+      partes.push(`<image href="${faixa.img.src}" x="${col + Math.round((wCol - fw) / 2)}" y="${Math.max(2, Math.round((Y.nome - fh) / 2) - 1)}" width="${fw}" height="${fh}" style="image-rendering:pixelated"/>`);
+    }
   }
   if (!ets.length) partes.push(`<text x="${larg / 2}" y="${hEt / 2 + 8}" text-anchor="middle" font-size="22" fill="#64748B" font-family="-apple-system, sans-serif">Escolha a quantidade de um produto para ver aqui</text>`);
   svg.innerHTML = partes.join('');
 }
+
+// imagem da faixa FRÁGIL (gerada pela ponte no tamanho real, em pontos)
+const faixa = { img: new Image(), ok: false, larg: 0 };
+faixa.img.onload = () => { faixa.ok = true; desenharPrevia(); };
+function carregarFaixa() {
+  if (faixa.larg === medidas.larguraMm) return;
+  faixa.larg = medidas.larguraMm; faixa.ok = false;
+  faixa.img.src = `/api/selo/faixa.png?larguraMm=${encodeURIComponent(medidas.larguraMm)}&v=${Date.now()}`;
+}
+
+// prévia exata: o PNG sai do comando TSPL da primeira linha (a ponte guarda uma cópia na pasta previa)
+let exataPedida = '';
+async function previaExata() {
+  if (!$('det-exata').open) return;
+  const ets = etiquetasEmOrdem().slice(0, medidas.colunas);
+  const chave = JSON.stringify([ets, medidas]);
+  if (!ets.length) { $('img-exata').removeAttribute('src'); $('exata-info').textContent = 'Escolha a quantidade de um produto.'; return; }
+  if (chave === exataPedida) return;
+  exataPedida = chave;
+  try {
+    const r = await fetch('/api/sku/previa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ etiquetas: ets, opts: medidas }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).erro || 'a ponte não gerou a prévia');
+    const url = URL.createObjectURL(await r.blob());
+    const antiga = $('img-exata').src; $('img-exata').src = url; if (antiga.startsWith('blob:')) URL.revokeObjectURL(antiga);
+    $('exata-info').textContent = `Guardada em previa/${decodeURIComponent(r.headers.get('X-Arquivo') || '')}`;
+  } catch (e) { exataPedida = ''; $('exata-info').textContent = e.message; }
+}
+$('det-exata').addEventListener('toggle', previaExata);
+
+// só selos FRÁGIL (3 por linha, mesmo rolo)
+let selosPedido = '', padraoSquishy = null;
+const selosQtd = () => Math.max(1, Math.min(999, Math.floor(Number($('selos-qtd').value) || 1)));
+async function atualizarSelos() {
+  const n = selosQtd(), linhas = Math.ceil(n / medidas.colunas);
+  $('selos-qtd').value = n;
+  $('selos-linhas').textContent = `${linhas} linha${linhas > 1 ? 's' : ''} de ${medidas.colunas}${n % medidas.colunas ? ` · ${medidas.colunas - (n % medidas.colunas)} em branco na última` : ''}`;
+  $('selos-imprimir').textContent = `Imprimir ${n} selo${n > 1 ? 's' : ''}`;
+  $('selos-menos').disabled = n <= 1;
+  try {
+    if (!padraoSquishy) { const j = await (await fetch('/api/padroes')).json(); padraoSquishy = j.padroes.find((p) => p.squishy) || j.padroes[0]; }
+    const chave = JSON.stringify([padraoSquishy && padraoSquishy.id, medidas, Math.min(n, medidas.colunas)]);
+    if (chave === selosPedido) return;
+    selosPedido = chave;
+    const r = await fetch('/api/padroes/previa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: padraoSquishy.id, rolo: 'estoque3', quantidade: Math.min(n, medidas.colunas), opts: medidas }) });
+    if (!r.ok) throw new Error('sem prévia');
+    const url = URL.createObjectURL(await r.blob());
+    const antiga = $('selos-previa').src; $('selos-previa').src = url; if (antiga.startsWith('blob:')) URL.revokeObjectURL(antiga);
+  } catch (_) { selosPedido = ''; }
+}
+$('selos-qtd').addEventListener('change', atualizarSelos);
+$('selos-menos').onclick = () => { $('selos-qtd').value = selosQtd() - 1; atualizarSelos(); };
+$('selos-mais').onclick = () => { $('selos-qtd').value = selosQtd() + 1; atualizarSelos(); };
+$('selos-imprimir').onclick = async () => {
+  const n = selosQtd(), btn = $('selos-imprimir');
+  if (!padraoSquishy || !confirm(`Imprimir ${n} selo${n > 1 ? 's' : ''} FRÁGIL na térmica (${Math.ceil(n / medidas.colunas)} linha${n > medidas.colunas ? 's' : ''} do rolo de ${medidas.colunas} colunas)?`)) return;
+  const antes = btn.textContent; btn.disabled = true; btn.textContent = 'Enviando…';
+  try {
+    const r = await fetch('/api/padroes/imprimir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: padraoSquishy.id, rolo: 'estoque3', quantidade: n, opts: medidas }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.erro || 'a impressora não recebeu');
+    toast(`${n} selo${n > 1 ? 's' : ''} FRÁGIL enviado${n > 1 ? 's' : ''} para a impressora`);
+  } catch (e) { toast(e.message); }
+  finally { btn.disabled = false; btn.textContent = antes; }
+};
 
 // ---------- resumo e indicadores ----------
 function atualizar() {
@@ -406,7 +519,7 @@ function atualizar() {
   $('btn-imprimir').textContent = ets.length ? `Imprimir ${ets.length}` : 'Imprimir';
   $('btn-teste').disabled = !ets.length;
   $('aviso-ean').hidden = !ps.some((p) => eanInterno(p.barcode)) && faltam === 0;
-  desenharLista(); desenharPrevia();
+  carregarFaixa(); desenharLista(); desenharPrevia(); previaExata(); atualizarSelos();
 }
 
 $('busca').addEventListener('input', (e) => { filtro = e.target.value; desenharLista(); });

@@ -659,6 +659,10 @@ function evento(p, tipo, detalhe = '') {
 }
 let gravacaoAgendada = false;
 
+// gancho do selo no envio (definido por servidor.js): (img, zpl) => img carimbada ou null
+let seloNoEnvio = null;
+function definirSeloNoEnvio(fn) { seloNoEnvio = typeof fn === 'function' ? fn : null; }
+
 function registrar(id, tipo, origem, img) {
   const jid = `${carimbo()}-${++seq}`;
   const p = { jid, id, tipo, origem, canal: canalDe(origem, { id, tipo }), hora: new Date().toISOString(), estado: 'aguardando', erro: '', impressoes: 0 };
@@ -794,6 +798,10 @@ async function receberZpl(zpl, { origem = 'manual', imprimir = cfg.imprimir === 
       // padrão: faixa simples igual às outras plataformas; DANFE completo só com cfg.tiktokDanfeCompleto
       etiquetas = await montar(envio, modo, { ...(danfesTikTok && cfg.tiktokDanfeCompleto ? { danfes: danfesTikTok } : {}), esperarEnderecoMs: esperaEndereco });
       for (const e of etiquetas) if (e.aviso) { log(`TikTok: ${e.aviso}`); if (e.semExtensao) esperaEndereco = 0; }
+      // selo FRÁGIL na etiqueta de envio dos pedidos com squishy (Padrões de impressão; desligado por padrão)
+      if (seloNoEnvio && etiquetas.length && etiquetas[0].img && etiquetas[0].tipo !== 'fiscal') {
+        try { const r = await seloNoEnvio(etiquetas[0].img, envio); if (r) etiquetas[0].img = r; } catch (e) { log(`selo no envio: ${e.message}`); }
+      }
     } catch (e) {
       // nunca some em silêncio: libera para uma nova tentativa (não conta como repetido), guarda o
       // ZPL para ajuste e põe um item com o erro na fila do painel
@@ -1186,4 +1194,4 @@ async function receberArquivosTikTok(arquivos) {
 
 // fila sem montar o estado inteiro (o ícone da extensão consulta a cada 5 s)
 const aguardandoNoCanal = (canal) => pedidos.filter((p) => p.estado === 'aguardando' && (p.canal || canalDe(p.origem, p)) === canal);
-module.exports = { aguardandoNoCanal, pausa, canalDe, pausado, CANAIS, remetenteDe, escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleTem, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };
+module.exports = { definirSeloNoEnvio, aguardandoNoCanal, pausa, canalDe, pausado, CANAIS, remetenteDe, escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleTem, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };

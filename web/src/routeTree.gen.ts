@@ -22,6 +22,7 @@ import { Route as AuthenticatedEstoqueRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedFilaRouteImport } from './routes/_authenticated/fila'
 import { Route as AuthenticatedFullRouteImport } from './routes/_authenticated/full'
 import { Route as AuthenticatedMercadoLivreRouteImport } from './routes/_authenticated/mercado-livre'
+import { Route as AuthenticatedPadroesRouteImport } from './routes/_authenticated/padroes'
 import { Route as AuthenticatedSeparacaoRouteImport } from './routes/_authenticated/separacao'
 import { Route as AuthenticatedImpressoraIndexRouteImport } from './routes/_authenticated/impressora/index'
 import { Route as AuthenticatedImpressoraConfigurarRouteImport } from './routes/_authenticated/impressora/configurar'
@@ -92,6 +93,11 @@ const AuthenticatedMercadoLivreRoute =
     path: '/mercado-livre',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedPadroesRoute = AuthenticatedPadroesRouteImport.update({
+  id: '/padroes',
+  path: '/padroes',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedSeparacaoRoute = AuthenticatedSeparacaoRouteImport.update({
   id: '/separacao',
   path: '/separacao',
@@ -123,6 +129,7 @@ export interface FileRoutesByFullPath {
   '/fila': typeof AuthenticatedFilaRoute
   '/full': typeof AuthenticatedFullRoute
   '/mercado-livre': typeof AuthenticatedMercadoLivreRoute
+  '/padroes': typeof AuthenticatedPadroesRoute
   '/separacao': typeof AuthenticatedSeparacaoRoute
   '/impressora/configurar': typeof AuthenticatedImpressoraConfigurarRoute
   '/impressora/': typeof AuthenticatedImpressoraIndexRoute
@@ -139,6 +146,7 @@ export interface FileRoutesByTo {
   '/fila': typeof AuthenticatedFilaRoute
   '/full': typeof AuthenticatedFullRoute
   '/mercado-livre': typeof AuthenticatedMercadoLivreRoute
+  '/padroes': typeof AuthenticatedPadroesRoute
   '/separacao': typeof AuthenticatedSeparacaoRoute
   '/': typeof AuthenticatedIndexRoute
   '/impressora/configurar': typeof AuthenticatedImpressoraConfigurarRoute
@@ -158,6 +166,7 @@ export interface FileRoutesById {
   '/_authenticated/fila': typeof AuthenticatedFilaRoute
   '/_authenticated/full': typeof AuthenticatedFullRoute
   '/_authenticated/mercado-livre': typeof AuthenticatedMercadoLivreRoute
+  '/_authenticated/padroes': typeof AuthenticatedPadroesRoute
   '/_authenticated/separacao': typeof AuthenticatedSeparacaoRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
   '/_authenticated/impressora/configurar': typeof AuthenticatedImpressoraConfigurarRoute
@@ -178,6 +187,7 @@ export interface FileRouteTypes {
     | '/fila'
     | '/full'
     | '/mercado-livre'
+    | '/padroes'
     | '/separacao'
     | '/impressora/configurar'
     | '/impressora/'
@@ -194,6 +204,7 @@ export interface FileRouteTypes {
     | '/fila'
     | '/full'
     | '/mercado-livre'
+    | '/padroes'
     | '/separacao'
     | '/'
     | '/impressora/configurar'
@@ -212,6 +223,7 @@ export interface FileRouteTypes {
     | '/_authenticated/fila'
     | '/_authenticated/full'
     | '/_authenticated/mercado-livre'
+    | '/_authenticated/padroes'
     | '/_authenticated/separacao'
     | '/_authenticated/'
     | '/_authenticated/impressora/configurar'
@@ -320,6 +332,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedMercadoLivreRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/padroes': {
+      id: '/_authenticated/padroes'
+      path: '/padroes'
+      fullPath: '/padroes'
+      preLoaderRoute: typeof AuthenticatedPadroesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/separacao': {
       id: '/_authenticated/separacao'
       path: '/separacao'
@@ -351,6 +370,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedFilaRoute: typeof AuthenticatedFilaRoute
   AuthenticatedFullRoute: typeof AuthenticatedFullRoute
   AuthenticatedMercadoLivreRoute: typeof AuthenticatedMercadoLivreRoute
+  AuthenticatedPadroesRoute: typeof AuthenticatedPadroesRoute
   AuthenticatedSeparacaoRoute: typeof AuthenticatedSeparacaoRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
   AuthenticatedImpressoraConfigurarRoute: typeof AuthenticatedImpressoraConfigurarRoute
@@ -364,6 +384,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedFilaRoute: AuthenticatedFilaRoute,
   AuthenticatedFullRoute: AuthenticatedFullRoute,
   AuthenticatedMercadoLivreRoute: AuthenticatedMercadoLivreRoute,
+  AuthenticatedPadroesRoute: AuthenticatedPadroesRoute,
   AuthenticatedSeparacaoRoute: AuthenticatedSeparacaoRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
   AuthenticatedImpressoraConfigurarRoute:

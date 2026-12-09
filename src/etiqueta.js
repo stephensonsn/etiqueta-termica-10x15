@@ -1054,10 +1054,16 @@ function paraTsplSku(etiquetas, opts = {}) {
         texto(cmds, col, Y.codigo, 2, codigo);
       }
       if (et.sku) texto(cmds, col, Y.sku, 1, limpar(et.sku, 32));
+      // selo FRÁGIL (09/12/2026): faixa no topo, taça de 3 mm + FRÁGIL, centralizada acima do nome.
+      // Só entra se couber entre o topo e o nome (o bitmap vem pronto de src/selos.js, em opts.selo).
+      if (et.fragil && opts.selo && opts.selo.a <= Y.nome - 4 && opts.selo.l <= wCol - 16) {
+        const { bitmapTspl } = require('./selos');
+        cmds.push(bitmapTspl(opts.selo, col + Math.round((wCol - opts.selo.l) / 2), Math.max(2, Math.round((Y.nome - opts.selo.a) / 2) - 1)));
+      }
     });
     cmds.push('PRINT 1,1');
   }
   return Buffer.from(cmds.join('\r\n') + '\r\n', 'latin1');
 }
 
-module.exports = { protegerMargem, faixasDeBarras, MARGEM_SEGURA_MM, textoEnderecoTikTok: textoEndereco, registrarEnderecosTikTok, reescreverEnderecoTikTok, _destacarFinalTikTok: destacarFinalTikTok, caixaEnderecoTikTok, casarTikTok, casarTikTokCompleto, ehTikTok, ehImagemPronta, paraTsplZlib, LAYOUT_SKU, LAYOUT_FULL, LAYOUT_FULL_G, LAYOUT_FULL_M, gradeFolha, chaveValida, acharChave, montar, separarEnvios, separarPaginas, paraPng, paraTspl, paraTsplCompacto, paraTsplSku, lerFiscal, etiquetaRegua, PREAMBULO };
+module.exports = { renderizar, protegerMargem, faixasDeBarras, MARGEM_SEGURA_MM, textoEnderecoTikTok: textoEndereco, registrarEnderecosTikTok, reescreverEnderecoTikTok, _destacarFinalTikTok: destacarFinalTikTok, caixaEnderecoTikTok, casarTikTok, casarTikTokCompleto, ehTikTok, ehImagemPronta, paraTsplZlib, LAYOUT_SKU, LAYOUT_FULL, LAYOUT_FULL_G, LAYOUT_FULL_M, gradeFolha, chaveValida, acharChave, montar, separarEnvios, separarPaginas, paraPng, paraTspl, paraTsplCompacto, paraTsplSku, lerFiscal, etiquetaRegua, PREAMBULO };
