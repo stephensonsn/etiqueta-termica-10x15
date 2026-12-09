@@ -24,7 +24,7 @@ import { Pagina } from '@/components/layout/pagina'
 import { EMOJIS, emojiEmBits } from './emoji'
 
 type Item = { tipo: 'picto'; id: string } | { tipo: 'emoji'; id: string; nome?: string; l: number; a: number; b64: string }
-type Rolo = 'estoque3' | 'folha10x15'
+type Rolo = 'estoque3' | 'folha10x15' | 'etiqueta10x15'
 type Posicao = 'esquerda' | 'cima' | 'texto'
 export type Padrao = {
   id: string; nome: string; fabrica?: boolean; squishy?: boolean; rolo: Rolo; itens: Item[]
@@ -45,7 +45,8 @@ const POSICOES: { v: Posicao; nome: string; detalhe: string }[] = [
 const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 const erro = (e: Error) => toast.error(e instanceof ErroPonte ? e.message : 'A ponte não respondeu.')
 const novo = (): Padrao => ({ id: '', nome: 'Novo padrão', rolo: 'estoque3', itens: [{ tipo: 'picto', id: 'fragil' }], texto: 'FRÁGIL', tamanhoMm: 5, negrito: true, posicao: 'cima' })
-const porFolha = (r: Rolo) => (r === 'folha10x15' ? 8 : 3)
+const porFolha = (r: Rolo) => (r === 'folha10x15' ? 8 : r === 'etiqueta10x15' ? 1 : 3)
+const ondeSai = (r: Rolo, n: number) => r === 'folha10x15' ? `${n} folha${n > 1 ? 's' : ''} 10x15 com 8 selos para recortar` : r === 'etiqueta10x15' ? `${n} etiqueta${n > 1 ? 's' : ''} 10x15 com 1 selo grande` : `${n} linha${n > 1 ? 's' : ''} de 3 no rolo do estoque`
 
 // prévia ao vivo (PNG da ponte) com o tamanho real em mm
 function usePrevia(p: Padrao | null) {
@@ -159,7 +160,7 @@ export function Padroes() {
   const folhas = r ? Math.ceil(quantidade / porFolha(r.rolo)) : 0
 
   return (
-    <Pagina titulo='Padrões de impressão' descricao='Selos e avisos para o rolo de 3 colunas do estoque ou a folha 10x15 de entrega' acoes={acoes}>
+    <Pagina titulo='Padrões de impressão' descricao='Selos e avisos para o rolo de 3 colunas do estoque ou a etiqueta 10x15 de entrega' acoes={acoes}>
       {/* padrões salvos: grade única, cartões do mesmo tamanho */}
       <section aria-label='Padrões salvos' className='grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4'>
         {data.padroes.map((p) => (
@@ -207,7 +208,7 @@ export function Padroes() {
 
                 <fieldset className='flex flex-col gap-2'>
                   <legend className='mb-2 text-sm font-medium'>Modelo da etiqueta</legend>
-                  <RadioGroup value={r.rolo} onValueChange={(v) => { trocar({ rolo: v as Rolo }); setQuantidade(porFolha(v as Rolo)) }} className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
+                  <RadioGroup value={r.rolo} onValueChange={(v) => { trocar(v === 'etiqueta10x15' && r.tamanhoMm < 12 ? { rolo: v as Rolo, tamanhoMm: 18 } : { rolo: v as Rolo }); setQuantidade(porFolha(v as Rolo)) }} className='grid grid-cols-1 gap-3 sm:grid-cols-3'>
                     {(Object.keys(data.rolos) as Rolo[]).map((k) => (
                       <Label key={k} htmlFor={`rolo-${k}`} className={cn('flex h-full cursor-pointer items-center gap-3 rounded-lg border p-3', r.rolo === k && 'border-primary bg-primary/5')}>
                         <RadioGroupItem id={`rolo-${k}`} value={k} />
@@ -353,7 +354,7 @@ export function Padroes() {
                 <Button onClick={() => setConfirmar(true)} disabled={!!previa.erro}><Printer aria-hidden /> Imprimir</Button>
               </div>
               <p className='text-xs text-muted-foreground'>
-                {r.rolo === 'folha10x15' ? `${folhas} folha${folhas > 1 ? 's' : ''} 10x15 com 8 selos para recortar` : `${folhas} linha${folhas > 1 ? 's' : ''} de 3 no rolo do estoque`}
+                {ondeSai(r.rolo, folhas)}
               </p>
             </CardContent>
           </Card>
@@ -362,7 +363,7 @@ export function Padroes() {
 
       <ConfirmDialog
         open={confirmar} onOpenChange={setConfirmar} title='Imprimir na térmica?'
-        desc={r ? `${quantidade} selo${quantidade > 1 ? 's' : ''} "${r.nome}" em ${r.rolo === 'folha10x15' ? `${folhas} folha(s) 10x15` : `${folhas} linha(s) do rolo de 3 colunas`}. Confira se o papel certo está na impressora.` : ''}
+        desc={r ? `${quantidade} selo${quantidade > 1 ? 's' : ''} "${r.nome}" em ${ondeSai(r.rolo, folhas)}. Confira se o papel certo está na impressora.` : ''}
         cancelBtnText='Cancelar' confirmText='Imprimir' isLoading={imprimir.isPending} handleConfirm={() => r && imprimir.mutate(r)}
       />
       <ConfirmDialog

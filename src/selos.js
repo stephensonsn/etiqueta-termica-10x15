@@ -204,8 +204,10 @@ async function textoCru(txt, h) {
   const chave = `${h}|${txt}`;
   if (cacheTexto.has(chave)) return cacheTexto.get(chave);
   const limpo = String(txt).replace(/[\^~\\]/g, '').slice(0, 40);
-  const larg = Math.min(4000, Math.ceil((limpo.length * h * 1.1 + 40) / 8) * 8), alt = Math.ceil((h * 1.5 + 16) / 8) * 8;
-  const img = recortar(await renderizar(`^XA^CI28^FO8,8^A0N,${h},${h}^FD${limpo}^FS^XZ`, larg, alt));
+  // folga em cima proporcional à fonte: com 8 pontos fixos o acento (FRÁGIL) saía cortado nas letras grandes
+  const topo = Math.ceil(h * 0.4) + 8;
+  const larg = Math.min(4000, Math.ceil((limpo.length * h * 1.1 + 40) / 8) * 8), alt = Math.ceil((h * 1.5 + 16 + topo) / 8) * 8;
+  const img = recortar(await renderizar(`^XA^CI28^FO8,${topo}^A0N,${h},${h}^FD${limpo}^FS^XZ`, larg, alt));
   if (cacheTexto.size > 200) cacheTexto.clear();
   cacheTexto.set(chave, img);
   return img;
@@ -283,10 +285,12 @@ function bitmapTspl(img, x, y) {
 const ROLOS = {
   estoque3: { nome: 'Rolo 3 colunas (estoque)', detalhe: '35 x 25 mm, 3 por linha' },
   folha10x15: { nome: '10x15 de entrega', detalhe: 'Folha para recortar, 8 selos de 46 x 30 mm' },
+  etiqueta10x15: { nome: '10x15 inteira', detalhe: '1 selo grande por etiqueta, centralizado' },
 };
 // caixa útil do selo em cada rolo (pontos)
 function caixaDoRolo(rolo, medidas = {}) {
   if (rolo === 'folha10x15') return { l: 46 * 8 - 32, a: 30 * 8 - 32 };
+  if (rolo === 'etiqueta10x15') return { l: 800 - 96, a: 1200 - 160 }; // 6 mm de margem dos lados, 10 mm em cima e embaixo
   const m = { larguraMm: 35, alturaMm: 25, ...medidas };
   return { l: Math.round(m.larguraMm * 8) - 32, a: Math.round(m.alturaMm * 8) - 32 };
 }
@@ -297,7 +301,11 @@ function tsplSelos(img, quantidade, rolo, medidas = {}) {
   const { gradeFolha } = require('./etiqueta');
   const m = { larguraMm: 35, alturaMm: 25, espacoColunasMm: 2.2, margemEsqMm: 1, colunas: 3, gapMm: 2, densidade: 8, velocidade: 4, ...medidas };
   const out = [];
-  if (rolo === 'folha10x15') {
+  if (rolo === 'etiqueta10x15') {
+    // um selo por etiqueta 10x15, centralizado nos dois eixos
+    out.push('\r\n'.repeat(1024) + 'SIZE 100 mm,150 mm', `GAP ${m.gapMm} mm,0 mm`, 'REFERENCE 0,0', 'DIRECTION 0', 'OFFSET 0 mm', `DENSITY ${m.densidade}`, `SPEED ${m.velocidade}`);
+    for (let i = 0; i < n; i++) out.push('CLS', bitmapTspl(img, (800 - img.l) / 2, (1200 - img.a) / 2), 'PRINT 1,1');
+  } else if (rolo === 'folha10x15') {
     const g = gradeFolha(46, 30), PM = 8;
     const CEL_W = g.celW * PM, CEL_H = g.celH * PM, porFolha = g.cols * g.lins, marca = 3 * PM;
     const ox = Math.round((100 * PM - g.cols * CEL_W) / 2), oy = Math.round((150 * PM - g.lins * CEL_H) / 2);

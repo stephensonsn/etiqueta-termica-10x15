@@ -109,4 +109,29 @@ function caixasRolo(m = {}) {
   return Array.from({ length: c.colunas }, (_, k) => ({ x: x0 + k * passo, y: 0, l: wCol, a: hEt }));
 }
 
-module.exports = { comandos, paraZpl, png, caixasRolo };
+// Trabalho do driver de sistema em páginas 10x15 (800 x 1200 pontos, bits 1 = preto), para a fila da ponte.
+function paginasDoTspl(bytes) {
+  // uma página por CLS ... PRINT, com cada BITMAP e BAR na posição (x, y) do comando, numa tela de 10x15
+  // (antes cada BITMAP virava uma página colada no canto: a folha de selos saía em 8 páginas quase brancas)
+  const paginas = [];
+  let img = null;
+  const nova = () => ({ l: 800, a: 1200, bits: new Uint8Array(800 * 1200) });
+  const ponto = (x, y) => { if (x >= 0 && x < 800 && y >= 0 && y < 1200) img.bits[y * 800 + x] = 1; };
+  for (const c of comandos(bytes)) {
+    if (c.cmd === 'CLS') img = nova();
+    else if (c.cmd === 'PRINT') { if (img) paginas.push(img); img = null; }
+    else if (c.cmd === 'BITMAP') {
+      if (!img) img = nova(); // BITMAP sem CLS antes: ainda é uma página
+      for (let y = 0; y < c.a; y++) for (let x = 0; x < c.lb * 8; x++) {
+        if (!((c.dados[y * c.lb + (x >> 3)] >> (7 - (x & 7))) & 1)) ponto(c.x + x, c.y + y); // no TSPL, bit 0 = preto
+      }
+    } else if (c.cmd === 'BAR' && img) {
+      const [x, y, w, h] = campos(c.args).map(Number);
+      for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) ponto(x + xx, y + yy);
+    }
+  }
+  if (img && img.bits.some((b) => b)) paginas.push(img); // terminou sem PRINT
+  return paginas;
+}
+
+module.exports = { comandos, campos, paraZpl, png, caixasRolo, paginasDoTspl };

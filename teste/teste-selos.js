@@ -191,5 +191,33 @@ const pretos = (img) => img.bits.reduce((s, b) => s + b, 0);
   } finally { await p.parar(); }
   passo('ponte: /api/padroes, /padroes, prévias PNG (cópia em previa/), imprimir na saída de teste, selo no envio só ligado');
 
+  // 09/12 tarde: o FRÁGIL 10x15 saiu sem acento, encostado em cima e fora do centro; a folha de 8 saiu em 8 páginas brancas
+  {
+    // acento: com a folga fixa de 8 pontos o Á perdia o acento nas letras grandes (largura igual à de FRAGIL)
+    for (const mm of [5, 20]) {
+      const com = await selos.montarSelo({ itens: [], texto: 'FRÁGIL', posicao: 'texto', tamanhoMm: mm }, { l: 3000, a: 3000 });
+      const sem = await selos.montarSelo({ itens: [], texto: 'FRAGIL', posicao: 'texto', tamanhoMm: mm }, { l: 3000, a: 3000 });
+      assert.ok(com.l < sem.l * 0.95, `acento cortado em ${mm} mm (${com.l} x ${sem.l})`);
+    }
+    // 10x15 inteira: 1 selo por etiqueta, centralizado nos dois eixos
+    assert.ok(selos.ROLOS.etiqueta10x15, 'rolo 10x15 inteira');
+    const grande = await selos.montarSelo({ itens: [{ tipo: 'picto', id: 'fragil' }], texto: 'FRÁGIL', tamanhoMm: 18, posicao: 'cima' }, selos.caixaDoRolo('etiqueta10x15'));
+    const t = selos.tsplSelos(grande, 2, 'etiqueta10x15').toString('latin1');
+    assert.match(t, /SIZE 100 mm,150 mm/);
+    assert.strictEqual((t.match(/PRINT 1,1/g) || []).length, 2, '2 etiquetas');
+    const [, bx, by] = /BITMAP (\d+),(\d+),/.exec(t);
+    assert.ok(Math.abs(Number(bx) * 2 + grande.l - 800) <= 2 && Math.abs(Number(by) * 2 + grande.a - 1200) <= 2, `fora do centro: ${bx},${by}`);
+    // trabalho do driver: cada BITMAP na sua posição, uma página por CLS/PRINT
+    const { paginasDoTspl } = previaTspl;
+    const folha = selos.tsplSelos(await selos.montarSelo({ itens: [{ tipo: 'picto', id: 'fragil' }], texto: 'FRÁGIL', tamanhoMm: 5, posicao: 'cima' }, selos.caixaDoRolo('folha10x15')), 8, 'folha10x15');
+    const pf = paginasDoTspl(folha);
+    assert.strictEqual(pf.length, 1, `folha de 8 virou ${pf.length} página(s)`);
+    const pg = paginasDoTspl(Buffer.from(t, 'latin1'));
+    assert.strictEqual(pg.length, 2);
+    let y0 = 1200; for (let i = 0; i < pg[0].bits.length; i++) if (pg[0].bits[i]) { y0 = Math.floor(i / 800); break; }
+    assert.ok(Math.abs(y0 - Number(by)) <= 2, `página do driver começa em y=${y0}, devia ser ${by}`);
+  }
+  passo('FRÁGIL: acento nas letras grandes, 10x15 inteira centralizada, driver respeita posição e páginas');
+
   console.log(`\nselos: ${ok} grupos ok`);
 })().catch((e) => { console.error('FALHOU:', e); process.exit(1); });

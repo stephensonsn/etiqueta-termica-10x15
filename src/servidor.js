@@ -630,7 +630,7 @@ const servidor = http.createServer(async (req, res) => {
             const b = JSON.parse(txt || '{}');
             const imprimirLista = async (lista) => {
               const { paraTsplSku } = require('./etiqueta');
-              await enviarBruto(paraTsplSku(lista, medidasRolo(b.opts)));
+              await enviarBruto(paraTsplSku(lista, medidasRolo(b.opts)), { direto: true, rotulo: 'full' });
               return lista.length;
             };
             if (rota === '/api/full/salvar') return json(fullEnvios.salvar(b.id, b));
@@ -675,13 +675,13 @@ const servidor = http.createServer(async (req, res) => {
             if (!selo) return json({ erro: 'o padrão está vazio' }, 400);
             const qtd = Math.max(1, Math.min(999, Math.floor(Number(b.quantidade) || 1)));
             if (rota === '/api/padroes/previa') {
-              const porPagina = rolo === 'folha10x15' ? 8 : m.colunas;
+              const porPagina = rolo === 'folha10x15' ? 8 : rolo === 'etiqueta10x15' ? 1 : m.colunas;
               const r = await previaTspl.png(selos.tsplSelos(selo, Math.min(qtd, porPagina), rolo, m), { etiquetas: rolo === 'estoque3' ? previaTspl.caixasRolo(m) : null });
               if (b.guardar) guardarPrevia('selo', r.png);
               res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Largura-Mm': String(r.l / 8), 'X-Altura-Mm': String(r.a / 8) });
               return res.end(r.png);
             }
-            await enviarBruto(selos.tsplSelos(selo, qtd, rolo, m));
+            await enviarBruto(selos.tsplSelos(selo, qtd, rolo, m), { direto: true, rotulo: 'selos' });
             log(`selos: ${qtd} "${p.nome || 'sem nome'}" enviado(s) para a impressora (${selos.ROLOS[rolo].nome})`);
             return json({ ok: true, quantidade: qtd });
           }
@@ -705,7 +705,7 @@ const servidor = http.createServer(async (req, res) => {
             const o = { ...(opts || {}) };
             if (etiquetas.some((e) => e && e.fragil)) o.selo = await faixaSquishy(medidasRolo(opts));
             const tspl = paraTsplSku(etiquetas, o);
-            await enviarBruto(tspl);
+            await enviarBruto(tspl, { direto: true, rotulo: 'sku' });
             log(`SKU: impressas ${etiquetas.length} etiqueta(s) via /api/sku/imprimir`);
             return json({ ok: true, quantidade: etiquetas.length });
           }

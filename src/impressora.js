@@ -1064,28 +1064,16 @@ setInterval(async () => {
 // Trabalho vindo do driver de sistema (qualquer programa do Mac). Cada página vira um item da
 // fila, com prévia, igual às etiquetas dos marketplaces: aparece no painel, pode ser reimpressa
 // e, se a impressora não estiver disponível, fica parada e sai sozinha quando ela voltar.
-function paginasDoTspl(bytes) {
-  const paginas = [];
-  const txt = bytes.toString('latin1');
-  const re = /BITMAP \d+,\d+,(\d+),(\d+),[012],/g;
-  let m;
-  while ((m = re.exec(txt))) {
-    const lb = Number(m[1]), alt = Number(m[2]);
-    const ini = m.index + m[0].length;
-    if (!lb || !alt || ini + lb * alt > bytes.length) break;
-    const img = { l: 800, a: 1200, bits: new Uint8Array(800 * 1200) };
-    for (let y = 0; y < alt && y < 1200; y++) {
-      for (let x = 0; x < lb * 8 && x < 800; x++) {
-        if (!((bytes[ini + y * lb + (x >> 3)] >> (7 - (x & 7))) & 1)) img.bits[y * 800 + x] = 1; // no TSPL, bit 0 = preto
-      }
-    }
-    paginas.push(img);
-    re.lastIndex = ini + lb * alt;
-  }
-  return paginas;
-}
+const { paginasDoTspl } = require('./previaTspl'); // mesmo leitor da prévia: o que a tela mostra é o que sai
 let seqBruto = 0;
-async function enviarBruto(bytes) {
+async function enviarBruto(bytes, { direto = false, rotulo = 'interno' } = {}) {
+  // direto: TSPL montado pela própria ponte (estoque, selos, SKU, Full), já no rolo certo. Vai como está,
+  // do mesmo jeito que a prévia desenha; só o trabalho do driver do Mac é remontado em páginas 10x15.
+  if (direto) {
+    if (bytes.length < 20 || !/SIZE \d/.test(bytes.toString('latin1', 0, Math.min(bytes.length, 4096)))) throw new Error('o trabalho não é TSPL');
+    await enviar(() => bytes, `${carimbo()}-${rotulo}-${++seqBruto}`);
+    return;
+  }
   const inicio = bytes.toString('latin1', 0, Math.min(bytes.length, 4096));
   // o filtro do driver achou código ZPL no documento (arquivo .txt de etiqueta aberto e mandado
   // imprimir pelo Mac): desenha a etiqueta em vez de imprimir o código como texto
