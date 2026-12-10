@@ -72,3 +72,9 @@ class TestEnvioAte(unittest.TestCase):
         self.assertTrue(gerar_pdf([it]).startswith(b'%PDF'))
         it['impressa'] = False
         self.assertTrue(gerar_pdf([it]).startswith(b'%PDF'))
+
+
+class TestNaoTerAtrasos(unittest.TestCase):
+    def test_ate_amanha_nao_e_atraso(self):
+        texto = 'Você tem até amanhã às 15:30 h para despachar o pacote em uma Agência Mercado Livre e não ter atrasos.'
+        self.assertEqual(prazo_despacho(texto, date(2026, 12, 10)), ('2026-12-11', False))

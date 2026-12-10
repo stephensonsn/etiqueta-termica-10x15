@@ -58,7 +58,7 @@ def prazo_despacho(texto, base):
     t = normalizar(texto)
     if not t or not base:
         return '', False
-    if re.search(r'atras|venceu|expirou', t) and not re.search(r'para nao ter atras|evitar atras', t):
+    if re.search(r'atras|venceu|expirou', t) and not re.search(r'nao ter atras|evitar atras|sem atras', t):
         return base.isoformat(), True
     if re.search(r'\bhoje\b', t):
         return base.isoformat(), False
