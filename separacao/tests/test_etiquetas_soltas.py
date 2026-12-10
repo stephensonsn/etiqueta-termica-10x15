@@ -30,17 +30,21 @@ class TestEtiquetasSoltas(unittest.TestCase):
         app.STATE.update(items=[], files=[], warnings=[])
 
     def rodar(self, fila):
-        with mock.patch.object(app, 'fila_da_ponte', lambda: list(reversed(fila))):
+        with mock.patch.object(app, 'fila_da_ponte', lambda: list(fila)):  # como a real: da mais velha para a mais nova
             return app.incluir_etiquetas_soltas()
 
     def test_inclui_e_marca_copia(self):
         fila = [etq('48700065745', 'Cliente A', '2026-12-09T18:26:30Z', 'Despachar: quarta\n 9/dec'),
                 etq('48700065745', 'Cliente A', '2026-12-10T13:15:07Z', 'Despachar: quarta\n 9/dec'),
                 etq('48700014509', 'Cliente B', '2026-12-10T13:14:00Z'),
-                etq('48700000000', 'Ontem', '2026-12-09T13:14:00Z')]
+                etq('48700000000', 'Ontem', '2026-12-09T13:14:00Z'),
+                {'id': 'TikTok 6c', 'rastreio': '06416280990', 'canal': 'tiktok', 'estado': 'impresso',
+                 'impressaEm': '2026-12-10T11:33:36Z', 'nome': 'TONIO'},  # rastreio mal lido: fica fora
+                {'id': 'TikTok NF 87', 'rastreio': '3300000027352', 'canal': 'tiktok', 'estado': 'impresso',
+                 'impressaEm': '2026-12-10T11:33:57Z', 'nome': 'ANTONIO'}]
         self.assertTrue(self.rodar(fila))
         itens = {i['code']: i for i in app.STATE['items']}
-        self.assertEqual(set(itens), {'48700065745', '48700014509'})  # a de ontem não entra
+        self.assertEqual(set(itens), {'48700065745', '48700014509', '3300000027352'})  # a de ontem não entra
         m = itens['48700065745']
         self.assertEqual((m['ship_date'], m['ship_late'], m['final']), ('2026-12-09', True, '65745'))
         self.assertIn('Cópia', m['variation'])

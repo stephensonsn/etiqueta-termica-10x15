@@ -158,16 +158,19 @@ def incluir_etiquetas_soltas():
         return False
     reais = {c for i in STATE['items'] + PENDENTES if not i.get('avulsa') for c in (i.get('code'), i.get('tracking')) if c}
     antes = len(STATE['items'])
-    STATE['items'] = [i for i in STATE['items'] if not (i.get('avulsa') and i['code'] in reais)]
+    codigo_ok = lambda i: re.fullmatch(r'4\d{10}' if i['channel'] == 'Mercado Livre' else r'33\d{11}', i['code'])
+    STATE['items'] = [i for i in STATE['items'] if not (i.get('avulsa') and (i['code'] in reais or not codigo_ok(i)))]
     mudou = len(STATE['items']) != antes
     no_lote = {i['code'] for i in STATE['items']}
     dia = hoje()
     vistas = {}
-    for p in reversed(fila_da_ponte()):  # da mais velha para a mais nova
+    for p in fila_da_ponte():  # já vem da mais velha para a mais nova
         canal = CANAL_DA_FILA.get(p.get('canal'))
         codigo = str(p.get('rastreio') or p.get('id') or '')
         quando = quando_local(p.get('impressaEm') or p.get('hora'))
-        if not canal or not codigo.isdigit() or p.get('estado') != 'impresso' or not quando:
+        # só código de envio válido: ML = 11 dígitos começando com 4; TikTok = 13 começando com 33 (rastreio mal lido fica fora)
+        valido = re.fullmatch(r'4\d{10}' if canal == 'Mercado Livre' else r'33\d{11}', codigo)
+        if not canal or not valido or p.get('estado') != 'impresso' or not quando:
             continue
         vistas.setdefault(codigo, []).append((quando, p, canal))
     for codigo, impressoes in vistas.items():
