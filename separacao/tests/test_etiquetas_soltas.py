@@ -47,7 +47,7 @@ class TestEtiquetasSoltas(unittest.TestCase):
         self.assertEqual(set(itens), {'48700065745', '48700014509', '3300000027352'})  # a de ontem não entra
         m = itens['48700065745']
         self.assertEqual((m['ship_date'], m['ship_late'], m['final']), ('2026-12-09', True, '65745'))
-        self.assertIn('Cópia', m['variation'])
+        self.assertIn('impressa de novo', m['variation'])
         self.assertEqual(itens['48700014509']['ship_date'], '2026-12-14')
         self.assertFalse(self.rodar(fila))  # idempotente
 

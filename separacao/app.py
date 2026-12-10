@@ -160,7 +160,12 @@ def incluir_etiquetas_soltas():
     antes = len(STATE['items'])
     codigo_ok = lambda i: re.fullmatch(r'4\d{10}' if i['channel'] == 'Mercado Livre' else r'33\d{11}', i['code'])
     STATE['items'] = [i for i in STATE['items'] if not (i.get('avulsa') and (i['code'] in reais or not codigo_ok(i)))]
-    mudou = len(STATE['items']) != antes
+    trocou = False
+    for i in STATE['items']:
+        if i.get('avulsa') and str(i.get('variation')).startswith('Cópia:'):
+            i['variation'] = re.sub(r'^Cópia: a etiqueta já tinha sido impressa em (.*)$', r'Etiqueta impressa de novo: a primeira saiu em \1. Use uma só', i['variation'])
+            trocou = True
+    mudou = trocou or len(STATE['items']) != antes
     no_lote = {i['code'] for i in STATE['items']}
     dia = hoje()
     vistas = {}
@@ -180,7 +185,7 @@ def incluir_etiquetas_soltas():
         despachar = ' '.join(str(p.get('despachar') or '').split())
         data, atraso = prazo_despacho(despachar, dia)
         antigas = [q for q, _, _ in impressoes if q.date() < dia]
-        copia = f'Cópia: a etiqueta já tinha sido impressa em {antigas[-1]:%d/%m às %H:%M}' if antigas else ''
+        copia = f'Etiqueta impressa de novo: a primeira saiu em {antigas[-1]:%d/%m às %H:%M}. Use uma só' if antigas else ''
         item = completar({'channel': canal, 'order': '', 'package': '', 'buyer': str(p.get('nome') or 'sem nome'),
                           'code': codigo, 'tracking': '', 'title': 'Produto fora da planilha: confira na etiqueta',
                           'sku': '', 'product_id': 'etiqueta:' + codigo, 'variation': copia, 'quantity': 1,
