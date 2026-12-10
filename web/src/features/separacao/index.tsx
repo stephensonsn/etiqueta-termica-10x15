@@ -45,8 +45,8 @@ function SeloPrazo({ item }: { item: ItemSeparacao }) {
   const futuro = !!item.ship_date && item.ship_date > diaIso() && !item.ship_late
   if (item.enviado) return (
     <span className='inline-flex flex-col items-start gap-0.5'>
-      <span className={cn(base, 'bg-muted text-muted-foreground')}>Saiu da loja</span>
-      <span className='text-xs text-muted-foreground whitespace-nowrap'>não está mais em "Para enviar" ({new Date(item.enviado * 1000).toTimeString().slice(0, 5)})</span>
+      <span className={cn(base, 'bg-muted text-muted-foreground')}>Já despachado</span>
+      <span className='text-xs text-muted-foreground whitespace-nowrap'>planilha: {item.enviado_status || 'saiu'}</span>
     </span>
   )
   const venceu = !!item.ship_date && (item.ship_late || item.ship_date < diaIso())

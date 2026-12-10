@@ -388,3 +388,17 @@ class TestShopee(unittest.TestCase):
         with self.assertRaises(ErroImportacao) as e:
             importar_documento(documento([['ID do pedido', 'Nome do Produto', 'Quantidade'], ['1', 'X', '1']]), 's.xlsx')
         self.assertIn('Status do pedido', str(e.exception))
+
+
+class TestDespachadoPelaPlanilha(unittest.TestCase):
+    # 10/12/2026: "A caminho" na planilha marca o pacote como despachado (nada vem da extensão)
+    def test_a_caminho_vira_despachado(self):
+        d = pacote_ml()
+        for c in d['tables'][0]['data']['table_cells']:
+            if c['text'] == 'Etiqueta impressa':
+                c['text'] = 'A caminho'
+        desp = {}
+        itens, avisos = importar_documento(d, 'ml.xlsx', set(), [], None, None, desp)
+        self.assertEqual(itens, [])
+        self.assertTrue(desp and all(v == 'A caminho' for v in desp.values()))
+        self.assertFalse(any('fora da separação' in a for a in avisos))

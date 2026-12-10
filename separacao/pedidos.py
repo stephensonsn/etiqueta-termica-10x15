@@ -338,7 +338,8 @@ SHOPEE = {
 }
 
 
-def importar_documento(documento, origem, canceladas=None, pendentes=None, vendas=None, pesos=None):
+def importar_documento(documento, origem, canceladas=None, pendentes=None, vendas=None, pesos=None, despachados=None):
+    # despachados: código do envio e número do pedido -> status, para o que a planilha já dá como saído
     # canceladas: conjunto que recebe a identidade (chave_item) de cada item cancelado da planilha
     # pesos: dicionário que recebe o peso de 1 unidade por produto (TikTok: Weight(kg) ÷ quantidade)
     itens, avisos = [], []
@@ -477,6 +478,11 @@ def importar_documento(documento, origem, canceladas=None, pendentes=None, venda
                 if pendentes is not None and item['code'] and AGUARDA_DOCUMENTO.search(
                         estado_normal + ' ' + normalizar(item.get('ship_text'))):
                     pendentes.append(completar(dict(item, source=origem)))
+                    continue
+                if despachados is not None and re.search(r'a caminho|entregue|em transito|despachad|coletad|enviad|no ponto|na agencia', estado_normal):
+                    for k in (item['code'], item['order']):
+                        if k:
+                            despachados[k] = item['status']
                     continue
                 avisos.append(f"{canal}: pedido {item['order']} ({item['buyer'] or 'sem nome'}) fora da separação: {item['status'] or 'sem status'}. Confira na loja.")
                 continue

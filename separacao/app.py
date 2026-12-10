@@ -35,6 +35,7 @@ STATE = {'items': [], 'files': [], 'warnings': []}
 # de novo numa leitura pelo menos CONFIRMAR segundos depois (uma leitura ruim da página não apaga nada).
 FORA = {}
 CONFIRMAR = 90
+USAR_LISTA_DA_LOJA = False  # ver /api/sincronizar
 
 
 def fila_da_ponte():
@@ -117,6 +118,9 @@ def carregar_lote():
         d = json.loads(arq.read_text(encoding='utf-8'))
         STATE.update({k: d['state'][k] for k in ('items', 'files', 'warnings')})
         # 09/12/2026: texto antigo da cancelada ("não despache ... separe o pacote") vira o novo, sem duplicar
+        for i in STATE['items']:  # 10/12/2026: "enviado" que veio da extensão não vale; só o da planilha
+            if i.get('enviado') and not i.get('enviado_status'):
+                i.pop('enviado', None)
         STATE['warnings'] = list(dict.fromkeys(
             w.replace('CANCELADA, não despache:', 'CANCELADA, não separe, não envie:')
              .replace('Se a etiqueta já foi impressa, separe o pacote.', 'Se a etiqueta já foi impressa, retire o pacote do envio.')
@@ -368,13 +372,13 @@ class Handler(BaseHTTPRequestHandler):
             arquivos = data.get('files')
             if not isinstance(arquivos, list) or not 1 <= len(arquivos) <= 10:
                 raise ErroImportacao('Selecione entre 1 e 10 planilhas XLSX.')
-            novos, avisos, nomes, canceladas, pendentes, vendas, pesos = [], [], [], set(CANCELADAS), [], [], {}
+            novos, avisos, nomes, canceladas, pendentes, vendas, pesos, despachados = [], [], [], set(CANCELADAS), [], [], {}, {}
             for arquivo in arquivos:
                 nome = Path(str(arquivo['name'])).name
                 if not nome.lower().endswith('.xlsx'):
                     raise ErroImportacao('Somente arquivos XLSX são aceitos.')
                 documento = extrair_xlsx(base64.b64decode(arquivo['data'], validate=True))
-                itens, alertas = importar_documento(documento, nome, canceladas, pendentes, vendas, pesos)
+                itens, alertas = importar_documento(documento, nome, canceladas, pendentes, vendas, pesos, despachados)
                 novos.extend(itens)
                 avisos.extend(alertas)
                 nomes.append(nome)
@@ -394,6 +398,11 @@ class Handler(BaseHTTPRequestHandler):
                        for i in PENDENTES]
             STATE.update(items=juntos, files=list(dict.fromkeys(STATE['files'] + nomes)),
                          warnings=sorted(dict.fromkeys(STATE['warnings'] + avisos), key=lambda a: not a.startswith('CANCELADA')))
+            # 10/12/2026: a planilha diz que já saiu (A caminho, Entregue...): marca o pacote do lote como despachado
+            for i in STATE['items']:
+                st = despachados.get(i.get('code')) or despachados.get(i.get('order'))
+                if st and not i.get('enviado'):
+                    i.update(enviado=time.time(), enviado_status=st)
             atualizar_pendentes()
             guardar_lote()
             embalagem.registrar_planilha(pesos)
@@ -401,6 +410,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/api/match':
             return {'ids': selecionar_codigo(STATE['items'], str(data.get('code', '')))}
         if self.path == '/api/sincronizar':
+            # 10/12/2026: a separação usa só a planilha e a impressão. A lista da extensão é da conta logada no
+            # navegador e marcava como enviado pedido de outra conta (Rabisk) que ainda não tinha saído.
+            if not USAR_LISTA_DA_LOJA:
+                return {'liberados': 0, 'zerado': False, 'aguardando': 0, 'ignorado': 'separação usa planilha e impressão'}
             return sincronizar(data)
         if self.path == '/api/embalagens':
             if 'lista' in data:

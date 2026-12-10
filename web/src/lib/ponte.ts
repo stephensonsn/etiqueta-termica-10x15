@@ -135,7 +135,8 @@ export type ItemSeparacao = {
   ship_hour?: string // hora limite do prazo ("16:00"), lida da etiqueta ou da planilha
   avulsa?: boolean // entrou pela etiqueta impressa, sem pedido em planilha (produto: conferir na etiqueta)
   impressa?: boolean // a etiqueta já saiu na ponte: vai hoje, mesmo com prazo futuro
-  enviado?: number // saiu da fila da loja hoje (epoch s): fica no lote até o fim do dia
+  enviado?: number
+  enviado_status?: string // status da planilha que deu o pacote como saído ("A caminho", "Entregue") // saiu da fila da loja hoje (epoch s): fica no lote até o fim do dia
 }
 // embalagem calculada por pacote (separacao/embalagem.py): envelope cadastrado, caixa (cadastrada ou no tamanho
 // calculado, com medidas) ou "?" com os produtos sem medida
