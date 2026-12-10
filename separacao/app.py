@@ -19,7 +19,7 @@ from urllib.request import urlopen
 import webbrowser
 from zoneinfo import ZoneInfo
 
-from pedidos import CANAL_DA_LOJA, ErroImportacao, chave_item, hora_prazo, saidos_da_loja, extrair_xlsx, importar_documento, liberar_pelas_etiquetas, mesclar, pacotes_parciais, selecionar_codigo
+from pedidos import CANAL_DA_LOJA, ErroImportacao, chave_item, completar, hoje, hora_prazo, prazo_despacho, saidos_da_loja, extrair_xlsx, importar_documento, liberar_pelas_etiquetas, mesclar, pacotes_parciais, selecionar_codigo
 from pdf_checklist import gerar_pdf
 import embalagem
 from tela import PAGINA
@@ -138,6 +138,59 @@ def atualizar_pendentes():
         PENDENTES[:] = [i for i in PENDENTES if i['id'] not in ids]
         STATE['warnings'] = [w for w in STATE['warnings'] if not any(w.startswith(aviso_pendente(i)) for i in liberados)]
         guardar_lote()
+
+
+CANAL_DA_FILA = {'mercadoLivre': 'Mercado Livre', 'tiktok': 'TikTok Shop'}
+
+
+def quando_local(iso):
+    try:
+        return datetime.fromisoformat(str(iso).replace('Z', '+00:00')).astimezone(ZoneInfo('America/Sao_Paulo'))
+    except ValueError:
+        return None
+
+
+def incluir_etiquetas_soltas():
+    # 10/12/2026: etiqueta impressa hoje que nenhuma planilha trouxe (reimpressão, pedido que já saiu da lista
+    # da loja) entra no lote pelo que a etiqueta diz: nome, envio e prazo. O produto se confere na etiqueta.
+    # Quando a planilha trouxer o pedido, o item da planilha toma o lugar deste.
+    if not STATE['files']:
+        return False
+    reais = {c for i in STATE['items'] + PENDENTES if not i.get('avulsa') for c in (i.get('code'), i.get('tracking')) if c}
+    antes = len(STATE['items'])
+    STATE['items'] = [i for i in STATE['items'] if not (i.get('avulsa') and i['code'] in reais)]
+    mudou = len(STATE['items']) != antes
+    no_lote = {i['code'] for i in STATE['items']}
+    dia = hoje()
+    vistas = {}
+    for p in reversed(fila_da_ponte()):  # da mais velha para a mais nova
+        canal = CANAL_DA_FILA.get(p.get('canal'))
+        codigo = str(p.get('rastreio') or p.get('id') or '')
+        quando = quando_local(p.get('impressaEm') or p.get('hora'))
+        if not canal or not codigo.isdigit() or p.get('estado') != 'impresso' or not quando:
+            continue
+        vistas.setdefault(codigo, []).append((quando, p, canal))
+    for codigo, impressoes in vistas.items():
+        quando, p, canal = impressoes[-1]
+        if quando.date() != dia or codigo in reais or codigo in no_lote:
+            continue
+        despachar = ' '.join(str(p.get('despachar') or '').split())
+        data, atraso = prazo_despacho(despachar, dia)
+        antigas = [q for q, _, _ in impressoes if q.date() < dia]
+        copia = f'Cópia: a etiqueta já tinha sido impressa em {antigas[-1]:%d/%m às %H:%M}' if antigas else ''
+        item = completar({'channel': canal, 'order': '', 'package': '', 'buyer': str(p.get('nome') or 'sem nome'),
+                          'code': codigo, 'tracking': '', 'title': 'Produto fora da planilha: confira na etiqueta',
+                          'sku': '', 'product_id': 'etiqueta:' + codigo, 'variation': copia, 'quantity': 1,
+                          'status': 'Etiqueta impressa', 'comprador': '', 'nick': '',
+                          'ship_text': ('Entrou pela etiqueta impressa. ' + despachar).strip(),
+                          'ship_date': data or dia.isoformat(), 'ship_late': atraso or bool(data and data < dia.isoformat()),
+                          'source': 'etiqueta impressa', 'avulsa': True})
+        STATE['items'].append(item)
+        no_lote.add(codigo)
+        mudou = True
+    if mudou:
+        guardar_lote()
+    return mudou
 
 
 def dia_local(t):
@@ -261,6 +314,7 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 atualizar_pendentes()
                 limpar_enviados()
+                incluir_etiquetas_soltas()
                 return self.send(com_embalagens(STATE))
         self.send({'error': 'Página não encontrada.'}, 404)
 

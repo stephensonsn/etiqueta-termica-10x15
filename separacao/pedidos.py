@@ -71,14 +71,17 @@ def prazo_despacho(texto, base):
     if achou:
         return ajustar(int(achou[1]), MESES[achou[2]]).isoformat(), False
     abrev = {m[:3]: n for m, n in MESES.items()}
+    # a etiqueta do Mercado Livre escreve o mês em inglês ("9/dec", "3/feb"): sem isso caía no dia da semana
+    abrev.update({'jan': 1, 'feb': 2, 'apr': 4, 'may': 5, 'aug': 8, 'sep': 9, 'oct': 10, 'dec': 12})
     achou = re.search(r'\b(\d{1,2})/(\d{1,2}|' + '|'.join(abrev) + r')\b', t)
     if achou:
         mes = int(achou[2]) if achou[2].isdigit() else abrev[achou[2]]
         if 1 <= mes <= 12:
             return ajustar(int(achou[1]), mes).isoformat(), False
-    achou = re.search(r'\b(' + '|'.join(SEMANA) + r')\b', t)
+    achou = re.search(r'\b(' + '|'.join(SEMANA) + r'|(?:' + '|'.join(d[:3] for d in SEMANA) + r')(?=\s+\d))\b', t)  # "qui 10/...": abreviado só antes da data
     if achou:
-        return (base + timedelta(days=(SEMANA.index(achou[1]) - base.weekday()) % 7)).isoformat(), False
+        dia = next(n for n, d in enumerate(SEMANA) if d.startswith(achou[1]))
+        return (base + timedelta(days=(dia - base.weekday()) % 7)).isoformat(), False
     return '', False
 
 
