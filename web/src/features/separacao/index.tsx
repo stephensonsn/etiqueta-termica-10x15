@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FileDown, FileSpreadsheet, LoaderCircle, Printer, RotateCcw, ScanLine, Search, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
-import { nomeProprio, nomesDiferentes, numero, plural } from '@/lib/formato'
+import { diaIso, nomeProprio, nomesDiferentes, numero, plural } from '@/lib/formato'
 import { api, ErroPonte, type EstadoSeparacao, type ItemSeparacao, useSeparacao, nomeImpressora, useFolha } from '@/lib/ponte'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -41,10 +41,17 @@ const MODALIDADE: Record<'Flex' | 'Turbo', string> = {
 function SeloPrazo({ item }: { item: ItemSeparacao }) {
   const p = prazo(item)
   const base = 'inline-flex rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap'
-  if (p === 'hoje') return <span className={cn(base, 'border-emerald-600/30 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300')}>Hoje</span>
+  const ate = item.ship_date ? `${item.ship_date.slice(8)}/${item.ship_date.slice(5, 7)}${item.ship_hour ? `, ${item.ship_hour}` : ''}` : ''
+  const futuro = !!item.ship_date && item.ship_date > diaIso() && !item.ship_late
+  if (p === 'hoje') return (
+    <span className='inline-flex flex-col items-start gap-0.5'>
+      <span className={cn(base, 'border-emerald-600/30 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300')}>Hoje</span>
+      {(futuro || item.ship_hour) && <span className='text-xs text-muted-foreground whitespace-nowrap'>{futuro ? `envio até ${ate}` : `até ${item.ship_hour}`}</span>}
+    </span>
+  )
   if (p === 'sem') return <span className={cn(base, 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300')}>Confira o prazo</span>
   const [a, m, d] = item.ship_date!.split('-')
-  return <span className={cn(base, 'bg-muted text-muted-foreground')}>{SEMANA[new Date(+a, +m - 1, +d).getDay()]} {d}/{m}</span>
+  return <span className={cn(base, 'bg-muted text-muted-foreground')} title='Pode ir hoje se a etiqueta já imprime'>Envio até {SEMANA[new Date(+a, +m - 1, +d).getDay()]} {d}/{m}{item.ship_hour ? `, ${item.ship_hour}` : ''}</span>
 }
 
 const lerBase64 = (f: File) => new Promise<string>((ok, erro) => {

@@ -47,6 +47,12 @@ def data_relatorio(documento):
     return None
 
 
+def hora_prazo(texto):
+    # "Despachar: seg 14/dec, antes das 16:00 h" -> '16:00'; sem hora -> ''
+    achou = re.search(r'\b([01]?\d|2[0-3])[:h]([0-5]\d)\b', str(texto or ''))
+    return f'{int(achou[1]):02d}:{achou[2]}' if achou else ''
+
+
 def prazo_despacho(texto, base):
     """Lê o prazo de despacho escrito pelo Mercado Livre. Devolve (data ISO ou '', atrasado)."""
     t = normalizar(texto)

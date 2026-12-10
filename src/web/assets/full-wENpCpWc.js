@@ -1,0 +1,1 @@
+import{t as e}from"./embutida-BpsgVZAx.js";import{B as t}from"./index-CgMQSUlw.js";var n=t(),r=()=>(0,n.jsx)(e,{titulo:`Envio Full`,descricao:`Lista de preparação, etiqueta do produto e conferência por volume para o Mercado Livre Full`,endereco:`/full`});export{r as component};

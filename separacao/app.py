@@ -19,7 +19,7 @@ from urllib.request import urlopen
 import webbrowser
 from zoneinfo import ZoneInfo
 
-from pedidos import CANAL_DA_LOJA, ErroImportacao, chave_item, saidos_da_loja, extrair_xlsx, importar_documento, liberar_pelas_etiquetas, mesclar, pacotes_parciais, selecionar_codigo
+from pedidos import CANAL_DA_LOJA, ErroImportacao, chave_item, hora_prazo, saidos_da_loja, extrair_xlsx, importar_documento, liberar_pelas_etiquetas, mesclar, pacotes_parciais, selecionar_codigo
 from pdf_checklist import gerar_pdf
 import embalagem
 from tela import PAGINA
@@ -50,6 +50,24 @@ def fila_da_ponte():
 def nomes_das_etiquetas():
     # Código do envio/rastreio -> nome impresso na etiqueta.
     return {str(p.get('rastreio') or p.get('id')): p['nome'] for p in fila_da_ponte() if p.get('nome')}
+
+
+def prazos_das_etiquetas():
+    # Código do envio/rastreio -> texto "Despachar: ..." da etiqueta impressa ('' quando a etiqueta não traz).
+    # 10/12/2026: etiqueta que já imprime vai hoje, mesmo com prazo futuro; o prazo vira só "envio até".
+    return {str(p.get('rastreio') or p.get('id')): str(p.get('despachar') or '') for p in fila_da_ponte()
+            if p.get('estado') == 'impresso'}
+
+
+def com_impressa(itens):
+    prazos = prazos_das_etiquetas()
+    saida = []
+    for i in itens:
+        codigos = {str(i.get('code') or ''), str(i.get('tracking') or '')} - {''}
+        achou = next((c for c in codigos if c in prazos), None)
+        hora = hora_prazo(prazos.get(achou) or '') or hora_prazo(i.get('ship_text'))
+        saida.append(dict(i, impressa=achou is not None, ship_hour=hora))
+    return saida
 
 
 def modalidades_das_etiquetas():
@@ -182,7 +200,8 @@ def sincronizar(data, agora=None):
 def com_embalagens(estado):
     # embalagem sugerida por pacote: calculada na hora, porque o tamanho dos produtos muda sem o lote mudar
     # modalidade (Flex/Turbo) do Mercado Livre, lida da etiqueta impressa
-    return dict(estado, embalagens=embalagem.embalagens_do_lote(estado['items']), modalidades=modalidades_das_etiquetas())
+    return dict(estado, items=com_impressa(estado['items']), embalagens=embalagem.embalagens_do_lote(estado['items']),
+                modalidades=modalidades_das_etiquetas())
 
 
 def medidas_de_fora(data):
@@ -376,7 +395,7 @@ class Handler(BaseHTTPRequestHandler):
             marcados = {x for x in data.get('marcados') or [] if isinstance(x, str)}  # conferidos e entregues: saem com X
             # 07/12/2026: 'enviado' (sumiu da lista aberta da loja) não marca mais X: o TikTok tira o pedido de
             # 'Para enviar' quando a etiqueta é gerada (vai para 'Aguardando coleta') e o ML também some da aba.
-            return gerar_pdf(escolhidos, parciais, nomes_das_etiquetas(), embalagem.embalagens_do_lote(STATE['items']), marcados, modalidades_das_etiquetas(),
+            return gerar_pdf(com_impressa(escolhidos), parciais, nomes_das_etiquetas(), embalagem.embalagens_do_lote(STATE['items']), marcados, modalidades_das_etiquetas(),
                             alertas=[w for w in STATE['warnings'] if w.startswith('CANCELADA')])
         raise ErroImportacao('Operação não reconhecida.')
 

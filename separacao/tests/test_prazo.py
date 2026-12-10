@@ -56,3 +56,19 @@ class TestPrazo(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestEnvioAte(unittest.TestCase):
+    def test_hora_do_prazo(self):
+        from pedidos import hora_prazo
+        self.assertEqual(hora_prazo('Despachar: qui 10/dec, antes das 15:30 h'), '15:30')
+        self.assertEqual(hora_prazo('Despachar: segunda\n 14/dec'), '')
+
+    def test_pdf_impressa_vai_hoje(self):
+        from collections import defaultdict
+        it = defaultdict(str, {'id': '1', 'group': 'g', 'channel': 'Mercado Livre', 'code': '46', 'final': '12', 'order': '9',
+                               'buyer': 'Teste', 'title': 'Jogo', 'sku': 'S', 'quantity': 1, 'ship_date': '2099-12-14',
+                               'ship_hour': '16:00', 'impressa': True})
+        self.assertTrue(gerar_pdf([it]).startswith(b'%PDF'))
+        it['impressa'] = False
+        self.assertTrue(gerar_pdf([it]).startswith(b'%PDF'))

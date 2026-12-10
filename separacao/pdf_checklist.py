@@ -207,18 +207,23 @@ def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=(), moda
     hoje_iso = agora.date().isoformat()
 
     def despacho(item):
+        # 10/12/2026: etiqueta que já imprime vai hoje; prazo futuro aparece só como "envio até", com a hora
         data = item.get('ship_date') or ''
+        hora = item.get('ship_hour') or ''
+        ate = f'{data[8:]}/{data[5:7]}' + (f', {hora}' if hora else '') if data else ''
+        if item.get('ship_late') or (data and data <= hoje_iso):  # vencido conta como hoje (07/12/2026)
+            return 'Despachar: <b>hoje</b>' + (f' até {hora}' if hora else '')
+        if item.get('impressa'):
+            return 'Despachar: <b>hoje</b>' + (f'<br/>Envio até {ate}' if ate else '')
         if not data:
             return 'Despacho: confira o prazo'
-        if item.get('ship_late') or data <= hoje_iso:  # vencido conta como hoje (07/12/2026)
-            return 'Despachar: <b>hoje</b>'
-        return f'Despachar: {data[8:]}/{data[5:7]}'
+        return f'Envio até {ate}<br/><b>Pode ir hoje</b> se a etiqueta já imprime'
     modalidades = modalidades or {}
 
     def modalidade(item):
         m = modalidades.get(str(item.get('code')))
         return [Spacer(1, 2), SeloModalidade(m, negrito)] if m in MODALIDADES else []
-    so_hoje = all(i.get('ship_date') and (i.get('ship_late') or i['ship_date'] <= hoje_iso) for i in itens)
+    so_hoje = all(i.get('impressa') or (i.get('ship_date') and (i.get('ship_late') or i['ship_date'] <= hoje_iso)) for i in itens)
     direita = ParagraphStyle('right', parent=estilo, alignment=TA_RIGHT)
     plural = lambda n, um, varios: f'{n} {um if n == 1 else varios}'
     largura = A4[0] - 2 * LADO

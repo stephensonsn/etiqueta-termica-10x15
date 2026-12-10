@@ -12,6 +12,7 @@ describe('Separação: prazo de despacho', () => {
     expect(prazo(item({ ship_date: HOJE, ship_late: true }), HOJE)).toBe('hoje')
     expect(prazo(item({ ship_date: '2026-11-27' }), HOJE)).toBe('futuro')
     expect(prazo(item({}), HOJE)).toBe('sem')
+    expect(prazo(item({ ship_date: '2026-11-27', impressa: true }), HOJE)).toBe('hoje') // etiqueta já impressa vai hoje
   })
   it('pacote entra no dia se algum item dele é do dia', () => {
     const g = gruposDoDia([
