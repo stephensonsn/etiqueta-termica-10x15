@@ -43,6 +43,12 @@ function SeloPrazo({ item }: { item: ItemSeparacao }) {
   const base = 'inline-flex rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap'
   const ate = item.ship_date ? `${item.ship_date.slice(8)}/${item.ship_date.slice(5, 7)}${item.ship_hour ? `, ${item.ship_hour}` : ''}` : ''
   const futuro = !!item.ship_date && item.ship_date > diaIso() && !item.ship_late
+  if (item.enviado) return (
+    <span className='inline-flex flex-col items-start gap-0.5'>
+      <span className={cn(base, 'bg-muted text-muted-foreground')}>Saiu da loja</span>
+      <span className='text-xs text-muted-foreground whitespace-nowrap'>não está mais em "Para enviar" ({new Date(item.enviado * 1000).toTimeString().slice(0, 5)})</span>
+    </span>
+  )
   const venceu = !!item.ship_date && (item.ship_late || item.ship_date < diaIso())
   if (venceu) return (
     <span className='inline-flex flex-col items-start gap-0.5'>
@@ -342,7 +348,7 @@ export function Separacao() {
                     {data?.modalidades?.[i.code] && (
                       <Badge variant='default' className='font-medium' title={MODALIDADE[data.modalidades[i.code]]}>{data.modalidades[i.code]}</Badge>
                     )}
-                    {i.enviado && <Badge variant='secondary' className='font-normal' title={`Saiu da fila da loja às ${new Date(i.enviado * 1000).toTimeString().slice(0, 5)}; sai do lote amanhã`}>Enviado</Badge>}
+
                   </div>
                   <div className='mt-1 flex items-center gap-2'>
                     <span className='text-lg leading-tight font-bold tabular-nums'>{i.final}</span>
