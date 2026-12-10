@@ -120,6 +120,8 @@ export function Separacao() {
     mutationFn: () => api('/api/separacao/reset', {}),
     onSuccess: () => { setSelecao(new Set()); qc.setQueryData(['separacao'], { items: [], files: [], warnings: [] }); toast.success('Novo lote iniciado. Envie as planilhas do dia.') },
   })
+  const canceladas = (data?.warnings ?? []).filter((w) => w.startsWith('CANCELADA'))
+  const outrosAvisos = (data?.warnings ?? []).filter((w) => !w.startsWith('CANCELADA'))
   const pdf = useMutation({
     mutationFn: async () => {
       const r = await fetch('/api/separacao/pdf', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ponte': '1' }, body: JSON.stringify({ ids: [...selecao], allow_partial: parciais > 0 }) })
@@ -235,11 +237,29 @@ export function Separacao() {
         </Card>
       </section>
 
-      {!!data?.warnings.length && (
+      {!!canceladas.length && (
+        <Alert className='border-2 border-red-600 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'>
+          <TriangleAlert className='text-red-600' aria-hidden='true' />
+          <AlertTitle className='font-semibold'>Não separe, não envie: {plural(canceladas.length, 'venda cancelada', 'vendas canceladas')}</AlertTitle>
+          <AlertDescription className='text-red-700 dark:text-red-300'>
+            <p>Se a etiqueta já foi impressa, retire o pacote do envio. O checklist em PDF sai com este aviso em vermelho.</p>
+            <ul className='w-full divide-y divide-red-200'>
+              {canceladas.map((w) => (
+                <li key={w} className='flex items-start gap-2 py-1.5'>
+                  <TriangleAlert className='mt-0.5 size-4 shrink-0 text-red-600' aria-hidden='true' />
+                  <span>{w.replace(/^CANCELADA[^:]*:\s*/, '').replace(/\s*Se a etiqueta já foi impressa.*$/, '')}</span>
+                </li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {!!outrosAvisos.length && (
         <Alert>
           <TriangleAlert aria-hidden='true' />
           <AlertTitle>Confira antes de separar</AlertTitle>
-          <AlertDescription><ul className='list-disc ps-4'>{data.warnings.slice(0, 8).map((w) => <li key={w}>{w}</li>)}</ul></AlertDescription>
+          <AlertDescription><ul className='list-disc ps-4'>{outrosAvisos.slice(0, 8).map((w) => <li key={w}>{w}</li>)}</ul></AlertDescription>
         </Alert>
       )}
 

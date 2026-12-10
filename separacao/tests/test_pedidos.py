@@ -256,7 +256,7 @@ class TestPedidos(unittest.TestCase):
                 cell['text'] = 'Cancelado'
         itens, avisos = importar_documento(doc, 'cancelado.xlsx')
         self.assertEqual(itens, [])
-        self.assertIn('CANCELADA, não despache', avisos[0])
+        self.assertIn('CANCELADA, não separe, não envie', avisos[0])
 
     def test_status_desconhecido_nao_aparece_pronto(self):
         doc = tiktok()

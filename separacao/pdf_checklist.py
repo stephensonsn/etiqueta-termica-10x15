@@ -3,6 +3,7 @@ from collections import Counter
 from datetime import datetime
 from io import BytesIO
 import os
+import re
 from pathlib import Path
 from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo
@@ -30,6 +31,7 @@ BASE = 12 * mm
 INK = colors.HexColor('#172B35')
 MUTED = colors.HexColor('#465D67')
 LINE = colors.HexColor('#CCD5D9')
+VERMELHO = colors.HexColor('#B42318')
 
 
 # Arial do sistema: Mac e Windows (nomes de arquivo diferentes); sem ela, a Helvetica embutida no ReportLab.
@@ -146,7 +148,41 @@ class SeloModalidade(Flowable):
         c.drawCentredString(self.width / 2, 3.6, self.texto)
 
 
-def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=(), modalidades=None):
+class TrianguloAlerta(Flowable):
+    # Sinal de alerta desenhado (não depende de fonte): triângulo vermelho com "!" branco.
+    def __init__(self, lado=11):
+        super().__init__()
+        self.width = self.height = lado
+
+    def draw(self):
+        c, l = self.canv, self.width
+        c.setFillColor(VERMELHO)
+        caminho = c.beginPath()
+        caminho.moveTo(0, 0); caminho.lineTo(l, 0); caminho.lineTo(l / 2, l * .9); caminho.close()
+        c.drawPath(caminho, stroke=0, fill=1)
+        c.setFillColor(colors.white)
+        c.rect(l / 2 - .7, l * .32, 1.4, l * .34, stroke=0, fill=1)
+        c.rect(l / 2 - .7, l * .12, 1.4, 1.4, stroke=0, fill=1)
+
+
+def bloco_canceladas(alertas, largura, estilo, negrito):
+    # 09/12/2026: venda cancelada em vermelho no papel. A etiqueta pode já ter saído e o pacote já estar separado:
+    # quem confere pelo checklist precisa ver na hora que aquele pacote não pode ser despachado.
+    titulo = ParagraphStyle('alerta_t', parent=estilo, fontName=negrito, fontSize=10, leading=12, textColor=VERMELHO)
+    linha = ParagraphStyle('alerta_l', parent=estilo, fontSize=8.5, leading=10.5, textColor=VERMELHO)
+    curto = lambda a: re.sub(r'^CANCELADA[^:]*:\s*|\s*Se a etiqueta já foi impressa.*$', '', ' '.join(str(a).split()))
+    texto = lambda a: escape(curto(a))
+    dados = [[TrianguloAlerta(), Paragraph(f'NÃO SEPARE, NÃO ENVIE: {len(alertas)} venda{"s" if len(alertas) != 1 else ""} cancelada{"s" if len(alertas) != 1 else ""}. Se a etiqueta já foi impressa, retire o pacote do envio.', titulo)]]
+    dados += [[TrianguloAlerta(9), Paragraph(texto(a), linha)] for a in alertas]
+    t = Table(dados, colWidths=[16, largura - 16], hAlign='LEFT')
+    t.setStyle(TableStyle([('BOX', (0, 0), (-1, -1), 1.4, VERMELHO), ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#FDECEC')),
+                           ('LINEBELOW', (0, 0), (-1, -2), .6, colors.HexColor('#F2B8B5')), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                           ('LEFTPADDING', (0, 0), (-1, -1), 5), ('RIGHTPADDING', (0, 0), (-1, -1), 5),
+                           ('TOPPADDING', (0, 0), (-1, -1), 3), ('BOTTOMPADDING', (0, 0), (-1, -1), 3)]))
+    return [t, Spacer(1, 7)]
+
+
+def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=(), modalidades=None, alertas=()):
     if len({(i['group'], i.get('final')) for i in itens if i.get('final')}) != len({i.get('final') for i in itens if i.get('final')}):
         itens = finais_unicos([dict(i) for i in itens])
     if not itens:
@@ -193,6 +229,8 @@ def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=(), moda
     topo.setStyle(TableStyle([('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0),
                               ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('TOPPADDING', (0, 0), (-1, -1), 0), ('BOTTOMPADDING', (0, 0), (-1, -1), 4)]))
     historia = [topo]
+    if alertas:
+        historia += bloco_canceladas(list(alertas), largura, estilo, negrito)
     if parciais:
         historia += [p(f'<b>SELEÇÃO PARCIAL: {len(parciais)} pacote(s) com produtos não incluídos neste checklist.</b>', estilo), Spacer(1, 7)]
     # Faixa por plataforma; dentro dela, produtos iguais (mesmo SKU) juntos, sem título: a descrição já diz. Uma linha por produto; o pacote (final, nome e conferências) ocupa as linhas de todos os produtos dele.

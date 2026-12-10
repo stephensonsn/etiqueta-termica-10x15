@@ -1,0 +1,1 @@
+import{t as e}from"./index-OUaKw-np.js";var t=e;export{t as component};

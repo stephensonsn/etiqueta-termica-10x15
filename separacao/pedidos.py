@@ -459,8 +459,8 @@ def importar_documento(documento, origem, canceladas=None, pendentes=None, venda
                 if canceladas is not None:
                     canceladas.add(chave_item(item))
                 final = final_visivel(item)
-                avisos.append(f"CANCELADA, não despache: {item['buyer'] or 'sem nome'}, {canal}"
-                              f"{', final ' + final if final else ''}, pedido {item['order']}. Se a etiqueta já foi impressa, separe o pacote.")
+                avisos.append(f"CANCELADA, não separe, não envie: {item['buyer'] or 'sem nome'}, {canal}"
+                              f"{', final ' + final if final else ''}, pedido {item['order']}. Se a etiqueta já foi impressa, retire o pacote do envio.")
                 continue
             if estado_normal not in prontos and not atrasado:
                 if pendentes is not None and item['code'] and AGUARDA_DOCUMENTO.search(
