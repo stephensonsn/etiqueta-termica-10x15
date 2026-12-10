@@ -179,13 +179,20 @@ class TestPedidos(unittest.TestCase):
         self.assertEqual(len(mesclar(lote, novo)[0]), 3)
         self.assertEqual(mesclar([], lib, {chave_item(lib[0])})[0], [])
         # já despachado ou devolvido não é "esperando documento", mesmo com etiqueta antiga
-        for st in ('A caminho', 'Entregue', 'Devolução a caminho', 'Para enviar no dia 7 de dezembro'):
+        for st in ('A caminho', 'Entregue', 'Devolução a caminho'):
             d, p2 = copy.deepcopy(doc), []
             for c in d['tables'][0]['data']['table_cells']:
                 if c['text'].startswith('Emitindo'):
                     c['text'] = st
             importar_documento(d, 'x.xlsx', set(), p2)
             self.assertEqual(p2, [], st)
+        # 10/12/2026: "Para enviar no dia 7" espera a etiqueta (guardado com o produto; entra quando ela sair)
+        d, p2 = copy.deepcopy(doc), []
+        for c in d['tables'][0]['data']['table_cells']:
+            if c['text'].startswith('Emitindo'):
+                c['text'] = 'Para enviar no dia 7 de dezembro'
+        importar_documento(d, 'x.xlsx', set(), p2)
+        self.assertEqual(len(p2), 3)
 
     def test_lote_sobrevive_a_reiniciar(self):
         import tempfile

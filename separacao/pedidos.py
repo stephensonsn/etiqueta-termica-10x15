@@ -299,7 +299,9 @@ def cancelada(*textos):
 
 
 # A planilha ainda espera um documento; quando a etiqueta sai na ponte, o pedido está liberado.
-AGUARDA_DOCUMENTO = re.compile(r'emitindo|conhecimento de transporte|ct-e|nota fiscal|nf-e|logo podera imprimir')
+# 10/12/2026: "Para enviar no dia 14" (você poderá imprimir a etiqueta no dia 14 / a etiqueta estará pronta) também
+# espera a etiqueta: fica guardado com o produto e entra sozinho quando ela sair, sem virar item "fora da planilha".
+AGUARDA_DOCUMENTO = re.compile(r'emitindo|conhecimento de transporte|ct-e|nota fiscal|nf-e|podera imprimir|etiqueta estara pronta|para enviar no dia|para enviar amanha')
 
 
 def liberar_pelas_etiquetas(pendentes, etiquetas, base=None):
@@ -476,7 +478,7 @@ def importar_documento(documento, origem, canceladas=None, pendentes=None, venda
                         estado_normal + ' ' + normalizar(item.get('ship_text'))):
                     pendentes.append(completar(dict(item, source=origem)))
                     continue
-                avisos.append(f"{canal}: pedido {item['order']} não incluído (status: {item['status'] or 'ausente'}).")
+                avisos.append(f"{canal}: pedido {item['order']} ({item['buyer'] or 'sem nome'}) fora da separação: {item['status'] or 'sem status'}. Confira na loja.")
                 continue
             item['source'] = origem
             if not item['code']:

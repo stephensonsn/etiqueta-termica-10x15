@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { FileDown, FileSpreadsheet, LoaderCircle, Printer, RotateCcw, ScanLine, Search, TriangleAlert } from 'lucide-react'
+import { Clock, FileDown, FileSpreadsheet, LoaderCircle, Printer, RotateCcw, ScanLine, Search, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { diaIso, nomeProprio, nomesDiferentes, numero, plural } from '@/lib/formato'
 import { api, ErroPonte, type EstadoSeparacao, type ItemSeparacao, useSeparacao, nomeImpressora, useFolha } from '@/lib/ponte'
@@ -43,6 +43,13 @@ function SeloPrazo({ item }: { item: ItemSeparacao }) {
   const base = 'inline-flex rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap'
   const ate = item.ship_date ? `${item.ship_date.slice(8)}/${item.ship_date.slice(5, 7)}${item.ship_hour ? `, ${item.ship_hour}` : ''}` : ''
   const futuro = !!item.ship_date && item.ship_date > diaIso() && !item.ship_late
+  const venceu = !!item.ship_date && (item.ship_late || item.ship_date < diaIso())
+  if (venceu) return (
+    <span className='inline-flex flex-col items-start gap-0.5'>
+      <span className={cn(base, 'border-red-600/40 bg-red-600/10 text-red-700 dark:text-red-300')}>Atrasado</span>
+      <span className='text-xs text-red-700 dark:text-red-300 whitespace-nowrap'>{item.ship_date! < diaIso() ? `prazo era ${item.ship_date!.slice(8)}/${item.ship_date!.slice(5, 7)}` : 'enviar hoje'}</span>
+    </span>
+  )
   if (p === 'hoje') return (
     <span className='inline-flex flex-col items-start gap-0.5'>
       <span className={cn(base, 'border-emerald-600/30 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300')}>Hoje</span>
@@ -128,7 +135,8 @@ export function Separacao() {
     onSuccess: () => { setSelecao(new Set()); qc.setQueryData(['separacao'], { items: [], files: [], warnings: [] }); toast.success('Novo lote iniciado. Envie as planilhas do dia.') },
   })
   const canceladas = (data?.warnings ?? []).filter((w) => w.startsWith('CANCELADA'))
-  const outrosAvisos = (data?.warnings ?? []).filter((w) => !w.startsWith('CANCELADA'))
+  const aguardando = (data?.warnings ?? []).filter((w) => w.includes('ainda não liberado'))
+  const outrosAvisos = (data?.warnings ?? []).filter((w) => !w.startsWith('CANCELADA') && !w.includes('ainda não liberado'))
   const pdf = useMutation({
     mutationFn: async () => {
       const r = await fetch('/api/separacao/pdf', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ponte': '1' }, body: JSON.stringify({ ids: [...selecao], allow_partial: parciais > 0 }) })
@@ -262,11 +270,22 @@ export function Separacao() {
         </Alert>
       )}
 
-      {!!outrosAvisos.length && (
+      {!!aguardando.length && (
         <Alert>
-          <TriangleAlert aria-hidden='true' />
+          <Clock aria-hidden='true' />
+          <AlertTitle>Esperando a etiqueta: {plural(aguardando.length, 'pedido', 'pedidos')}</AlertTitle>
+          <AlertDescription>
+            <p>O Mercado Livre ainda não liberou a etiqueta. Quando ela for impressa, o pedido entra sozinho na separação, com o produto.</p>
+            <ul className='list-disc ps-4'>{aguardando.map((w) => <li key={w}>{w.replace(/^[^:]+: pedido (\d+) ainda não liberado: /, 'Pedido $1: ').replace(/\. Entra sozinho.*$/, '')}</li>)}</ul>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {!!outrosAvisos.length && (
+        <Alert className='border-amber-500/40 bg-amber-500/5'>
+          <TriangleAlert className='text-amber-600' aria-hidden='true' />
           <AlertTitle>Confira antes de separar</AlertTitle>
-          <AlertDescription><ul className='list-disc ps-4'>{outrosAvisos.slice(0, 8).map((w) => <li key={w}>{w}</li>)}</ul></AlertDescription>
+          <AlertDescription><ul className='list-disc ps-4'>{outrosAvisos.map((w) => <li key={w}>{w}</li>)}</ul></AlertDescription>
         </Alert>
       )}
 
@@ -335,11 +354,21 @@ export function Separacao() {
                 <TableCell className='max-w-48'>
                   <div className='truncate font-medium'>{nomeProprio(i.buyer) || 'Não informado'}</div>
                   {outraPessoa(i) && <div className='truncate text-xs text-muted-foreground' title={outraPessoa(i)}>{outraPessoa(i)}</div>}
-                  <div className='text-xs text-muted-foreground tabular-nums'>Pedido {i.order}</div>
+                  <div className='text-xs text-muted-foreground tabular-nums'>{i.order ? `Pedido ${i.order}` : 'Pedido não veio na planilha'}</div>
                 </TableCell>
                 <TableCell className='min-w-56 max-w-md'>
-                  <div className='line-clamp-2'>{i.title}</div>
-                  <div className='truncate text-xs text-muted-foreground'>{[i.variation, i.sku ? `SKU ${i.sku}` : ''].filter(Boolean).join(' · ')}</div>
+                  {i.avulsa ? (
+                    <>
+                      <div className='font-medium'>Confira o produto na etiqueta</div>
+                      <div className='text-xs text-muted-foreground'>Etiqueta impressa hoje, sem pedido nas planilhas importadas. Para ver o produto, exporte da loja a lista de envios de hoje e a de atrasados.</div>
+                      {i.variation && <div className='text-xs font-medium text-amber-700 dark:text-amber-300'>{i.variation}</div>}
+                    </>
+                  ) : (
+                    <>
+                      <div className='line-clamp-2'>{i.title}</div>
+                      <div className='truncate text-xs text-muted-foreground'>{[i.variation, i.sku ? `SKU ${i.sku}` : ''].filter(Boolean).join(' · ')}</div>
+                    </>
+                  )}
                 </TableCell>
                 <TableCell className='text-end text-lg font-semibold tabular-nums'>{i.quantity}</TableCell>
               </TableRow>

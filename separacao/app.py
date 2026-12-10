@@ -120,7 +120,7 @@ def carregar_lote():
         STATE['warnings'] = list(dict.fromkeys(
             w.replace('CANCELADA, não despache:', 'CANCELADA, não separe, não envie:')
              .replace('Se a etiqueta já foi impressa, separe o pacote.', 'Se a etiqueta já foi impressa, retire o pacote do envio.')
-            for w in STATE['warnings']))
+            for w in STATE['warnings'] if ' não incluído (status: ' not in w))  # 10/12/2026: texto antigo; a reimportação refaz o aviso
         PENDENTES[:] = d['pendentes']
         CANCELADAS.update(tuple(c) for c in d['canceladas'])
     except (OSError, ValueError, KeyError, TypeError):
@@ -162,6 +162,9 @@ def incluir_etiquetas_soltas():
     STATE['items'] = [i for i in STATE['items'] if not (i.get('avulsa') and (i['code'] in reais or not codigo_ok(i)))]
     trocou = False
     for i in STATE['items']:
+        if i.get('avulsa') and i.get('title') == 'Produto fora da planilha: confira na etiqueta':
+            i['title'] = 'Confira o produto na etiqueta (pedido fora das planilhas)'
+            trocou = True
         if i.get('avulsa') and str(i.get('variation')).startswith('Cópia:'):
             i['variation'] = re.sub(r'^Cópia: a etiqueta já tinha sido impressa em (.*)$', r'Etiqueta impressa de novo: a primeira saiu em \1. Use uma só', i['variation'])
             trocou = True
@@ -187,7 +190,7 @@ def incluir_etiquetas_soltas():
         antigas = [q for q, _, _ in impressoes if q.date() < dia]
         copia = f'Etiqueta impressa de novo: a primeira saiu em {antigas[-1]:%d/%m às %H:%M}. Use uma só' if antigas else ''
         item = completar({'channel': canal, 'order': '', 'package': '', 'buyer': str(p.get('nome') or 'sem nome'),
-                          'code': codigo, 'tracking': '', 'title': 'Produto fora da planilha: confira na etiqueta',
+                          'code': codigo, 'tracking': '', 'title': 'Confira o produto na etiqueta (pedido fora das planilhas)',
                           'sku': '', 'product_id': 'etiqueta:' + codigo, 'variation': copia, 'quantity': 1,
                           'status': 'Etiqueta impressa', 'comprador': '', 'nick': '',
                           'ship_text': ('Entrou pela etiqueta impressa. ' + despachar).strip(),
@@ -279,6 +282,10 @@ def medidas_de_fora(data):
         except ValueError:
             continue  # um produto com dado estranho não derruba os outros
     return {'gravados': n}
+
+
+def nome_curto(nome):
+    return ' '.join(str(nome or 'sem nome').split()[:3])
 
 
 def aviso_pendente(item):
@@ -383,7 +390,7 @@ class Handler(BaseHTTPRequestHandler):
             PENDENTES[:] = pend.values()
             prefixos = [f"{i['channel']}: pedido {i['order']} ainda não liberado" for i in juntos]
             STATE['warnings'] = [w for w in STATE['warnings'] if not any(w.startswith(p) for p in prefixos)]
-            avisos += [f"{aviso_pendente(i)} ({i['status']}): {i['title']}, {i['buyer']}. Entra sozinho quando a etiqueta for impressa."
+            avisos += [f"{aviso_pendente(i)}: {nome_curto(i['buyer'])}, {i['status']}. Entra sozinho quando a etiqueta for impressa."
                        for i in PENDENTES]
             STATE.update(items=juntos, files=list(dict.fromkeys(STATE['files'] + nomes)),
                          warnings=sorted(dict.fromkeys(STATE['warnings'] + avisos), key=lambda a: not a.startswith('CANCELADA')))
