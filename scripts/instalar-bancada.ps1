@@ -41,7 +41,10 @@ function Tenta([int]$seg, [string]$exe, [string[]]$argumentos) {
   }
   return $false
 }
-function Abre([string]$py) { if (-not (Test-Path $py)) { return $false }; & $py -c $Teste 2>$null | Out-Null; return ($LASTEXITCODE -eq 0) }
+# programas externos: vale só o código de saída. Aviso na saída de erro (ex.: "Matplotlib is building the font cache")
+# não pode derrubar o script, e com ErrorActionPreference=Stop o PowerShell 5.1 derruba.
+function Nativo([scriptblock]$b) { $antes = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; try { & $b } finally { $ErrorActionPreference = $antes } }
+function Abre([string]$py) { if (-not (Test-Path $py)) { return $false }; Nativo { & $py -c $Teste 2>&1 | Add-Content -Path $Log -Encoding UTF8 }; return ($LASTEXITCODE -eq 0) }
 
 $req = Join-Path $BV 'requirements.txt'
 if (-not (Test-Path $req)) { Falhar "não achei $req" }
@@ -63,7 +66,7 @@ if (Abre $venvPy) {
   Passo "Python: $py; $($pacotes.Count) pacotes, tempo máximo $tempo s"
   if (Test-Path $Novo) { Remove-Item -Recurse -Force $Novo }
   # o Python embutido vem sem ensurepip: o venv usa o pip dele (--system-site-packages)
-  & $py @pyArgs -m venv --without-pip --system-site-packages $Novo 2>&1 | Add-Content -Path $Log -Encoding UTF8
+  Nativo { & $py @pyArgs -m venv --without-pip --system-site-packages $Novo 2>&1 | Add-Content -Path $Log -Encoding UTF8 }
   if ($LASTEXITCODE -ne 0) { Falhar 'não criei o ambiente da bancada' }
   $novoPy = Join-Path $Novo 'Scripts\python.exe'
   $argsPip = @('-m', 'pip', 'install', '--disable-pip-version-check', '--only-binary=:all:') + ($pacotes | ForEach-Object { '"' + $_ + '"' })
