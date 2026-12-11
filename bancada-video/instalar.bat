@@ -1,6 +1,12 @@
 @echo off
 rem Instala a bancada de video no Windows. Pode rodar de novo: so completa o que falta.
 cd /d "%~dp0"
+rem 11/12/2026: dentro da Etiqueta Termica instalada, usa o script da ponte (Python embutido, log, tentativas)
+if exist "..\scripts\instalar-bancada.ps1" (
+  powershell -NoProfile -ExecutionPolicy Bypass -File "..\scripts\instalar-bancada.ps1" -Raiz ".."
+  pause
+  exit /b %errorlevel%
+)
 if not exist logs mkdir logs
 if not exist modelos mkdir modelos
 where py >nul 2>nul || (echo Instale o Python 3.12 em python.org e marque "Add to PATH" & pause & exit /b 1)

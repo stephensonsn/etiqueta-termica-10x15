@@ -103,7 +103,9 @@ jobs:
           for f in Instalar.command Desinstalar.command LEIA-ME.txt app/instalar.sh app/package.json \
                    app/src/servidor.js app/extensao-chrome/manifest.json app/separacao/app.py \
                    app/conector-bluetooth/conector-bluetooth app/conector-usb/conector-usb \
-                   app/leitor-texto/leitor-texto python/python-arm64.tar.gz python/python-x64.tar.gz; do
+                   app/leitor-texto/leitor-texto python/python-arm64.tar.gz python/python-x64.tar.gz \
+                   app/scripts/instalar-bancada.sh app/bancada-video/bancada.py app/bancada-video/requirements.txt \
+                   app/driver-mac/baixar-driver-fabricante.sh; do
             [ -e "$p/$f" ] || { echo "falta no .dmg: $f"; exit 1; }
           done
           [ -x "$p/Instalar.command" ] || { echo "Instalar.command sem permissão de execução"; exit 1; }
@@ -117,6 +119,10 @@ jobs:
           "$tmp/python/bin/python3" -c 'import reportlab; from zoneinfo import ZoneInfo; print("ReportLab", reportlab.Version)'
           node -e 'const m=require(process.argv[1]); console.log("extensão", m.version)' "$p/app/extensao-chrome/manifest.json"
           echo "conteúdo do .dmg: ok"
+          # bancada (11/12/2026): instala pelo Python embutido numa pasta de teste e abre os pacotes
+          t2="$(mktemp -d)"; mkdir -p "$t2/runtime"; cp -R "$p/app/bancada-video" "$p/app/scripts" "$t2/"; mv "$tmp/python" "$t2/runtime/python"
+          bash "$t2/scripts/instalar-bancada.sh" "$t2" || { tail -40 "$t2/logs/instalar-bancada.log"; exit 1; }
+          "$t2/bancada-video/.venv/bin/python" -c 'import cv2, mediapipe, zxingcpp; print("bancada: cv2", cv2.__version__)'
 
       - uses: actions/upload-artifact@v4
         with:

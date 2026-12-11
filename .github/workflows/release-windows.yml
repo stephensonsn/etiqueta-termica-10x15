@@ -126,12 +126,23 @@ jobs:
           $c = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:9100/config
           "config: $($c.Content)"
           if ($c.Content -notmatch '"platform":"windows"') { throw "a ponte não se apresentou como Windows" }
+          foreach ($f in 'scripts\instalar-bancada.ps1', 'windows\driver-fabricante.ps1', 'bancada-video\bancada.py', 'bancada-video\requirements.txt', 'extensao-chrome\manifest.json') {
+            if (-not (Test-Path (Join-Path $inst $f))) { throw "falta na instalação: $f" }
+          }
+          # opcionais (11/12/2026): a bancada instala pelo Python embutido e abre os pacotes; o driver só baixa (soma conferida)
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$inst\scripts\instalar-bancada.ps1" -Raiz $inst
+          if ($LASTEXITCODE -ne 0) { Get-Content "$inst\logs\instalar-bancada.log" -Tail 40; throw "a bancada não instalou" }
+          & "$inst\bancada-video\.venv\Scripts\python.exe" -c "import cv2, mediapipe, zxingcpp; print('bancada: cv2', cv2.__version__)"
+          if ($LASTEXITCODE -ne 0) { throw "os pacotes da bancada não abrem" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$inst\windows\driver-fabricante.ps1" -Raiz $inst -SoBaixar
+          if ($LASTEXITCODE -ne 0) { Get-Content "$inst\logs\driver-fabricante.log" -Tail 20; throw "o driver não baixou" }
           & "$inst\nativo\etiqueta-nativo.exe" impressoras | Out-Host
           & "$inst\nativo\etiqueta-nativo.exe" usb --listar | Out-Host
           # reinstalar por cima (atualização) mantém a configuração e sobe de novo
           $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "reinstalação saiu com $($p.ExitCode)" }
           if (-not (Get-ChildItem -Directory $inst -Filter 'backup-*')) { throw "a reinstalação não guardou backup" }
+          if (-not (Test-Path "$inst\bancada-video\.venv\Scripts\python.exe")) { throw "a atualização apagou a bancada instalada" }
           (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:9100/saude).StatusCode
           Get-Content "$inst\logs\supervisor.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
           $u = Get-ChildItem $inst -Filter 'unins*.exe' | Select-Object -First 1
@@ -145,7 +156,7 @@ jobs:
         if: failure()
         run: |
           $inst = Join-Path $env:LOCALAPPDATA 'EtiquetaTermica'
-          foreach ($f in 'instalar.log', 'supervisor.log', 'servico.log', 'bluetooth.log') { "---- $f"; Get-Content "$inst\logs\$f" -Tail 60 -ErrorAction SilentlyContinue }
+          foreach ($f in 'instalar.log', 'supervisor.log', 'servico.log', 'bluetooth.log', 'instalar-bancada.log', 'driver-fabricante.log') { "---- $f"; Get-Content "$inst\logs\$f" -Tail 60 -ErrorAction SilentlyContinue }
           Get-Content build/windows/empacotar.log -Tail 60 -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v4

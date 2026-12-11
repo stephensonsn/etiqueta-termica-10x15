@@ -1118,8 +1118,18 @@ async function diagnostico(tipo) {
   return { tipo };
 }
 
-// O driver do fabricante está instalado neste Mac? (filtro e modelos que o instalador dele grava)
+// O driver do fabricante está instalado? Mac: filtro e modelos que o instalador dele grava.
+// Windows (11/12/2026): lista de drivers do Windows, lida em segundo plano a cada minuto (o PowerShell demora).
+let driverWin = { instalado: false, modelos: 0, quando: 0 };
+function lerDriverWindows() {
+  if (Date.now() - driverWin.quando < 60000) return;
+  driverWin.quando = Date.now();
+  const cmd = "@(Get-PrinterDriver | Where-Object { $_.Name -match 'label|tspl|8370' -and $_.Manufacturer -notmatch '^Microsoft' }).Count";
+  require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { timeout: 20000, windowsHide: true },
+    (e, so) => { if (!e) { const n = parseInt(String(so).trim(), 10) || 0; driverWin = { instalado: n > 0, modelos: n, quando: driverWin.quando }; } });
+}
 function driverDoFabricante() {
+  if (plataforma.WINDOWS) { lerDriverWindows(); return { instalado: driverWin.instalado, modelos: driverWin.modelos }; }
   try {
     const filtro = fs.existsSync('/Library/Printers/LabelPOS/rastertodlabel');
     const modelos = fs.readdirSync('/Library/Printers/PPDs/Contents/Resources').filter((n) => /^Label_TSPL/i.test(n)).length;

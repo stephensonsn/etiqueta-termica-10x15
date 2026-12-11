@@ -25,7 +25,7 @@ function Passo([string]$msg) {
 }
 $Tarefa = 'Etiqueta Termica 10x15'
 $Atalho = Join-Path ([Environment]::GetFolderPath('Startup')) 'Etiqueta Termica 10x15.lnk'
-$Preservar = @('config.json', 'logs', 'recebidos', 'previa', 'app-nova')
+$Preservar = @('config.json', 'logs', 'recebidos', 'previa', 'app-nova', 'cache')
 # o que é do programa (vai para o backup e é trocado); dados, backups e o desinstalador do Inno ficam
 function DoPrograma($item) { return ($Preservar -notcontains $item.Name) -and ($item.Name -notlike 'backup-*') -and ($item.Name -notlike 'unins*') }
 
@@ -153,6 +153,23 @@ try {
 try { Subir } catch { Restaurar ('falha ao subir: {0}' -f $_.Exception.Message) }
 if (-not (Saude)) { Restaurar 'a ponte não respondeu em 55 s' }
 Passo ("ponte no ar: http://127.0.0.1:{0}/painel" -f (Porta))
+
+# 11/12/2026: a bancada de vídeo guarda dados dentro da própria pasta (ambiente, modelo, configuração, vídeos,
+# login do Drive). Com a versão nova no ar, passa do backup para a pasta nova o que ela ainda não tem.
+if ($backup -and (Test-Path (Join-Path $backup 'bancada-video'))) {
+  $bvVelha = Join-Path $backup 'bancada-video'; $bvNova = Join-Path $Destino 'bancada-video'
+  New-Item -ItemType Directory -Force -Path $bvNova | Out-Null
+  $dados = @('.venv', 'modelos', 'videos', 'logs', 'sons', 'config.json', 'token-youtube.json', 'token-drive.json', 'sessao-mac.json',
+             'lote-cache.json', 'embalados-pendentes.json') + @(Get-ChildItem -Name -Path $bvVelha -Filter 'client_secret*.json' -ErrorAction SilentlyContinue)
+  foreach ($d in $dados) {
+    $de = Join-Path $bvVelha $d; $para = Join-Path $bvNova $d
+    if (-not (Test-Path $de)) { continue }
+    if ((Test-Path $para) -and ((Get-Item $para).PSIsContainer) -and ((Get-Item $de).PSIsContainer)) {
+      Get-ChildItem -Force $de | Where-Object { -not (Test-Path (Join-Path $para $_.Name)) } | ForEach-Object { Move-Item -Force $_.FullName (Join-Path $para $_.Name) }
+    } elseif (-not (Test-Path $para)) { Move-Item -Force $de $para }
+  }
+  Passo 'dados da bancada de vídeo mantidos na versão nova'
+}
 
 # limpeza: tira a cópia temporária e guarda só os 3 backups mais novos
 Remove-Item -Recurse -Force $Origem -ErrorAction SilentlyContinue

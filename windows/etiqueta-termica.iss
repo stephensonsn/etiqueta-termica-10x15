@@ -47,7 +47,12 @@ LicenseFile=..\LICENSE
 Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Messages]
-pt.FinishedLabel=A ponte de etiquetas está no ar (http://127.0.0.1:9100/painel).%n%nFalta um passo no Chrome, que vai abrir agora:%n1. Ligue o "Modo do desenvolvedor" (canto superior direito).%n2. Clique em "Carregar sem compactação".%n3. Escolha a pasta extensao-chrome, que abriu junto.%n%nNas próximas atualizações a extensão se recarrega sozinha.
+pt.FinishedLabel=A ponte de etiquetas está no ar (http://127.0.0.1:9100/painel).%n%nFalta um passo no Chrome, que vai abrir agora:%n1. Ligue o "Modo do desenvolvedor" (canto superior direito).%n2. Clique em "Carregar sem compactação".%n3. Escolha a pasta extensao-chrome, que abriu junto.%n4. Em Detalhes da extensão > Acesso ao site, escolha "Em todos os sites".%n%nNas próximas atualizações a extensão se recarrega sozinha.
+
+[Tasks]
+; 11/12/2026: opcionais marcados por padrão; quem não quer, desmarca. Em instalação silenciosa ficam de fora.
+Name: "driver"; Description: "Instalar o driver da impressora, se ainda não tiver (para imprimir de outros programas)"; GroupDescription: "Opcionais:"
+Name: "bancada"; Description: "Instalar a bancada de vídeo da embalagem (câmera; baixa cerca de 300 MB)"; GroupDescription: "Opcionais:"
 
 [Files]
 Source: "..\build\windows\app\*"; DestDir: "{app}\app-nova"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -114,6 +119,28 @@ begin
         'Se havia uma versão anterior, ela foi restaurada. O que aconteceu está em:' + #13#10 +
         ExpandConstant('{app}\logs\instalar.log'), mbError, MB_OK);
     Abort();
+  end;
+  // opcionais (11/12/2026): falha aqui não desfaz a instalação; a ponte já está no ar
+  if WizardSilent() then exit;
+  if WizardIsTaskSelected('bancada') then
+  begin
+    WizardForm.StatusLabel.Caption := 'Instalando a bancada de vídeo (câmera). Pode levar alguns minutos...';
+    Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\scripts\instalar-bancada.ps1') +
+      '" -Raiz "' + ExpandConstant('{app}') + '"';
+    if not Exec('powershell.exe', Params, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Codigo) or (Codigo <> 0) then
+      MsgBox('A bancada de vídeo não terminou de instalar (código ' + IntToStr(Codigo) + ').' + #13#10 + #13#10 +
+        'A impressão das etiquetas não é afetada. Para tentar de novo, rode bancada-video\instalar.bat. O que aconteceu está em:' + #13#10 +
+        ExpandConstant('{app}\logs\instalar-bancada.log'), mbInformation, MB_OK);
+  end;
+  if WizardIsTaskSelected('driver') then
+  begin
+    WizardForm.StatusLabel.Caption := 'Baixando o driver da impressora...';
+    Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\windows\driver-fabricante.ps1') +
+      '" -Raiz "' + ExpandConstant('{app}') + '" -SemEsperar';
+    if not Exec('powershell.exe', Params, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Codigo) or (Codigo <> 0) then
+      MsgBox('O driver da impressora não foi baixado (código ' + IntToStr(Codigo) + ').' + #13#10 + #13#10 +
+        'As etiquetas imprimem sem ele. Para tentar de novo: painel > Impressora > Driver do fabricante. O que aconteceu está em:' + #13#10 +
+        ExpandConstant('{app}\logs\driver-fabricante.log'), mbInformation, MB_OK);
   end;
 end;
 

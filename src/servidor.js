@@ -606,7 +606,17 @@ const servidor = http.createServer(async (req, res) => {
             plataforma.abrir(alvo);
             return json({ ok: true });
           }
-          if ((rota === '/api/instalar-driver' || rota === '/api/driver-fabricante') && plataforma.WINDOWS) return json({ erro: 'o driver de sistema por enquanto existe só no Mac' }, 400);
+          if (rota === '/api/instalar-driver' && plataforma.WINDOWS) return json({ erro: 'o driver de sistema por enquanto existe só no Mac' }, 400);
+          if (rota === '/api/driver-fabricante' && plataforma.WINDOWS) {
+            // 11/12/2026: no Windows baixa (soma conferida) e abre o instalador do fabricante; o Windows pede o administrador
+            const script = path.join(RAIZ, 'windows', 'driver-fabricante.ps1');
+            if (!fs.existsSync(script)) return json({ erro: 'o script do driver não veio nesta instalação' }, 400);
+            const f = require('child_process').spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Raiz', RAIZ, '-SemEsperar'],
+              { detached: true, stdio: 'ignore', windowsHide: true });
+            f.unref();
+            log('driver do fabricante: baixando e abrindo o instalador (log em logs\\driver-fabricante.log)');
+            return json({ ok: true });
+          }
           if (rota === '/api/instalar-driver') {
             // driver de sistema: o próprio macOS pede a senha de administrador, na janela padrão dele
             const script = path.join(RAIZ, 'driver-mac', 'instalar-driver.sh');
