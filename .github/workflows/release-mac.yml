@@ -140,7 +140,9 @@ jobs:
         run: |
           tag="v${{ steps.v.outputs.versao }}"; repo="${{ github.repository }}"
           # acha a release pela tag, inclusive rascunho (gh release view não enxerga rascunho sem tag criada)
-          id="$(gh api "repos/$repo/releases" --paginate --jq ".[] | select(.tag_name==\"$tag\") | .id" | head -1)"
+          # publicada primeiro; rascunho só se não houver publicada (11/12/2026: sobrou rascunho de tentativa anterior)
+          id="$(gh api "repos/$repo/releases" --paginate --jq ".[] | select(.tag_name==\"$tag\" and .draft==false) | .id" | head -1)"
+          [ -n "$id" ] || id="$(gh api "repos/$repo/releases" --paginate --jq ".[] | select(.tag_name==\"$tag\") | .id" | head -1)"
           if [ -z "$id" ]; then
             # 11/12/2026: o id vem da própria criação (a lista de releases demora a mostrar o rascunho novo)
             id="$(gh api -X POST "repos/$repo/releases" -f tag_name="$tag" -f target_commitish="${{ github.sha }}" \
