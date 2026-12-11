@@ -55,7 +55,7 @@ if ((Test-Path $Exe) -and ((Get-FileHash $Exe -Algorithm SHA256).Hash -eq $Sha))
 if ($SoBaixar) { exit 0 }
 
 Passo 'abrindo o instalador do fabricante (o Windows pede a permissão de administrador)'
-try { $p = Start-Process -FilePath $Exe -PassThru } catch { Falhar "o instalador não abriu: $($_.Exception.Message)" }
+try { $p = Start-Process -FilePath $Exe -PassThru; $null = $p.Handle } catch { Falhar "o instalador não abriu: $($_.Exception.Message)" }
 if ($SemEsperar) { exit 0 }
 # espera até 15 min a pessoa terminar o assistente do fabricante; depois só registra
 if (-not $p.WaitForExit(15 * 60 * 1000)) { Passo 'o instalador do fabricante continua aberto; termine por ele'; exit 0 }

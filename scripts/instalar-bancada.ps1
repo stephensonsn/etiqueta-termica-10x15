@@ -26,7 +26,10 @@ $Teste = 'import cv2, numpy, mediapipe, zxingcpp, PIL, imageio_ffmpeg, qrcode'
 function ComTempo([int]$seg, [string]$exe, [string[]]$argumentos) {
   $out = [IO.Path]::GetTempFileName(); $err = [IO.Path]::GetTempFileName()
   $p = Start-Process -FilePath $exe -ArgumentList $argumentos -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-  if (-not $p.WaitForExit($seg * 1000)) { try { $p.Kill() } catch {}; Passo "passou de $seg s: interrompido" ; $code = 124 } else { $code = $p.ExitCode }
+  $null = $p.Handle  # sem isso o PowerShell devolve ExitCode vazio depois de WaitForExit (deu "falhou" com o pip certo)
+  if (-not $p.WaitForExit($seg * 1000)) { try { $p.Kill() } catch {}; Passo "passou de $seg s: interrompido" ; $code = 124 } else { $p.WaitForExit(); $code = $p.ExitCode }
+  if ($null -eq $code) { $code = 1 }
+  Passo "código de saída: $code"
   Get-Content $out, $err -ErrorAction SilentlyContinue | Add-Content -Path $Log -Encoding UTF8
   Remove-Item $out, $err -ErrorAction SilentlyContinue
   return $code
