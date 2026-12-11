@@ -142,10 +142,13 @@ jobs:
           # acha a release pela tag, inclusive rascunho (gh release view não enxerga rascunho sem tag criada)
           id="$(gh api "repos/$repo/releases" --paginate --jq ".[] | select(.tag_name==\"$tag\") | .id" | head -1)"
           if [ -z "$id" ]; then
-            gh release create "$tag" --draft --title "Etiqueta Térmica 10x15 ${{ steps.v.outputs.versao }}" \
-              --notes "Instaladores do macOS e do Windows." --target "${{ github.sha }}"
-            id="$(gh api "repos/$repo/releases" --paginate --jq ".[] | select(.tag_name==\"$tag\") | .id" | head -1)"
+            # 11/12/2026: o id vem da própria criação (a lista de releases demora a mostrar o rascunho novo)
+            id="$(gh api -X POST "repos/$repo/releases" -f tag_name="$tag" -f target_commitish="${{ github.sha }}" \
+              -f name="Etiqueta Térmica 10x15 ${{ steps.v.outputs.versao }}" -f body="Instaladores do macOS e do Windows." \
+              -F draft=true --jq .id)"
           fi
+          [ -n "$id" ] || { echo "não achei nem criei a release $tag"; exit 1; }
+          echo "release $tag: id $id"
           for f in "dist/EtiquetaTermica-${{ steps.v.outputs.versao }}.dmg" dist/conector-bluetooth dist/SHA256-mac.txt; do
             nome="$(basename "$f")"
             # substitui o que já estiver lá com o mesmo nome (idempotente)

@@ -82,6 +82,10 @@ const { subir, RAIZ } = require('./ponte-teste');
     const jid = env.json[0].jid;
     await p1.pedir('POST', `/api/pedido/${jid}/imprimir`, {});
     assert.strictEqual((await p1.estado()).pedidos.find((x) => x.jid === jid).estado, 'impresso');
+    // parar no Windows encerra sem aviso: espera o histórico em disco já dizer "impresso"
+    const arqH = path.join(p1.dados, 'logs', 'historico-fila.json');
+    const gravou = await p1.esperar(() => { try { return JSON.parse(fs.readFileSync(arqH, 'utf8')).some((x) => x.jid === jid && x.estado === 'impresso'); } catch (_) { return false; } }, 8000);
+    assert.ok(gravou, 'o histórico em disco não chegou a "impresso"');
     await p1.parar(true);
     const p2 = await subir({}, { base: p1.base });
     try {

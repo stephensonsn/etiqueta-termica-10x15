@@ -170,11 +170,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         working-directory: windows
         run: |
-          $tag = "v${{ steps.v.outputs.versao }}"
-          gh release view $tag 2>$null
-          if ($LASTEXITCODE -ne 0) {
+          $tag = "v${{ steps.v.outputs.versao }}"; $repo = "${{ github.repository }}"
+          # 11/12/2026: acha a release pela tag inclusive em rascunho (o Mac pode ter criado antes); publica com as notas
+          $id = gh api "repos/$repo/releases" --paginate --jq ".[] | select(.tag_name==\"$tag\") | .id" | Select-Object -First 1
+          if (-not $id) {
             gh release create $tag "saida/EtiquetaTermica-Setup-${{ steps.v.outputs.versao }}.exe" saida/SHA256-windows.txt `
               --title "Etiqueta Térmica 10x15 ${{ steps.v.outputs.versao }}" --notes-file NOTAS.md --target ${{ github.sha }}
+            if ($LASTEXITCODE -ne 0) { throw "não criei a release" }
           } else {
+            gh api -X PATCH "repos/$repo/releases/$id" -F draft=false -F "body=@NOTAS.md" -f "name=Etiqueta Térmica 10x15 ${{ steps.v.outputs.versao }}" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "não publiquei a release $id" }
             gh release upload $tag "saida/EtiquetaTermica-Setup-${{ steps.v.outputs.versao }}.exe" saida/SHA256-windows.txt --clobber
+            if ($LASTEXITCODE -ne 0) { throw "não anexei o instalador" }
           }

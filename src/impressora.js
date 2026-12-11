@@ -584,7 +584,15 @@ function gravarHistorico(forcar = false) {
     const txt = JSON.stringify(pedidos);
     if (!forcar && txt === gravado) return;
     const tmp = `${ARQ_HIST}.tmp`;
-    fs.writeFileSync(tmp, txt); fs.renameSync(tmp, ARQ_HIST); // troca atômica: nunca fica meio arquivo
+    fs.writeFileSync(tmp, txt);
+    // troca atômica: nunca fica meio arquivo. No Windows a troca falha (EPERM/EBUSY) se o arquivo estiver sendo
+    // lido naquele instante (antivírus, indexador): tenta de novo por até ~1 s antes de desistir (11/12/2026)
+    for (let t = 0; ; t++) {
+      try { fs.renameSync(tmp, ARQ_HIST); break; } catch (e) {
+        if (t >= 20 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e;
+        const ate = Date.now() + 50; while (Date.now() < ate) { /* espera curta */ }
+      }
+    }
     gravado = txt;
   } catch (e) { log(`ERRO ao gravar o histórico da fila: ${e.message}`); }
 }
