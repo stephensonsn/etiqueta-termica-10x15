@@ -689,8 +689,25 @@ function registrar(id, tipo, origem, img) {
   return p;
 }
 
+// Mercado Livre com a rua no lugar do nome de quem recebe: entra o nome do comprador (src/endereco/destinatario.js).
+// Troca a imagem guardada, então a prévia mostra o mesmo que sai no papel. Sem certeza, a etiqueta fica como veio.
+async function corrigirNome(p) {
+  const { nomeEhEndereco, trocarNome } = require('./endereco/destinatario');
+  if (!p || !nomeEhEndereco(p.nome) || !/^\d{8,14}$/.test(p.id || '') || !/^envio/.test(p.tipo || '')) return false;
+  const { comprador, nick } = vendas.doEnvio(p);
+  const img = comprador && imagemDo(p.jid);
+  const nova = img && await trocarNome(img, { nome: p.nome, nick, comprador }).catch(() => null);
+  if (!nova) { log(`Nome: ${p.id} veio com endereço no lugar do nome e não foi corrigido (${comprador ? 'linha do nome não reconhecida' : 'comprador ainda não conhecido'})`); return false; }
+  imagens.set(p.jid, nova);
+  fs.writeFileSync(path.join(DADOS, 'previa', `${p.jid}.png`), paraPng(nova));
+  p.nome = comprador; gravarHistorico();
+  evento(p, 'nome corrigido', 'a etiqueta veio com o endereço no lugar do nome');
+  return true;
+}
+
 async function imprimirPedido(jid) {
   const p = pedidos.find((x) => x.jid === jid);
+  await corrigirNome(p);
   const img = p && imagemDo(jid);
   if (!p || !img) throw new Error('etiqueta não encontrada no histórico (passou do prazo de guarda?)');
   if (p.tipo === 'erro') throw new Error('esta etiqueta não foi montada: imprima de novo pelo Mercado Livre ou pela Shopee (a ponte já aceita a nova tentativa)');
