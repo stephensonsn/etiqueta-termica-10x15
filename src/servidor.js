@@ -440,7 +440,7 @@ const servidor = http.createServer(async (req, res) => {
       if (req.method === 'GET' && rota === '/api/ml-etiquetas') return json(mlEtiquetas.estado());
       if (req.method === 'GET' && rota === '/api/ml-etiquetas/autorizar') { try { return json({ url: mlEtiquetas.urlAutorizacao() }); } catch (e) { return json({ erro: e.message }, 400); } }
       if (req.method === 'GET' && rota === '/api/ml/autorizar') { try { return json({ url: ml.urlAutorizacao() }); } catch (e) { return json({ erro: e.message }, 400); } }
-      if (req.method === 'GET' && rota === '/api/ble/proximo') return json(bleProximo() || {});
+      if (req.method === 'GET' && rota === '/api/ble/proximo') return json(bleProximo(/^Mozilla\//.test(req.headers['user-agent'] || '')) || {});
       if (req.method === 'GET' && rota === '/api/ble/tem') return json({ tem: require('./impressora').bleTem() });
       const mPrevia = rota.match(/^\/api\/previa\/([0-9]+-[0-9]+)\.png$/);
       if (req.method === 'GET' && mPrevia) {

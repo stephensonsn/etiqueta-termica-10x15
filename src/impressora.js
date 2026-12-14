@@ -379,8 +379,14 @@ let bleVisto = 0, bleSeq = 0;
 const bleVivoPainel = () => Date.now() - bleVisto < 6000 || filaBle.some((x) => x.entregue);
 const bleVivo = () => situacaoBle().ok;
 const bleTem = () => filaBle.some((x) => !x.entregue);
-function bleProximo() {
-  bleVisto = Date.now();
+// Uma etiqueta por vez e um só aparelho escrevendo: em 14/12/2026 o painel do Chrome e o conector do computador
+// estavam ligados à impressora juntos, cada um pegou uma etiqueta e os dados das duas se misturaram no papel.
+// Com o conector ativo, o navegador não recebe trabalho; e ninguém recebe outro antes de o anterior confirmar.
+const conectorAtivo = () => Date.now() - bleInfo.quando < 8000 && (bleInfo.conectada || bleInfo.solta);
+function bleProximo(navegador = false) {
+  if (navegador && conectorAtivo()) return null;
+  if (navegador) bleVisto = Date.now();
+  if (filaBle.some((x) => x.entregue)) return null;
   const t = filaBle.find((x) => !x.entregue);
   if (!t) return null;
   t.entregue = true;
@@ -1200,4 +1206,4 @@ async function receberArquivosTikTok(arquivos) {
 
 // fila sem montar o estado inteiro (o ícone da extensão consulta a cada 5 s)
 const aguardandoNoCanal = (canal) => pedidos.filter((p) => p.estado === 'aguardando' && (p.canal || canalDe(p.origem, p)) === canal);
-module.exports = { definirSeloNoEnvio, aguardandoNoCanal, pausa, canalDe, pausado, CANAIS, remetenteDe, escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleTem, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };
+module.exports = { _escreverBle: escreverBle, definirSeloNoEnvio, aguardandoNoCanal, pausa, canalDe, pausado, CANAIS, remetenteDe, escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleTem, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };
