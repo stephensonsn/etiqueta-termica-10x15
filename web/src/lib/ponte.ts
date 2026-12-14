@@ -46,6 +46,7 @@ export type Config = {
   guardarHistorico: boolean
   historicoDias?: number
   configurado?: boolean
+  atualizarSozinho?: boolean // só no Windows; ausente = ligado
   calib: Calib
   conexao: Conexao
   ml?: { appId?: string; conectado?: boolean }

@@ -10,6 +10,10 @@ Instaladores para **macOS 12+** (`EtiquetaTermica-<versão>.dmg`) e **Windows 10
   - A configuração, o histórico e os dados da bancada (ambiente, vídeos, login do Drive) ficam.
   - A versão anterior vai para backup e volta sozinha se a nova não responder.
 
+## Novidade da 0.5.3
+- **Atualização automática no Windows.** Uma vez por dia o programa procura versão nova aqui no GitHub, confere a soma e instala quando a impressora está parada há 5 minutos. Se a versão nova não subir, a anterior volta sozinha. Para desligar: Configurações → Impressão → Atualizar o programa sozinho.
+- Computador com versão anterior à 0.5.3 precisa da linha abaixo uma única vez. No Mac a atualização continua manual.
+
 ## Atualizar um computador Windows que já tem o programa
 Abra o **PowerShell** (menu Iniciar, sem administrador), cole a linha e aperte Enter. Ela baixa a última versão, confere a soma e instala por cima, mantendo configuração e histórico:
 

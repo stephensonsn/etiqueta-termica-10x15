@@ -67,6 +67,11 @@ const EXT = 'chrome-extension://gnlbmakkaeblkpldbimblkgjoldhnjkl';
     pr = await p.pedir('POST', '/api/pulso', { automacao: true, automacaoEm: Date.now() + 1000 }, { origin: EXT });
     assert.equal(pr.json.automacao.tiktok, false, 'a extensão não religa o que o app desligou');
     assert.equal((await p.estado()).config.automacao.lojas.tiktok, false);
+    // Windows: a chave da atualização automática fica gravada (windows/atualizar.ps1 lê do config.json)
+    await p.pedir('POST', '/api/config', { atualizarSozinho: false });
+    assert.equal((await p.estado()).config.atualizarSozinho, false);
+    await p.pedir('POST', '/api/config', { atualizarSozinho: 'sim' });
+    assert.equal((await p.estado()).config.atualizarSozinho, false, 'só aceita sim/não de verdade');
     // "Selecionar todas" e chave geral desligada
     await p.pedir('POST', '/api/config', { automacao: { lojas: { mercadoLivre: true, tiktok: true } } });
     let au = (await p.estado()).config.automacao;

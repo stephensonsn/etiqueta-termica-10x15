@@ -171,6 +171,18 @@ if ($backup -and (Test-Path (Join-Path $backup 'bancada-video'))) {
   Passo 'dados da bancada de vídeo mantidos na versão nova'
 }
 
+# 14/12/2026: tarefa diária que procura versão nova (windows\atualizar.ps1 -Automatico). Desliga em Configurações.
+# Falha aqui não desfaz a instalação. O atualizar.ps1 não tem BOM: é lido como UTF-8, não com -File.
+try {
+  $script = (Join-Path $Destino 'windows\atualizar.ps1').Replace("'", "''")
+  $acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 -LiteralPath ''{0}''))) -Automatico"' -f $script)
+  $gatilho = New-ScheduledTaskTrigger -Daily -At '08:00' -RandomDelay (New-TimeSpan -Minutes 30)
+  $quem = New-ScheduledTaskPrincipal -UserId ('{0}\{1}' -f $env:USERDOMAIN, $env:USERNAME) -LogonType Interactive -RunLevel Limited
+  $ajustes = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 5) -MultipleInstances IgnoreNew
+  Register-ScheduledTask -TaskName "$Tarefa - atualizar" -Action $acao -Trigger $gatilho -Principal $quem -Settings $ajustes -Description 'Procura versão nova da Etiqueta Térmica uma vez por dia' -Force | Out-Null
+  Passo 'atualização automática registrada (uma vez por dia)'
+} catch { Passo ('[aviso] atualização automática não registrada: {0}' -f $_.Exception.Message) }
+
 # limpeza: tira a cópia temporária e guarda só os 3 backups mais novos
 Remove-Item -Recurse -Force $Origem -ErrorAction SilentlyContinue
 Get-ChildItem -Directory $Destino -Filter 'backup-*' | Sort-Object Name -Descending | Select-Object -Skip 3 | ForEach-Object { Remove-Item -Recurse -Force $_.FullName }

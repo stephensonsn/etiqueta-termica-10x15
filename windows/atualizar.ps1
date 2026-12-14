@@ -5,9 +5,12 @@
 # Baixa o instalador, confere a soma SHA-256 publicada e instala por cima, em silêncio. Configuração e histórico
 # ficam. O backup, a conferência e a volta para a versão anterior são do instalar.ps1. Rodar de novo é seguro:
 # já na última versão, não faz nada. Registro em <instalação>\logs\atualizar.log.
+# -Automatico: é como a tarefa diária "Etiqueta Termica 10x15 - atualizar" chama (registrada pelo instalar.ps1).
+#   Respeita a chave de Configurações (atualizarSozinho), espera a impressora ficar 5 min parada, não mexe com a
+#   bancada de vídeo aberta e desiste de uma versão que falhou 2 vezes neste computador.
 # Arquivo sem BOM de propósito (o "irm | iex" falha com BOM). -Setup é só para a prova no GitHub.
-param([string]$Setup = '')
-function Atualizar-EtiquetaTermica([string]$Setup) {
+param([string]$Setup = '', [switch]$Automatico)
+function Atualizar-EtiquetaTermica([string]$Setup, [bool]$Automatico) {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -27,10 +30,32 @@ function Atualizar-EtiquetaTermica([string]$Setup) {
       }
     }
   }
+  $Falhas = Join-Path $Inst 'logs\atualizar-falhou.json'
+  function Falhou { try { return Get-Content $Falhas -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null } }
+  function Porta { $c = Configuracao; if ($c -and $c.porta) { return [int]$c.porta }; return 9100 }
+  # por que não dá para atualizar agora ('' = pode)
+  function Ocupado {
+    $raiz = [IO.Path]::GetFullPath((Join-Path $Inst 'bancada-video')).TrimEnd('\') + '\'
+    foreach ($q in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
+      if (($q.ExecutablePath -and $q.ExecutablePath.StartsWith($raiz, [StringComparison]::OrdinalIgnoreCase)) -or ($q.Name -like 'python*' -and $q.CommandLine -and $q.CommandLine.IndexOf($raiz, [StringComparison]::OrdinalIgnoreCase) -ge 0)) { return 'bancada de vídeo aberta' }
+    }
+    try { $e = Invoke-RestMethod -TimeoutSec 10 -Uri ('http://127.0.0.1:{0}/api/estado' -f (Porta)) } catch { return '' } # ponte fora do ar: nada imprimindo
+    foreach ($q in @($e.pedidos)) {
+      if ($q.estado -eq 'enviando') { return 'etiqueta saindo' }
+      if ($q.impressaEm -and ((Get-Date).ToUniversalTime() - ([datetime]$q.impressaEm).ToUniversalTime()).TotalMinutes -lt 5) { return 'etiqueta impressa há menos de 5 min' }
+    }
+    return ''
+  }
+  $instalando = $false
   $pasta = Join-Path ([IO.Path]::GetTempPath()) ('etiqueta-' + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $pasta | Out-Null
   try {
     $antes = Versao
+    if ($Automatico) {
+      $c = Configuracao
+      if (-not $antes) { return }
+      if ($c -and $c.atualizarSozinho -eq $false) { Passo 'atualização automática desligada em Configurações; nada a fazer'; return }
+    }
     Passo ('versão instalada: {0}' -f $(if ($antes) { $antes } else { 'nenhuma' }))
     if ($Setup) {
       $exe = $Setup
@@ -42,30 +67,44 @@ function Atualizar-EtiquetaTermica([string]$Setup) {
       if ((Get-Content $soma -Raw) -notmatch '([0-9a-fA-F]{64})\s+\*?EtiquetaTermica-Setup-(\d+\.\d+\.\d+)\.exe') { throw 'soma da versão nova não reconhecida' }
       $esperada = $Matches[1]; $nova = $Matches[2]
       if ($antes -and [version]$antes -ge [version]$nova) { Passo "já está na última versão ($antes); nada a fazer"; return }
+      $f = Falhou
+      if ($Automatico -and $f -and $f.versao -eq $nova -and [int]$f.vezes -ge 2) { Passo "a versão $nova já falhou $($f.vezes) vezes neste computador; fica na $antes até sair outra"; return }
       $exe = Join-Path $pasta "EtiquetaTermica-Setup-$nova.exe"
       Passo "baixando a versão $nova"
       Baixar "$Site/download/v$nova/EtiquetaTermica-Setup-$nova.exe" $exe 900
       if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne $esperada) { throw 'a soma do arquivo baixado não confere; nada foi instalado' }
       Passo 'soma conferida'
     }
+    if ($Automatico) {
+      $limite = (Get-Date).AddHours(3)
+      while ($motivo = Ocupado) {
+        if ((Get-Date) -gt $limite) { Passo "3 h sem uma pausa ($motivo); fica para amanhã"; return }
+        Start-Sleep -Seconds 60
+      }
+    }
+    $instalando = $true
     Passo "instalando a versão $nova (até 10 minutos; a impressão para por cerca de 1 minuto)"
     $p = Start-Process -FilePath $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
     $null = $p.Handle
     if (-not $p.WaitForExit(600000)) { throw 'o instalador passou de 10 minutos; veja logs\instalar.log antes de tentar de novo' }
-    $c = Configuracao
-    $porta = if ($c -and $c.porta) { [int]$c.porta } else { 9100 }
+    $porta = Porta
     $noAr = $false
     for ($i = 1; $i -le 8 -and -not $noAr; $i++) {
       try { $noAr = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 -Uri "http://127.0.0.1:$porta/saude").StatusCode -eq 200 } catch { Start-Sleep -Seconds $i }
     }
     if ((Versao) -ne $nova -or -not $noAr) { throw ('não atualizou (código {0}; versão {1}; no ar: {2}); veja logs\instalar.log' -f $p.ExitCode, (Versao), $noAr) }
     Passo "pronto: versão $nova no ar"
+    Remove-Item $Falhas -Force -ErrorAction SilentlyContinue
     $c = Configuracao
     $tt = $c -and $c.automacao -and $c.automacao.ligado -and $c.automacao.lojas.tiktok
     Passo ('impressão automática do TikTok: {0} (muda em Configurações, no painel http://127.0.0.1:{1}/configuracoes)' -f $(if ($tt) { 'LIGADA' } else { 'desligada' }), $porta)
   } catch {
     Passo ('ERRO: {0}' -f $_.Exception.Message)
+    if ($instalando -and $nova) {
+      $f = Falhou; $vezes = if ($f -and $f.versao -eq $nova) { [int]$f.vezes + 1 } else { 1 }
+      Set-Content -Path $Falhas -Encoding UTF8 -Value (@{ versao = $nova; vezes = $vezes } | ConvertTo-Json -Compress)
+    }
     if ($Setup) { throw }
   } finally { Remove-Item -Recurse -Force $pasta -ErrorAction SilentlyContinue }
 }
-Atualizar-EtiquetaTermica $Setup
+Atualizar-EtiquetaTermica $Setup $Automatico.IsPresent

@@ -62,7 +62,7 @@ export function Configuracoes() {
         </nav>
         <div className='min-w-0'>
           {!data ? <Skeleton className='h-64 w-full' />
-            : secao === 'impressao' ? <SecaoImpressao c={data.config} />
+            : secao === 'impressao' ? <SecaoImpressao c={data.config} windows={data.sistema === 'windows'} />
               : secao === 'calibracao' ? <SecaoCalibracao c={data.config} limites={data.limites} ultima={data.pedidos[0]?.jid} />
                 : secao === 'historico' ? <SecaoHistorico c={data.config} total={data.pedidos.length} maisAntiga={data.pedidos[data.pedidos.length - 1]?.hora} key={data.config.historicoDias} />
                   : secao === 'embalagens' ? <SecaoEmbalagens />
@@ -87,7 +87,7 @@ function Linha({ titulo, detalhe, children, id }: { titulo: string; detalhe: str
   )
 }
 
-function SecaoImpressao({ c }: { c: Config }) {
+function SecaoImpressao({ c, windows }: { c: Config; windows: boolean }) {
   const salvar = useSalvar()
   return (
     <div className='flex flex-col gap-6'>
@@ -127,6 +127,13 @@ function SecaoImpressao({ c }: { c: Config }) {
           <Switch id='limpar' checked={c.limparDownloads} onCheckedChange={(v) => salvar.mutate({ limparDownloads: v })} />
         </Linha>
       </Card>
+      {windows && (
+        <Card className='gap-0 py-0'>
+          <Linha id='atualizar' titulo='Atualizar o programa sozinho' detalhe='Procura versão nova uma vez por dia e instala quando a impressora está parada'>
+            <Switch id='atualizar' checked={c.atualizarSozinho !== false} onCheckedChange={(v) => salvar.mutate({ atualizarSozinho: v })} />
+          </Linha>
+        </Card>
+      )}
     </div>
   )
 }
