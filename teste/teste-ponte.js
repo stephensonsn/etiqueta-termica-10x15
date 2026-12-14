@@ -63,10 +63,10 @@ const EXT = 'chrome-extension://gnlbmakkaeblkpldbimblkgjoldhnjkl';
     assert.equal(pr.cab['access-control-allow-origin'], EXT, 'pulso com CORS');
     assert.equal(pr.json.automacao.tiktok, false, 'escolha do app (mais nova) vale para a extensão');
     assert(pr.json.automacao.em > 1);
-    // pessoa liga no quadrinho depois: o pulso mais novo muda a configuração
+    // 14/12/2026: a extensão dizer "ligada" (mesmo com hora mais nova) não religa o TikTok; só o app manda
     pr = await p.pedir('POST', '/api/pulso', { automacao: true, automacaoEm: Date.now() + 1000 }, { origin: EXT });
-    assert.equal(pr.json.automacao.tiktok, true, 'escolha do quadrinho (mais nova) vale para o app');
-    assert.equal((await p.estado()).config.automacao.lojas.tiktok, true);
+    assert.equal(pr.json.automacao.tiktok, false, 'a extensão não religa o que o app desligou');
+    assert.equal((await p.estado()).config.automacao.lojas.tiktok, false);
     // "Selecionar todas" e chave geral desligada
     await p.pedir('POST', '/api/config', { automacao: { lojas: { mercadoLivre: true, tiktok: true } } });
     let au = (await p.estado()).config.automacao;

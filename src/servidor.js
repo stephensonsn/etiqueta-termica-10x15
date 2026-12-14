@@ -545,11 +545,8 @@ const servidor = http.createServer(async (req, res) => {
           if (rota === '/api/pulso') {
             const b = JSON.parse(txt || '{}');
             const a = automacao();
-            const tiktokEm = Number(b.automacaoEm) || 0;
-            if (typeof b.automacao === 'boolean' && tiktokEm > (a.alteradoEm || 0)) {
-              if (b.automacao && !a.ligado) { a.ligado = true; a.lojas = { mercadoLivre: false, tiktok: true }; } else a.lojas.tiktok = b.automacao;
-              a.alteradoEm = tiktokEm; salvarConfig({}); aplicarAutomacao();
-            }
+            // quem liga e desliga é só o app (Configurações > Impressão automática). 14/12/2026: a extensão
+            // religava o TikTok por conta própria e a ponte aceitava como se fosse escolha da pessoa
             pulsoExt = {
               quando: Date.now(), versao: String(b.versao || '').slice(0, 20),
               fiscais: (Array.isArray(b.fiscais) ? b.fiscais : []).slice(0, 50).map(limparFiscal).filter(Boolean),

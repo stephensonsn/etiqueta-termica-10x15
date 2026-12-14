@@ -71,13 +71,10 @@ async function desenharTikTok() {
     ? ` Robô sem aba: em dia (última conferência ${hm(ttRobo.em)}).`
     : ttRobo.saude === 'falhou' ? ` Robô sem aba parado: ${ttRobo.motivo || 'sem resposta do TikTok'}; a aba faz tudo.` : '';
   est.textContent = (lig ? 'Ligada: emite a nota e manda a etiqueta para a impressão, na aba do grupo Automação.' : 'Desligada: não emite nota nem manda etiqueta.') + robo;
-  bt.textContent = lig ? 'Desligar' : 'Ligar';
+  bt.textContent = lig ? 'Desligar no app' : 'Ligar no app';
   bt.classList.add(lig ? 'desl' : 'prim');
   bt.onclick = async () => {
-    if (lig) { await chrome.storage.local.remove('ttAuto'); return desenharTikTok(); }
-    // o background abre a aba própria da automação (no grupo Automação TikTok, em segundo plano); nenhuma outra aba muda
-    await chrome.storage.local.set({ ttAuto: { dono: 'icone', quando: Date.now() } });
-    desenharTikTok();
+    chrome.tabs.create({ url: 'http://127.0.0.1:9100/configuracoes' }); // só o app liga e desliga
   };
 }
 try { chrome.storage.onChanged.addListener((m, a) => { if (a === 'local' && (m.ttAuto || m.ttRobo)) desenharTikTok(); }); } catch (_) { /* nada */ }

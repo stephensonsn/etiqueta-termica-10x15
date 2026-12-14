@@ -9,7 +9,7 @@ const vm = require('vm');
 
 const codigo = fs.readFileSync(path.join(__dirname, '..', 'extensao-chrome', 'background.js'), 'utf8');
 
-function montar({ agora, ttAuto, mlAuto, versaoDisco = '1.0.0', acessoMl = true, abaExiste = true, sessao: sess = { ttAba: 7 }, abas: abasIni }) {
+function montar({ agora, ttAuto, mlAuto, versaoDisco = '1.0.0', acessoMl = true, abaExiste = true, sessao: sess = { ttAba: 7 }, abas: abasIni, app }) {
   const local = { ttAuto, mlAuto };
   const sessao = { ...sess };
   const chamadas = { update: [], create: [], remove: [], group: [], ungroup: [], reload: 0 };
@@ -49,10 +49,10 @@ function montar({ agora, ttAuto, mlAuto, versaoDisco = '1.0.0', acessoMl = true,
     action: { setBadgeText() {}, setBadgeBackgroundColor() {}, setTitle() {} },
   };
   const DataFalsa = class extends Date { static now() { return agora.t; } };
-  const ctx = { chrome, fetch: async (u) => ({ ok: true, json: async () => (String(u).endsWith('manifest.json') ? { version: versaoDisco } : {}) }), Date: DataFalsa, console, setTimeout, Promise };
+  const ctx = { chrome, fetch: async (u) => ({ ok: true, json: async () => (String(u).endsWith('manifest.json') ? { version: versaoDisco } : String(u).endsWith('/api/pulso') && app ? { automacao: app } : {}) }), Date: DataFalsa, console, setTimeout, Promise };
   vm.runInNewContext(codigo, ctx);
   const tique = async () => { for (const f of ouvintes.alarme) f({ name: 'pendencias' }); await new Promise((r) => setTimeout(r, 20)); };
-  return { chamadas, tique, sessao, abas, grupos };
+  return { chamadas, tique, sessao, abas, grupos, local };
 }
 
 (async () => {
@@ -116,8 +116,9 @@ function montar({ agora, ttAuto, mlAuto, versaoDisco = '1.0.0', acessoMl = true,
 
   // grupos das lojas: abas soltas do Mercado Livre e do TikTok vão para "Mercado Livre" e "TikTok Shop";
   // aba já num grupo da pessoa, fixada ou a da automação não mudam e nada é fechado
-  m = montar({ agora, ttAuto: { dono: 'aba-1', quando: agora.t }, abas: [
+  m = montar({ agora, ttAuto: { dono: 'aba-1', quando: agora.t }, mlAuto: { dono: 'app', quando: agora.t }, sessao: { ttAba: 7, mlAba: 8 }, abas: [
     { id: 7, groupId: 1 },
+    { id: 8, groupId: 1, url: 'https://vendedores.mercadolivre.com.br/vendas/omni/lista?filters=TAB_TODAY' },
     { id: 20, url: 'https://vendedores.mercadolivre.com.br/vendas/omni/lista' },
     { id: 21, url: 'https://www.mercadolivre.com.br/anuncios/MLB1/modificar' },
     { id: 22, url: 'https://seller-br.tiktok.com/product/manage' },
@@ -153,6 +154,17 @@ function montar({ agora, ttAuto, mlAuto, versaoDisco = '1.0.0', acessoMl = true,
     abas: [{ id: 7, groupId: 1 }, { id: 8, groupId: 1, url: 'https://vendedores.mercadolivre.com.br/vendas/omni/lista?filters=TAB_TODAY' }] });
   await m.tique();
   assert.deepStrictEqual([m.chamadas.remove, m.abas.has(7), m.chamadas.create.length], [[8], true, 0], 'ML desligado fecha só a aba dele');
+
+  // 14/12: TikTok desligado em Configurações: nada abre, nada é agrupado, e o que a extensão tinha ligado se desliga
+  const semTt = { tiktok: false, mercadoLivre: false };
+  m = montar({ agora, ttAuto: { dono: 'aba-1', quando: agora.t }, app: semTt, abas: [{ id: 7, groupId: 1 }, { id: 50 }, { id: 51, pinned: true }] });
+  for (let i = 0; i < 3; i++) { agora.t += 60_000; await m.tique(); }
+  assert.deepStrictEqual([m.local.ttAuto.dono, m.chamadas.create, m.chamadas.group, m.chamadas.remove], [null, [], [], [7]], 'desligado no app: fecha só a aba da automação');
+  assert.ok(m.abas.get(50).groupId === -1 && m.abas.get(51).pinned, 'abas da pessoa intactas, sem grupo');
+  // ligado no app: abre
+  m = montar({ agora, app: { tiktok: true, mercadoLivre: false }, sessao: {}, abas: [] });
+  await m.tique();
+  assert.strictEqual(m.chamadas.create.length, 1, 'ligado no app abre a aba');
 
   // 03/12: extensão recarregada (sessão vazia) com as duas abas já no grupo: adota, não abre outra
   m = montar({ agora, ttAuto: { dono: 'aba-1', quando: agora.t }, mlAuto: { dono: 'app', quando: agora.t }, sessao: {},

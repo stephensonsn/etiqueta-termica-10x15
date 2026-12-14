@@ -41,7 +41,7 @@ function log(msg) {
 function automacao() {
   if (!cfg.automacao || typeof cfg.automacao !== 'object') {
     const ml = !!(cfg.mlEtiquetas && cfg.mlEtiquetas.ligado);
-    cfg.automacao = { ligado: true, lojas: { mercadoLivre: ml, tiktok: true }, alteradoEm: 0 };
+    cfg.automacao = { ligado: true, lojas: { mercadoLivre: ml, tiktok: false }, alteradoEm: 0 }; // TikTok só depois de marcado em Configurações
   }
   cfg.automacao.lojas = { mercadoLivre: false, tiktok: false, ...(cfg.automacao.lojas || {}) };
   return cfg.automacao;

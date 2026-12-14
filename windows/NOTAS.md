@@ -10,6 +10,10 @@ Instaladores para **macOS 12+** (`EtiquetaTermica-<versão>.dmg`) e **Windows 10
   - A configuração, o histórico e os dados da bancada (ambiente, vídeos, login do Drive) ficam.
   - A versão anterior vai para backup e volta sozinha se a nova não responder.
 
+## Correções da 0.5.1
+- **Duas etiquetas misturadas no papel.** Com o painel do Chrome e o programa de Bluetooth ligados à impressora ao mesmo tempo, cada um mandava uma etiqueta e nenhuma das duas saía certa. Agora só um aparelho escreve, uma etiqueta por vez.
+- **TikTok desligado fica desligado.** Só Configurações → Impressão automática liga e desliga. Com a loja desligada, a extensão não abre aba, não cria grupo e não emite nota. Em computador novo, o TikTok começa desligado.
+
 ## Novidades desde a 0.4.0
 - **Separação do dia:**
   - vendas canceladas em vermelho ("Não separe, não envie");

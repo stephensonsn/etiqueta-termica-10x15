@@ -113,8 +113,21 @@ async function agrupar(id) {
     if (!g) await chrome.tabGroups.update(gid, { title: GRUPO, color: 'red', collapsed: true });
   } catch (_) { /* sem tabGroups: segue sem grupo */ }
 }
+// loja desligada em Configurações: nenhuma aba, nenhum grupo
+const ligadaNoApp = async (loja) => { const k = LOJAS_AUTO[loja].auto; const r = (await chrome.storage.local.get(k))[k]; return !!(r && r.dono); };
+// desligou: fecha só a aba que a própria automação abriu (a guardada, ou a página dela no grupo Automação)
+async function fecharAbaAuto(loja) {
+  const L = LOJAS_AUTO[loja];
+  const guardado = (await chrome.storage.session.get(L.chave))[L.chave];
+  const noGrupo = [];
+  try { for (const titulo of [GRUPO, ...GRUPOS_ANTIGOS]) for (const g of await chrome.tabGroups.query({ title: titulo })) noGrupo.push(...(await chrome.tabs.query({ groupId: g.id }))); } catch (_) { /* sem tabGroups */ }
+  const fechar = noGrupo.filter((t) => L.host.test(t.url || t.pendingUrl || '') && (t.id === guardado || L.pagina.test(t.url || t.pendingUrl || ''))).map((t) => t.id);
+  if (fechar.length) { try { await chrome.tabs.remove(fechar); } catch (_) { /* já fechadas */ } }
+  if (guardado) await chrome.storage.session.remove(L.chave);
+}
 async function abaAuto(loja = 'tiktok') {
   const L = LOJAS_AUTO[loja];
+  if (!(await ligadaNoApp(loja))) return null;
   const guardado = (await chrome.storage.session.get(L.chave))[L.chave];
   const candidatas = await abasCandidatas(loja);
   let id = null;
@@ -151,12 +164,8 @@ function garantirAbaAuto() {
     for (const loja of Object.keys(LOJAS_AUTO)) {
       const L = LOJAS_AUTO[loja];
       const ligada = !!(reg[L.auto] && reg[L.auto].dono);
+      if (!ligada) { await fecharAbaAuto(loja); continue; }
       const id = await abaAuto(loja);
-      if (!ligada) {
-        // ML desligado no app: fecha a aba da automação dele (a do TikTok segue a regra antiga, desligada fica)
-        if (loja === 'mercadoLivre' && id) { try { await chrome.tabs.remove(id); } catch (_) { /* já fechada */ } await chrome.storage.session.remove(L.chave); }
-        continue;
-      }
       // sem acesso ao site do ML o Chrome esconde o endereço das abas e o script não entra: abrir outra
       // aba não adianta (03/12/2026: abria uma nova a cada rodada). Fica só a pendência pedindo o acesso.
       if (!id && loja === 'mercadoLivre' && !(await temAcessoMl())) continue;
@@ -168,6 +177,7 @@ function garantirAbaAuto() {
       const t = await chrome.tabs.create({ url: L.url, active: false });
       await chrome.storage.session.set({ [L.chave]: t.id });
       await agrupar(t.id);
+      if (!(await ligadaNoApp(loja))) { await fecharAbaAuto(loja); continue; } // desligou enquanto a aba abria
       if (loja === 'tiktok') await chrome.storage.local.set({ ttAuto: { dono: 'icone', quando: Date.now() } }); // a aba nova assume já
       else await chrome.storage.local.set({ mlSinal: Date.now() });
     }
@@ -186,28 +196,21 @@ chrome.runtime.onMessage.addListener((msg, _de, responder) => {
   setTimeout(() => responder(true), Math.max(0, Math.min(Number(msg.ms) || 0, 120000)));
   return true;
 });
-chrome.storage.onChanged.addListener((m, area) => { if (area === 'local' && ((m.ttAuto && m.ttAuto.newValue && m.ttAuto.newValue.dono) || m.mlAuto)) garantirAbaAuto(); });
+chrome.storage.onChanged.addListener((m, area) => { if (area === 'local' && (m.ttAuto || m.mlAuto)) garantirAbaAuto(); });
 
 // ---------- pulso para a ponte (watchdog, doc/WATCHDOG.md) ----------
 // A cada minuto prova que o caminho Chrome -> ponte funciona (com preflight, como os envios de verdade)
 // e leva o estado da automação do TikTok, a última conferência e os pedidos parados por dado fiscal.
-// A resposta traz o que a pessoa escolheu em Configurações > Impressão automática: o mais recente vence.
-// a sincronização grava ttAuto e ttAutoEm juntos; mudança sem ttAutoEm é escolha da pessoa
-chrome.storage.onChanged.addListener((m, area) => {
-  if (area !== 'local' || !m.ttAuto || m.ttAutoEm) return;
-  const antes = !!(m.ttAuto.oldValue && m.ttAuto.oldValue.dono);
-  const depois = !!(m.ttAuto.newValue && m.ttAuto.newValue.dono);
-  if (antes !== depois) chrome.storage.local.set({ ttAutoEm: Date.now() });
-});
+// A resposta traz o que a pessoa escolheu em Configurações > Impressão automática: só o app liga e desliga.
 const ORIGENS_ML = ['https://vendedores.mercadolivre.com.br/*', 'https://myaccount.mercadolivre.com.br/*'];
 async function temAcessoMl() { try { return await chrome.permissions.contains({ origins: ORIGENS_ML }); } catch (_) { return true; } }
 async function pulso() {
-  const { ttAuto, ttAutoEm, ttConferencia, ttFiscais: fiscaisAba, ttRobo, mlAuto, mlFiscais } = await chrome.storage.local.get(['ttAuto', 'ttAutoEm', 'ttConferencia', 'ttFiscais', 'ttRobo', 'mlAuto', 'mlFiscais']);
+  const { ttAuto, ttConferencia, ttFiscais: fiscaisAba, ttRobo, mlAuto, mlFiscais } = await chrome.storage.local.get(['ttAuto', 'ttConferencia', 'ttFiscais', 'ttRobo', 'mlAuto', 'mlFiscais']);
   // pedidos travados por cadastro: os da aba e os do robô sem aba (um pedido só uma vez)
   const roboFiscais = Object.entries((ttRobo && ttRobo.travados) || {}).map(([pedido, t]) => ({ pedido, motivo: t.motivo || '', quando: t.quando || 0, produtos: [] }));
   const ttFiscais = [...(Array.isArray(fiscaisAba) ? fiscaisAba : []), ...roboFiscais.filter((r) => !(fiscaisAba || []).some((f) => f.pedido === r.pedido))];
   const corpo = {
-    automacao: !!(ttAuto && ttAuto.dono), automacaoEm: Number(ttAutoEm) || 0, sinalAba: (ttAuto && Number(ttAuto.quando)) || 0,
+    automacao: !!(ttAuto && ttAuto.dono), sinalAba: (ttAuto && Number(ttAuto.quando)) || 0,
     conferencia: (ttConferencia && ttConferencia.res) || '', fiscais: Array.isArray(ttFiscais) ? ttFiscais.slice(0, 50) : [],
     fiscaisMl: mlAuto && mlAuto.dono && Array.isArray(mlFiscais) ? mlFiscais.slice(0, 50) : [],
     versao: chrome.runtime.getManifest().version,
@@ -217,12 +220,11 @@ async function pulso() {
   const r = await fetch(`${PONTE}/api/pulso`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
   const j = await r.json();
   const quer = j && j.automacao;
-  // Mercado Livre: liga e desliga só pelo app (Configurações > Impressão automática)
   if (quer && typeof quer.mercadoLivre === 'boolean' && quer.mercadoLivre !== !!(mlAuto && mlAuto.dono)) {
     await chrome.storage.local.set({ mlAuto: { dono: quer.mercadoLivre ? 'app' : null, quando: Date.now() } });
   }
-  if (!quer || typeof quer.tiktok !== 'boolean' || !(Number(quer.em) > corpo.automacaoEm) || quer.tiktok === corpo.automacao) return;
-  await chrome.storage.local.set({ ttAuto: { dono: quer.tiktok ? 'icone' : null, quando: Date.now() }, ttAutoEm: Number(quer.em) });
+  if (!quer || typeof quer.tiktok !== 'boolean' || quer.tiktok === corpo.automacao) return;
+  await chrome.storage.local.set({ ttAuto: { dono: quer.tiktok ? 'icone' : null, quando: Date.now() } });
 }
 // produto corrigido na aba de edição (produto.js): a automação tenta a NF-e de novo na hora
 chrome.runtime.onMessage.addListener((msg) => {
@@ -235,8 +237,8 @@ chrome.runtime.onMessage.addListener((msg) => {
 // em aba solta (fora de grupo e não fixada): grupo montado pela pessoa fica como está, e nenhuma aba é
 // fechada. As abas da automação (TikTok e Mercado Livre) ficam no grupo próprio "Automação".
 const GRUPOS_LOJA = [
-  { titulo: 'Mercado Livre', cor: 'yellow', url: ['https://*.mercadolivre.com.br/*', 'https://*.mercadolibre.com/*'] },
-  { titulo: 'TikTok Shop', cor: 'grey', url: ['https://seller-br.tiktok.com/*'] },
+  { loja: 'mercadoLivre', titulo: 'Mercado Livre', cor: 'yellow', url: ['https://*.mercadolivre.com.br/*', 'https://*.mercadolibre.com/*'] },
+  { loja: 'tiktok', titulo: 'TikTok Shop', cor: 'grey', url: ['https://seller-br.tiktok.com/*'] },
 ];
 let agrupando = null;
 function agruparLojas() {
@@ -244,6 +246,7 @@ function agruparLojas() {
   agrupando = (async () => {
     const { ttAba, mlAba } = await chrome.storage.session.get(['ttAba', 'mlAba']);
     for (const g of GRUPOS_LOJA) {
+      if (!(await ligadaNoApp(g.loja))) continue; // loja desligada no app: não mexe nas abas dela
       const soltas = (await chrome.tabs.query({ url: g.url })).filter((t) => !t.pinned && (t.groupId === -1 || t.groupId === undefined) && t.id !== ttAba && t.id !== mlAba);
       const porJanela = new Map();
       for (const t of soltas) { if (!porJanela.has(t.windowId)) porJanela.set(t.windowId, []); porJanela.get(t.windowId).push(t.id); }
@@ -303,7 +306,7 @@ chrome.runtime.onMessage.addListener((msg) => {
 });
 
 chrome.alarms.create('pendencias', { periodInMinutes: 1 });
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pendencias') { versaoNova().then((nova) => { if (nova) return; atualizar(); garantirAbaAuto().then(agruparLojas); pulso().catch(() => {}); }); } });
-chrome.runtime.onStartup.addListener(() => { atualizar(); garantirAbaAuto(); pulso().catch(() => {}); });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pendencias') { versaoNova().then((nova) => { if (nova) return; atualizar(); pulso().catch(() => {}).then(garantirAbaAuto).then(agruparLojas); }); } });
+chrome.runtime.onStartup.addListener(() => { atualizar(); pulso().catch(() => {}).then(garantirAbaAuto); });
 chrome.runtime.onInstalled.addListener(atualizar);
 atualizar();

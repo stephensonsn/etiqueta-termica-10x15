@@ -324,7 +324,7 @@
   }
   function desenhar(msg) {
     const lig = dono !== null;
-    botao.textContent = lig ? 'Desligar' : 'Ligar';
+    botao.textContent = lig ? 'Desligar no app' : 'Ligar no app';
     botao.style.background = lig ? '#FEE2E2' : '#2563EB';
     botao.style.color = lig ? '#B91C1C' : '#fff';
     estado.textContent = msg || (ligado() ? 'Esta é a aba da automação. Fica no grupo Automação; use outras abas para trabalhar.'
@@ -332,11 +332,8 @@
         : 'Desligada: não emite nota nem imprime.');
     mostrar();
   }
-  botao.onclick = async () => {
-    if (dono !== null) { dono = null; await gravarDono(null); desenhar(); log('Desligada'); return; }
-    // fora da aba da automação: só marca ligada; o background abre a aba própria e ela assume
-    if (!souAuto) { dono = PELO_ICONE; await gravarDono(PELO_ICONE); desenhar(); log('Ligada (roda na aba do grupo Automação)'); return; }
-    dono = meuId; await gravarDono(meuId); desenhar(); log('Ligada'); rodada();
+  botao.onclick = () => {
+    window.open('http://127.0.0.1:9100/configuracoes', '_blank', 'noopener'); // só o app liga e desliga
   };
   try { const h = JSON.parse(sessionStorage.getItem(CHAVE + '-log') || '[]').filter((l) => !/nenhum pedido novo/.test(l)); sessionStorage.setItem(CHAVE + '-log', JSON.stringify(h)); } catch (_) { /* nada */ }
   try { for (const l of JSON.parse(sessionStorage.getItem(CHAVE + '-log') || '[]').reverse()) { const d = document.createElement('div'); d.textContent = l; registro.prepend(d); } } catch (_) { /* nada */ }
@@ -759,15 +756,17 @@
       desenhar();
       if (dono === PELO_ICONE) conferirDona(); // ligada pelo ícone da extensão: uma aba do TikTok assume
     });
+    // o pulso relê antes de gravar: se desligaram no app agora mesmo, não religa (14/12/2026)
+    const pulsar = async () => { const r = (await chrome.storage.local.get(GLOBAL))[GLOBAL]; if (r && r.dono === meuId) await gravarDono(meuId); };
     Promise.all([pedir({ tipo: 'souAuto' }), chrome.storage.local.get(GLOBAL)]).then(([r0, r]) => {
       souAuto = !!(r0 && r0.sou);
       dono = (r[GLOBAL] || {}).dono || null;
       // versão antiga: a dona era esta aba comum; passa para a aba própria na hora
       if (!souAuto && dono === meuId) { dono = PELO_ICONE; gravarDono(PELO_ICONE); }
       desenhar();
-      if (ligado()) { gravarDono(meuId); esperar(3000).then(rodada); } else conferirDona();
+      if (ligado()) { pulsar().catch(() => {}); esperar(3000).then(rodada); } else conferirDona();
     });
-    setInterval(() => { if (ligado()) gravarDono(meuId); else if (dono !== null) conferirDona(); }, PULSO);
+    setInterval(() => { if (ligado()) pulsar().catch(() => {}); else if (dono !== null) conferirDona(); }, PULSO);
   } catch (_) { /* extensão recarregada: fica desligada */ }
   // a dona parou de dar sinal: esta aba assume (espera um tempo aleatório e confere de novo para
   // duas abas abertas não assumirem juntas; se outra assumiu antes, o pulso dela já está novo)
