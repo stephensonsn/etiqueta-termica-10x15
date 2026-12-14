@@ -1,0 +1,46 @@
+# Prova o atualizador de uma linha num Windows do GitHub: instala uma versão antiga da release, marca a
+# configuração, roda o mesmo comando que a pessoa roda e confere que subiu para a última versão.
+name: Prova do atualizador Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      de:
+        description: "Versão antiga já publicada (ex.: 0.5.1)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  prova:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Instala a antiga e atualiza pela linha pública
+        env:
+          DE: ${{ inputs.de }}
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          if ($env:DE -notmatch '^\d+\.\d+\.\d+$') { throw 'versao invalida' }
+          $exe = "$env:RUNNER_TEMP\antiga.exe"
+          Invoke-WebRequest -UseBasicParsing -OutFile $exe "https://github.com/${{ github.repository }}/releases/download/v$env:DE/EtiquetaTermica-Setup-$env:DE.exe"
+          $p = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "a antiga nao instalou: $($p.ExitCode)" }
+          $inst = "$env:LOCALAPPDATA\EtiquetaTermica"
+          function Versao { (Get-Content "$inst\package.json" -Raw -Encoding UTF8 | ConvertFrom-Json).version }
+          if ((Versao) -ne $env:DE) { throw "versao antiga inesperada: $(Versao)" }
+          Invoke-WebRequest -UseBasicParsing -Method Post -ContentType 'application/json' -Body '{"automacao":{"lojas":{"tiktok":false,"mercadoLivre":true}}}' http://127.0.0.1:9100/api/config | Out-Null
+          $linha = 'irm https://raw.githubusercontent.com/${{ github.repository }}/main/windows/atualizar.ps1 | iex'
+          powershell -NoProfile -Command $linha
+          $nova = Versao
+          if ([version]$nova -le [version]$env:DE) { Get-Content "$inst\logs\instalar.log" -Tail 30; throw "nao atualizou: $nova" }
+          $a = (Get-Content "$inst\config.json" -Raw -Encoding UTF8 | ConvertFrom-Json).automacao
+          if ($a.lojas.tiktok -ne $false -or $a.lojas.mercadoLivre -ne $true) { throw 'a configuracao nao foi mantida' }
+          if (-not (Test-Path "$inst\src\endereco\destinatario.js")) { throw 'codigo novo ausente' }
+          powershell -NoProfile -Command $linha
+          if ((Get-Content "$inst\logs\atualizar.log" -Encoding UTF8 -Tail 1) -notmatch 'nada a fazer') { throw 'rodar de novo deveria nao fazer nada' }
+          "de $env:DE para ${nova}: ok"

@@ -10,6 +10,18 @@ Instaladores para **macOS 12+** (`EtiquetaTermica-<versão>.dmg`) e **Windows 10
   - A configuração, o histórico e os dados da bancada (ambiente, vídeos, login do Drive) ficam.
   - A versão anterior vai para backup e volta sozinha se a nova não responder.
 
+## Atualizar um computador Windows que já tem o programa
+Abra o **PowerShell** (menu Iniciar, sem administrador), cole a linha e aperte Enter. Ela baixa a última versão, confere a soma e instala por cima, mantendo configuração e histórico:
+
+```
+irm https://raw.githubusercontent.com/stephensonsn/etiqueta-termica-10x15/main/windows/atualizar.ps1 | iex
+```
+
+No Mac, abra o `.dmg` novo e rode o `Instalar.command`.
+
+## Correção da 0.5.2
+- **Endereço no lugar do nome.** Quando a etiqueta do Mercado Livre vem com a rua no lugar de quem recebe, sai o nome do comprador. Só essa linha muda. Sem certeza do nome, a etiqueta sai como veio.
+
 ## Correções da 0.5.1
 - **Duas etiquetas misturadas no papel.** Com o painel do Chrome e o programa de Bluetooth ligados à impressora ao mesmo tempo, cada um mandava uma etiqueta e nenhuma das duas saía certa. Agora só um aparelho escreve, uma etiqueta por vez.
 - **TikTok desligado fica desligado.** Só Configurações → Impressão automática liga e desliga. Com a loja desligada, a extensão não abre aba, não cria grupo e não emite nota. Em computador novo, o TikTok começa desligado.

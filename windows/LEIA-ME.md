@@ -11,6 +11,7 @@ o que muda entre os dois fica em `src/plataforma.js`.
 | `instalar.ps1` | backup, troca, tarefa "ao entrar no Windows", `/saude` e volta sozinho se falhar |
 | `desinstalar.ps1` | para tudo, tira a tarefa, mantém ou apaga os dados |
 | `TESTE-WINDOWS.md` | roteiro de teste no PC com a impressora |
+| `atualizar.ps1` | atualiza um computador já instalado para a última release, com uma linha no PowerShell |
 | `NOTAS.md` | texto da release |
 
 Gerar o instalador: GitHub → Actions → **Instalador Windows** → Run workflow (versão; "publicar" desligado = só artefato).

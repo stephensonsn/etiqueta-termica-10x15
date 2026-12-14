@@ -142,6 +142,9 @@ jobs:
           $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "reinstalação saiu com $($p.ExitCode)" }
           if (-not (Get-ChildItem -Directory $inst -Filter 'backup-*')) { throw "a reinstalação não guardou backup" }
+          # o atualizador de uma linha, no PowerShell 5.1 e lido como no "irm | iex"
+          powershell -NoProfile -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 'atualizar.ps1'))) -Setup '$setup'"
+          if ($LASTEXITCODE -ne 0) { Get-Content "$inst\logs\atualizar.log"; throw "o atualizador falhou" }
           if (-not (Test-Path "$inst\bancada-video\.venv\Scripts\python.exe")) { throw "a atualização apagou a bancada instalada" }
           (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:9100/saude).StatusCode
           Get-Content "$inst\logs\supervisor.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
