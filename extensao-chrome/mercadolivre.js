@@ -77,19 +77,56 @@
     };
   }
   const cartoes = () => [...document.querySelectorAll('.sc-row')].map(lerCartao);
-  // lista de uma aba lida pelo HTML da página, sem recarregar. O HTML traz venda, situação e botões; o número
-  // do envio e o comprador só aparecem depois que a página desenha (ficam para a leitura completa).
-  function cartoesDoHtml(html, aba) {
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    if (!doc.querySelector(`input[id$="-segment-input-${aba}"]`)) return null; // não é a tela de vendas (login, erro)
-    // sem desenho não há quebra de linha no texto: uma por elemento, como o innerText da tela
-    for (const el of [...doc.querySelectorAll('.sc-row *')]) el.insertAdjacentText('afterend', '\n');
-    return [...doc.querySelectorAll('.sc-row')].map(lerCartao);
+  // ---------- lista pela API da própria página (15/12/2026) ----------
+  // A tela de vendas monta a lista com uma chamada interna (POST /vendas/omni/lista/api/channels/event-request,
+  // pedido "GET /sales-omni/packs/marketplace/list"). Ela devolve ~150 KB de JSON com venda, envio, comprador,
+  // situação e botões de cada linha; o HTML da página tinha ~800 KB. A conferência leve usa só ela.
+  const URL_API = '/vendas/omni/lista/api/channels/event-request';
+  function pedidoDaLista(aba) {
+    const qp = [['referrer', 'web-wrapper'], ['store', ''], ['subFilters', ''], ['limit', '50'], ['offset', '0'], ['activeChannels', 'marketplace'], ['filters', aba]];
+    return { baseUrl: '/sales-omni', method: 'GET', path: '/packs/marketplace/list', loadingEvents: [], errorEvents: [], successEvents: [],
+      successEventsWithClientContext: [], queryParams: qp.map(([key, value]) => ({ key, value })), pathParams: [], bodyParams: [], headers: [], search: false };
   }
-  async function lerPorHtml(aba) {
+  // uma linha do JSON no mesmo formato de lerCartao (pura, testada)
+  function cartaoDoJson(b) {
+    const d = (b && b.data) || {};
+    const idf = d.identificationData || {}, st = d.statusActionsData || {}, prod = d.productData || {};
+    const acoes = [st.primaryAction, ...(((st.secondaryActions || {}).actions) || [])].filter(Boolean);
+    const acao = (rotulo) => acoes.find((a) => String(a.text || '').trim() === rotulo && !a.disabled);
+    const t = [st.status, st.description, ...acoes.map((a) => a.text)].filter(Boolean).join('\n');
+    const venda = digitos(idf.id);
+    const envio = idf.shipmentId ? String(idf.shipmentId) : '';
+    const daLinha = String(b.id || '').match(/\d{10,20}/g) || [];
+    const emitir = acao('Emitir NF-e'), fiscal = acao('Adicionar dados fiscais');
+    const comprador = (idf.buyer || {}).name || '', nick = (idf.buyer || {}).nickName || '';
+    return {
+      venda, envio, situacao: situacao(t), titulo: String(prod.label || '').slice(0, 120), nick: nick === comprador ? '' : nick, comprador: comprador.slice(0, 80),
+      ids: [...new Set([venda, envio, ...daLinha].map(digitos).filter(Boolean))],
+      urlEmitir: emitir ? (emitir.url || '') : '', urlFiscal: fiscal ? (fiscal.url || '') : '',
+      botaoImprimir: acao('Imprimir etiqueta') ? true : null,
+    };
+  }
+  function linhasDoJson(j) {
+    const linhas = [];
+    const coletar = (b) => {
+      if (!b) return;
+      if (Array.isArray(b)) return b.forEach(coletar);
+      if (typeof b.id === 'string' && b.id.startsWith('row-') && b.data) linhas.push(b);
+      coletar(b.bricks); if (b.data) coletar(b.data.bricks);
+    };
+    for (const ev of (j && j.response) || []) coletar(ev && ev.data && ev.data.bricks);
+    return linhas;
+  }
+  async function lerPorApi(aba) {
     try {
-      const r = await fetch(urlAba(aba), { credentials: 'include', cache: 'no-store' });
-      return r.ok ? cartoesDoHtml(await r.text(), aba) : null;
+      const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content;
+      if (!csrf) return null;
+      const r = await fetch(URL_API, { method: 'POST', credentials: 'include', cache: 'no-store',
+        headers: { 'content-type': 'application/json', accept: 'application/json', 'x-csrf-token': csrf }, body: JSON.stringify(pedidoDaLista(aba)) });
+      if (!r.ok) return null;
+      const j = await r.json();
+      if (!j || !Array.isArray(j.response)) return null;
+      return linhasDoJson(j).map(cartaoDoJson);
     } catch (_) { return null; }
   }
   // decide se precisa da leitura completa (pura, testada): nota para emitir ou etiqueta que a última leitura
@@ -244,11 +281,44 @@
     tratadas[aba] = lista.filter((c) => c.situacao === 'imprimir').map((c) => c.venda);
     gravar('-tratadas', tratadas);
     await sinal();
-    if (aba === ABAS[0]) { await esperar(3000); return irPara(urlAba(ABAS[1])); }
+    if (aba === ABAS[0]) {
+      // a outra aba vem pela API; só recarrega para ela se houver o que imprimir ou emitir lá
+      const outra = await lerPorApi(ABAS[1]);
+      if (!outra || precisaRecarregar(outra, tratadas[ABAS[1]] || [], travas, Date.now()).recarregar) { await esperar(3000); return irPara(urlAba(ABAS[1])); }
+      tratadas[ABAS[1]] = outra.filter((c) => c.situacao === 'imprimir').map((c) => c.venda);
+      gravar('-tratadas', tratadas);
+      const leit = ler('-abertos', {});
+      leit[ABAS[1]] = { pedidos: decidir(outra, [], travas, Date.now()).abertos, quando: Date.now() };
+      gravar('-abertos', leit);
+      await pedir({ tipo: 'abertos', loja: 'mercadoLivre', pedidos: [...new Set(ABAS.flatMap((x) => (leit[x] || {}).pedidos || []))], completo: true });
+    }
     return vigiarLeve();
   }
 
   // ---------- conferência leve: sem recarregar a página ----------
+  // lê as duas abas pela API; sem nada a fazer, já manda à ponte os pedidos em aberto, os compradores e as
+  // pendências fiscais. Recarrega só para imprimir, emitir NF-e, a cada 10 min ou se a API falhar.
+  async function conferirPelaApi(travas, tratadas) {
+    const listas = {};
+    for (const aba of ABAS) {
+      etapa(`conferindo ${aba} pela API`);
+      const lista = await lerPorApi(aba);
+      if (!lista) return { falhou: aba };
+      const p = precisaRecarregar(lista, tratadas[aba] || [], travas, Date.now());
+      if (p.recarregar) return { recarregar: aba, p };
+      listas[aba] = lista;
+    }
+    const todas = ABAS.flatMap((a) => listas[a]);
+    const d = decidir(todas, [], travas, Date.now());
+    const leituras = ler('-abertos', {});
+    for (const a of ABAS) leituras[a] = { pedidos: decidir(listas[a], [], travas, Date.now()).abertos, quando: Date.now() };
+    gravar('-abertos', leituras);
+    await pedir({ tipo: 'abertos', loja: 'mercadoLivre', pedidos: [...new Set(d.abertos)], completo: true });
+    const compradores = todas.filter((c) => c.envio && (c.comprador || c.nick)).map((c) => ({ envio: c.envio, venda: c.venda, comprador: c.comprador, nick: c.nick }));
+    if (compradores.length) pedir({ tipo: 'compradores', compradores });
+    await chrome.storage.local.set({ mlSinal: Date.now(), mlFiscais: d.fiscais, mlConferencia: { res: 'ok', quando: Date.now() } });
+    return { emDia: true, n: todas.length };
+  }
   async function vigiarLeve() {
     const inicio = Date.now();
     for (;;) {
@@ -257,22 +327,13 @@
       const { mlAuto } = await chrome.storage.local.get('mlAuto');
       if (!mlAuto || !mlAuto.dono) return etapa('desligada no app');
       if (Date.now() - inicio >= LEITURA_CHEIA) return irPara(urlAba(ABAS[0]));
-      const travas = lerL('-travas', {});
-      const tratadas = ler('-tratadas', {});
-      const fiscais = [];
-      for (const aba of ABAS) {
-        etapa(`conferindo ${aba} sem recarregar`);
-        const lista = await lerPorHtml(aba);
-        if (!lista) return irPara(urlAba(ABAS[0])); // HTML não reconhecido: leitura completa decide
-        const p = precisaRecarregar(lista, tratadas[aba] || [], travas, Date.now());
-        fiscais.push(...p.fiscais);
-        if (p.recarregar) {
-          mostrar(`${p.emitir ? `${p.emitir} NF-e para emitir` : `${p.novas} etiqueta(s) nova(s)`} em ${aba === 'TAB_TODAY' ? 'Envios de hoje' : 'Próximos dias'}`);
-          return irPara(urlAba(aba));
-        }
+      const r = await conferirPelaApi(lerL('-travas', {}), ler('-tratadas', {}));
+      if (r.falhou) return irPara(urlAba(ABAS[0])); // API mudou ou caiu: a leitura completa decide
+      if (r.recarregar) {
+        mostrar(`${r.p.emitir ? `${r.p.emitir} NF-e para emitir` : `${r.p.novas} etiqueta(s) nova(s)`} em ${r.recarregar === 'TAB_TODAY' ? 'Envios de hoje' : 'Próximos dias'}`);
+        return irPara(urlAba(r.recarregar));
       }
-      await chrome.storage.local.set({ mlSinal: Date.now(), mlFiscais: fiscais });
-      etapa('em dia, sem recarregar');
+      etapa(`em dia pela API (${r.n} vendas), sem recarregar`);
     }
   }
 
@@ -283,6 +344,6 @@
     if (NA_NOTA) return naNota();
     if (NA_LISTA) return naLista();
   }
-  if (globalThis.__TESTE__) globalThis.__teste = { situacao, lerCartao, decidir, cartoesDoHtml, precisaRecarregar, contagemAba, urlAba, MAX_TENTATIVAS_NFE, TRAVA_NFE };
+  if (globalThis.__TESTE__) globalThis.__teste = { situacao, lerCartao, decidir, cartaoDoJson, linhasDoJson, pedidoDaLista, precisaRecarregar, contagemAba, urlAba, MAX_TENTATIVAS_NFE, TRAVA_NFE };
   else iniciar().catch((e) => { etapa(`erro: ${e.message}`); mostrar(`parou: ${e.message}`, true); pendencia(`a automação parou: ${e.message}`); });
 })();

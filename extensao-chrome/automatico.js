@@ -585,7 +585,7 @@
   // pela API (1 chamada por minuto). Recarrega e roda a rodada completa só quando a lista mudou
   // (pedido novo, saiu, NF-e ou etiqueta mudou), quando uma etiqueta não saiu na térmica, a cada
   // 15 min por garantia, ou quando a API falhou 3 vezes seguidas (volta ao jeito antigo, nunca fica cega).
-  const VIGIA_TETO = 15 * 60 * 1000;
+  const VIGIA_TETO = 30 * 60 * 1000; // 15/12/2026: era 15 min; a API já avisa qualquer mudança na lista
   const VIGIA_FALHAS = 3;
   const TAB_PARA_ENVIAR = '101';
   // impressão digital da lista: id + status + ações (ordenadas: o TikTok embaralha) + etiqueta

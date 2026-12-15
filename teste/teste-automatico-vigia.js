@@ -33,7 +33,8 @@ const lista = (pedidos) => ({ code: 0, data: { total_count: pedidos.length, main
   assert.equal(await a.f.vigiar(base, a.agora(), () => true), 'teto');
   assert(a.decorrido() >= a.f.VIGIA_TETO, 'tem que ficar parado até o teto');
   const consultas = a.chamadas.fetch.filter((c) => c.url.includes('order/list')).length;
-  assert(consultas >= 14 && consultas <= 16, `1 consulta por minuto (foram ${consultas})`);
+  const minutos = a.f.VIGIA_TETO / 60000;
+  assert(consultas >= minutos - 1 && consultas <= minutos + 1, `1 consulta por minuto (foram ${consultas})`);
 
   // 2) pedido novo no 3º minuto: recarrega
   a = criar();

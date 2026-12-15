@@ -88,4 +88,33 @@ assert.ok(/mlLog/.test(fonte) && !/quadro\.style/.test(fonte), 'mensagens da aut
   assert.strictEqual(f.precisaRecarregar([c('2004', 'emitir', emitir)], [], { 2004: { n: 1, quando: agora - 60000 } }, agora).recarregar, false, 'nota pedida há pouco: espera a trava');
   assert.strictEqual(f.precisaRecarregar([c('2005', 'fiscal')], [], {}, agora).fiscais.length, 1, 'pendência fiscal sai da leitura leve');
 }
+// 15/12/2026: lista pela API interna da tela (JSON), sem recarregar; dados inventados
+{
+  const linha = (venda, envio, status, primaria, extra = {}) => ({ id: `row-${venda}_${venda}`, uiType: 'row', data: {
+    identificationData: { id: `#${venda}`, shipmentId: envio, buyer: { name: 'Maria Teste', nickName: 'MARIATESTE01' } },
+    productData: { label: 'Kit teste com dez pecas' },
+    statusActionsData: { status, description: 'texto', primaryAction: primaria, secondaryActions: { actions: extra.sec || [] } },
+  } });
+  const j = { response: [{ type: 'update_storage', data: {} }, { type: 'update_complete_bricks', data: { bricks: [{ id: 'list_marketshops', bricks: [
+    linha('2000000000000001', 40000000001, 'Etiqueta pronta para impressão', { text: 'Imprimir etiqueta', actionId: 'print_ship_label' }),
+    linha('2000000000000002', 40000000002, 'Pronta para emitir NF-e', { text: 'Emitir NF-e', url: 'https://www.mercadolivre.com.br/invoices/order/2/review' }),
+    linha('2000000000000003', 40000000003, 'Para enviar amanhã', { text: 'Imprimir etiqueta' }),
+    linha('2000000000000004', 0, 'Reclamação com devolução habilitada', { text: 'Ver detalhe', url: 'https://www.mercadolivre.com.br/vendas/4/detalhe' }),
+    linha('2000000000000005', 40000000005, 'Anúncio sem dados fiscais', { text: 'Adicionar dados fiscais', url: 'https://www.mercadolivre.com.br/anuncios/5' }),
+  ] }] } }] };
+  const cs = f.linhasDoJson(j).map(f.cartaoDoJson);
+  assert.strictEqual(cs.length, 5, 'acha as linhas dentro da lista');
+  assert.deepStrictEqual(cs.map((c) => c.situacao).join(','), 'imprimir,emitir,esperar,devolucao,fiscal');
+  assert.strictEqual(cs[0].envio, '40000000001'); assert.strictEqual(cs[0].venda, '2000000000000001');
+  assert.strictEqual(cs[0].comprador, 'Maria Teste'); assert.strictEqual(cs[0].nick, 'MARIATESTE01');
+  assert.strictEqual(cs[1].urlEmitir, 'https://www.mercadolivre.com.br/invoices/order/2/review', 'link da NF-e');
+  assert.strictEqual(cs[4].urlFiscal, 'https://www.mercadolivre.com.br/anuncios/5');
+  const d = f.decidir(cs, [], {}, Date.now());
+  assert.strictEqual(d.emitir.length, 1); assert.strictEqual(d.fiscais.length, 1);
+  assert.ok(!d.abertos.includes('2000000000000004'), 'devolução não conta como aberto');
+  const pd = f.pedidoDaLista('TAB_TODAY');
+  assert.strictEqual(pd.path, '/packs/marketplace/list');
+  assert.ok(pd.queryParams.some((q) => q.key === 'filters' && q.value === 'TAB_TODAY'));
+  assert.strictEqual(f.linhasDoJson({}).length, 0, 'resposta estranha: lista vazia, sem erro');
+}
 console.log('ok Mercado Livre pela extensão: imprime a pronta, emite a NF-e, pendência fiscal, abertos sem cancelada');
