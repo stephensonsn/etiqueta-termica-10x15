@@ -667,19 +667,109 @@ async function encaixarImagem(pagina) {
   const img = await renderizar(pagina, larg, alt);
   const lim = limites(img);
   let y0 = 0; while (y0 < img.a && !linhaTemPreto(img, y0)) y0++;
-  const altTinta = lim.y1 - y0 + 1, largTinta = lim.x1 - lim.x0 + 1;
-  // horizontal: centraliza a tinta; vertical: começa na margem de cima, ou centraliza se for justo
-  const dx = Math.round((L - largTinta) / 2) - lim.x0;
-  const dy = (altTinta <= LINHAS_MAX - 2 * MY ? MY : Math.round((LINHAS_MAX - altTinta) / 2)) - y0;
+  const largTinta0 = lim.x1 - lim.x0 + 1, altTinta0 = lim.y1 - y0 + 1;
+  // 15/12/2026: a Shopee manda 816 de largura e a área tem 800: cortar as sobras tirava a margem do código
+  // de barras da direita. Agora, se a tinta não cabe com 2 mm de folga de cada lado (ou na altura), a
+  // imagem inteira é reduzida na mesma proporção e centralizada; o que já cabe segue sem redimensionar.
+  const FOLGA = 16;
+  const esc = Math.min(1, (L - 2 * FOLGA) / largTinta0, (LINHAS_MAX - 2 * MY) / altTinta0);
+  const largTinta = Math.round(largTinta0 * esc), altTinta = Math.round(altTinta0 * esc);
+  const dx = Math.round((L - largTinta) / 2);
+  const dy = altTinta <= LINHAS_MAX - 2 * MY ? MY : Math.round((LINHAS_MAX - altTinta) / 2);
   const folha = { l: L, a: A, bits: new Uint8Array(L * A) };
-  for (let y = y0; y <= lim.y1; y++) {
-    const ny = y + dy; if (ny < 0 || ny >= LINHAS_MAX) continue;
-    for (let x = lim.x0; x <= lim.x1; x++) {
-      const nx = x + dx; if (nx < 0 || nx >= L) continue;
-      if (img.bits[y * img.l + x]) folha.bits[ny * L + nx] = 1;
+  for (let ny = 0; ny < altTinta; ny++) {
+    const y = y0 + Math.min(altTinta0 - 1, Math.floor(ny / esc)); const oy = ny + dy; if (oy < 0 || oy >= LINHAS_MAX) continue;
+    for (let nx = 0; nx < largTinta; nx++) {
+      const x = lim.x0 + Math.min(largTinta0 - 1, Math.floor(nx / esc)); const ox = nx + dx; if (ox < 0 || ox >= L) continue;
+      if (img.bits[y * img.l + x]) folha.bits[oy * L + ox] = 1;
     }
   }
   return folha;
+}
+
+// Shopee (15/12/2026): a etiqueta vem como uma imagem de 816 x 1218. Reduzir para caber deixava a letra
+// pequena e estragava QR e códigos; cortar a sobra tirava a margem do código da direita. Aqui a imagem fica
+// no tamanho original: só as linhas horizontais (que vão de borda a borda) passam da área e são aparadas.
+// O conteúdo (colunas com texto ou código) é centralizado com 2 mm de folga. Em cima do código de barras
+// do rastreio, o número vira "AA1234" pequeno + "56789" grande + "BR" pequeno: os 5 últimos dígitos para
+// conferir na separação, como no Mercado Livre. Fora do desenho esperado, devolve null (sai como antes).
+async function encaixarShopee(pagina) {
+  const larg = Number((pagina.match(/~DG[^,]*,\d+,(\d+),/) || [])[1] || 0) * 8;
+  const total = Number((pagina.match(/~DG[^,]*,(\d+),\d+,/) || [])[1] || 0);
+  if (!larg || !total) return null;
+  const img = await renderizar(pagina, larg, Math.ceil(total / (larg / 8)));
+  let FOLGA = 16;
+  // colunas de conteúdo: tinta fora das linhas horizontais longas (trechos de mais de 300 pontos seguidos)
+  const conteudo = new Uint8Array(img.l);
+  for (let y = 0; y < img.a; y++) {
+    const o = y * img.l;
+    for (let x = 0; x < img.l;) {
+      if (!img.bits[o + x]) { x++; continue; }
+      let f = x; while (f < img.l && img.bits[o + f]) f++;
+      if (f - x <= 300) for (let k = x; k < f; k++) conteudo[k] = 1;
+      x = f;
+    }
+  }
+  let c0 = conteudo.indexOf(1), c1 = conteudo.lastIndexOf(1);
+  // folga igual dos dois lados: até 2 mm, no mínimo 1 mm (o conteúdo da Shopee tem ~770 de 800)
+  FOLGA = Math.max(8, Math.min(16, Math.floor((L - (c1 - c0 + 1)) / 2)));
+  let y0 = 0; while (y0 < img.a && !linhaTemPreto(img, y0)) y0++;
+  let y1 = img.a - 1; while (y1 > y0 && !linhaTemPreto(img, y1)) y1--;
+  if (c0 < 0 || c1 - c0 + 1 > L - 2 * FOLGA || y1 - y0 + 1 > LINHAS_MAX - 2 * MY) return null;
+  // rastreio dos Correios no código de barras de cima, e a linha do número logo acima dele
+  const cod = require('./code128').lerCodigos(img).find((c) => /^[A-Z]{2}\d{9}[A-Z]{2}$/.test(c.texto));
+  let troca = null;
+  if (cod) {
+    const tinta = (y) => { let n = 0; for (let x = cod.x0; x <= cod.x1; x++) n += img.bits[y * img.l + x]; return n; };
+    const cheio = (cod.x1 - cod.x0) * 0.3;
+    let y = cod.y0 - 1; while (y > 0 && tinta(y) > cheio) y--; // sobe pelas barras
+    while (y > 0 && !tinta(y)) y--;
+    const tFim = y; while (y > 0 && tinta(y)) y--;
+    const tIni = y + 1;
+    // linha de cima ("SEDEX", "PAC"): copiada da própria imagem e posta na mesma linha do rastreio
+    let y2 = tIni - 1; while (y2 > 0 && !tinta(y2)) y2--;
+    const sFim = y2; while (y2 > 0 && tinta(y2)) y2--;
+    const sIni = y2 + 1;
+    let acima = sIni - 1; while (acima > 0 && !tinta(acima)) acima--; // fim do que vem antes (ID, contrato)
+    const base = cod.y0 - 6, topo = Math.max(acima + 6, sIni - 14), alt = base - topo;
+    if (tFim - tIni >= 8 && tFim - tIni <= 34 && sFim - sIni >= 6 && sFim - sIni <= 30 && alt >= 40) {
+      let sx0 = img.l, sx1 = -1;
+      for (let yy = sIni; yy <= sFim; yy++) for (let x = cod.x0; x <= cod.x1; x++) if (img.bits[yy * img.l + x]) { sx0 = Math.min(sx0, x); sx1 = Math.max(sx1, x); }
+      const servico = { l: sx1 - sx0 + 1, a: sFim - sIni + 1, bits: new Uint8Array((sx1 - sx0 + 1) * (sFim - sIni + 1)) };
+      for (let yy = 0; yy < servico.a; yy++) for (let x = 0; x < servico.l; x++) servico.bits[yy * servico.l + x] = img.bits[(yy + sIni) * img.l + x + sx0];
+      const t = cod.texto, dig = t.slice(2, 11);
+      const partes = [[t.slice(0, 2) + dig.slice(0, 4), 28], [dig.slice(4), Math.min(58, alt)], [t.slice(11), 28]];
+      const imgs = [servico];
+      for (const [txt, hh] of partes) {
+        const b = await bloco(`^FO0,0^A0N,${hh},${Math.round(hh * 0.92)}^FD${txt}^FS`, hh + 20);
+        const lim = limites(b); if (lim.x1 < 0) { imgs.length = 0; break; }
+        let tt = 0; while (tt < lim.y1 && !linhaTemPreto(b, tt)) tt++;
+        const l = lim.x1 - lim.x0 + 1, a = lim.y1 - tt + 1, bits = new Uint8Array(l * a);
+        for (let yy = 0; yy < a; yy++) for (let x = 0; x < l; x++) bits[yy * l + x] = b.bits[(yy + tt) * b.l + x + lim.x0];
+        imgs.push({ l, a, bits });
+      }
+      if (imgs.length === 4 && imgs[2].a <= alt) troca = { imgs, apagar: [sIni, tFim], base, x0: cod.x0, x1: cod.x1 };
+    }
+  }
+  const dx = Math.round((L - (c1 - c0 + 1)) / 2) - c0;
+  const dy = Math.round((LINHAS_MAX - (y1 - y0 + 1)) / 2) - y0; // centraliza na altura também
+  const folha = { l: L, a: A, bits: new Uint8Array(L * A) };
+  for (let y = y0; y <= y1; y++) {
+    const ny = y + dy; if (ny < 0 || ny >= LINHAS_MAX) continue;
+    for (let x = 0; x < img.l; x++) {
+      const nx = x + dx; if (nx < FOLGA || nx >= L - FOLGA) continue;
+      if (img.bits[y * img.l + x]) folha.bits[ny * L + nx] = 1;
+    }
+  }
+  if (troca) {
+    // apaga o número pequeno (na largura do código e um pouco além) e escreve o novo na mesma linha de base
+    for (let y = troca.apagar[0] - 2; y <= troca.apagar[1] + 2; y++) { const ny = y + dy; folha.bits.fill(0, ny * L + Math.max(FOLGA, troca.x0 + dx - 40), ny * L + Math.min(L - FOLGA, troca.x1 + dx + 40)); }
+    const esps = [28, 8, 8], larg2 = troca.imgs.reduce((n, im) => n + im.l, 0) + esps.reduce((n, e) => n + e, 0);
+    let x = Math.round((troca.x0 + troca.x1) / 2 + dx - larg2 / 2);
+    const base = troca.base + dy;
+    troca.imgs.forEach((im, k) => { colar(folha, im, x, base - im.a + 1, im.l, im.a); x += im.l + (esps[k] || 0); });
+  }
+  return { img: folha, rastreio: cod ? cod.texto : '' };
 }
 
 // TikTok Shop no padrão "etiqueta casada" do Mercado Livre: a etiqueta da iMile já traz a chave da
@@ -832,7 +922,12 @@ async function montar(zpl, modo = 'junto', opcoes = {}) {
         saidaImg.push(casada
           ? { id: 'TikTok NF ' + casada.numero, tipo: 'envio + Danfe (TikTok)', img: casada.img, chave: casada.chave, aviso, rastreio: end.rastreio, nome: end.nome, semExtensao: end.fonte !== 'extensão' }
           : { id: 'TikTok ' + h, tipo: 'TikTok Shop', img, aviso, rastreio: end.rastreio, nome: end.nome, semExtensao: end.fonte !== 'extensão' });
-      } else saidaImg.push({ id: 'Shopee ' + h, tipo: 'envio + DACE (Shopee)', img: await encaixarImagem(p) });
+      } else {
+        // 15/12/2026: Shopee no tamanho original (letra, QR e códigos sem reduzir) e final do rastreio grande
+        let img = null, rastreio = '';
+        try { const r = await encaixarShopee(p); if (r) ({ img, rastreio } = r); } catch (_) { img = null; }
+        saidaImg.push({ id: 'Shopee ' + h, tipo: 'envio + DACE (Shopee)', img: img || await encaixarImagem(p), ...(rastreio ? { rastreio } : {}) });
+      }
     }
     return saidaImg;
   }
