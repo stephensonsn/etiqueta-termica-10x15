@@ -10,6 +10,12 @@ Instaladores para **macOS 12+** (`EtiquetaTermica-<versão>.dmg`) e **Windows 10
   - A configuração, o histórico e os dados da bancada (ambiente, vídeos, login do Drive) ficam.
   - A versão anterior vai para backup e volta sozinha se a nova não responder.
 
+## Novidade da 0.5.4
+- **Chrome bem mais leve com a impressão automática ligada.** A aba do Mercado Livre confere as vendas a cada minuto pela mesma chamada que a tela usa, sem recarregar a página; só recarrega para imprimir, emitir NF-e ou a cada 10 minutos. A aba do TikTok confere a lista pela API e recarrega no máximo a cada 30 minutos.
+- **Um grupo só.** Ligar a automação cria só o grupo "Automação". As abas que você abre, duplica ou tira do grupo ficam com você: a automação não fecha, não agrupa e não usa.
+- **Aviso na aba da automação.** Clicou nela, aparece a pergunta: abrir uma guia nova para trabalhar, interromper a automação ou só olhar.
+- Extensão 1.14.1. No Chrome ela se recarrega sozinha depois de atualizar o programa.
+
 ## Novidade da 0.5.3
 - **Atualização automática no Windows.** Uma vez por dia o programa procura versão nova aqui no GitHub, confere a soma e instala quando a impressora está parada há 5 minutos. Se a versão nova não subir, a anterior volta sozinha. Para desligar: Configurações → Impressão → Atualizar o programa sozinho.
 - Computador com versão anterior à 0.5.3 precisa da linha abaixo uma única vez. No Mac a atualização continua manual.
