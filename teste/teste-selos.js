@@ -33,7 +33,7 @@ const pretos = (img) => img.bits.reduce((s, b) => s + b, 0);
   const linha = Array.from({ length: taca.l }, (_, x) => taca.bits[15 * taca.l + x]).join('').replace(/(.)\1+/g, '$1');
   assert.match(linha, /^0?101/, 'a rachadura deveria abrir um branco dentro do bojo');
   assert.throws(() => selos.pictograma('nada', 24), /desconhecido/);
-  passo('6 pictogramas (FRÁGIL, Este lado para cima, Manter seco, Não empilhar, Proteger do calor, Peças pequenas) em 24, 64 e 160 pontos');
+  passo('7 pictogramas (FRÁGIL, Mãos com caixa, Este lado para cima, Manter seco, Não empilhar, Proteger do calor, Peças pequenas) em 24, 64 e 160 pontos');
 
   // 2. faixa do topo do estoque (35 x 25 mm): taça de 3 mm + FRÁGIL, cabe entre o topo e o nome
   const fab = padroesMod.FABRICA;
@@ -134,7 +134,8 @@ const pretos = (img) => img.bits.reduce((s, b) => s + b, 0);
     assert.throws(() => P.salvar({ nome: 'vazio', texto: '', itens: [] }), /texto ou de um ícone/);
     P.envio(true);
     const P2 = padroesMod.criar({ dados: tmp });
-    assert.strictEqual(P2.listar().padroes.length, 2);
+    assert.strictEqual(P2.listar().padroes.length, 2 + padroesMod.PRONTOS.length, 'os prontos Cuidado Frágil entram uma vez só');
+    assert.throws(() => P2.excluir('cuidado-fragil-maos'), /fábrica/);
     assert.strictEqual(P2.envioLigado(), true);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   passo('padrões: criar, renomear, duplicar, excluir (fábrica protegida), squishy único, gravados em disco');
@@ -156,7 +157,7 @@ const pretos = (img) => img.bits.reduce((s, b) => s + b, 0);
     const lista = (await p.pedir('GET', '/api/padroes')).json;
     assert.strictEqual(lista.padroes[0].nome, 'FRÁGIL squishy');
     assert.strictEqual(lista.envio.ligado, false);
-    assert.strictEqual(lista.pictogramas.length, 6);
+    assert.strictEqual(lista.pictogramas.length, 7);
     const tela = await p.pedir('GET', '/padroes');
     assert.strictEqual(tela.status, 200);
     assert.match(tela.txt, /<div id="root">/);
@@ -218,6 +219,59 @@ const pretos = (img) => img.bits.reduce((s, b) => s + b, 0);
     assert.ok(Math.abs(y0 - Number(by)) <= 2, `página do driver começa em y=${y0}, devia ser ${by}`);
   }
   passo('FRÁGIL: acento nas letras grandes, 10x15 inteira centralizada, driver respeita posição e páginas');
+
+  // 15/12/2026: Cuidado Frágil (mãos e letras) nos dois tamanhos, fundo preto, contorno ou branco
+  {
+    const caixas = { grande: selos.caixaDoRolo('etiqueta10x15'), menor: selos.caixaDoRolo('estoque3') };
+    for (const pr of padroesMod.PRONTOS) {
+      for (const [tam, caixa] of Object.entries(caixas)) {
+        for (const fundo of padroesMod.FUNDOS) {
+          const n = padroesMod.normalizar({ ...pr, fundo, tamanhoMm: tam === 'menor' ? 4 : pr.tamanhoMm });
+          const img = await selos.montarSelo(n, caixa);
+          assert.ok(img && img.l <= caixa.l && img.a <= caixa.a, `${pr.id} ${tam} ${fundo}: não coube`);
+          const frac = pretos(img) / (img.l * img.a);
+          if (fundo === 'preto') {
+            assert.ok(img.l === caixa.l && img.a === caixa.a, `${pr.id} ${tam}: fundo preto ocupa a etiqueta toda`);
+            assert.ok(frac > 0.45 && frac < 0.95, `${pr.id} ${tam} preto: ${frac.toFixed(2)} de tinta`);
+            assert.strictEqual(img.bits[Math.floor(img.a / 2) * img.l + 2], 1, 'borda do fundo preta');
+          } else {
+            assert.ok(frac > 0.04 && frac < 0.6, `${pr.id} ${tam} ${fundo}: ${frac.toFixed(2)} de tinta`);
+          }
+          if (fundo === 'borda') assert.strictEqual(img.bits[Math.floor(img.a / 2) * img.l + 1], 1, 'contorno na borda');
+        }
+      }
+    }
+    // duas linhas ficam uma embaixo da outra: o bloco de texto é mais alto do que largo por linha
+    const umaLinha = await selos.montarSelo(padroesMod.normalizar({ nome: 'x', texto: 'FRÁGIL', posicao: 'texto', tamanhoMm: 10 }), caixas.grande);
+    const duas = await selos.montarSelo(padroesMod.normalizar({ nome: 'x', texto: 'FRÁGIL', texto2: 'CUIDADO', posicao: 'texto', tamanhoMm: 10 }), caixas.grande);
+    assert.ok(duas.a > umaLinha.a * 1.8, 'segunda linha embaixo');
+    // o quadro do ícone fecha em volta dele
+    const q = await selos.montarSelo(padroesMod.normalizar({ nome: 'x', itens: [{ tipo: 'picto', id: 'maos' }], texto: '', posicao: 'cima', molduraIcone: true }), caixas.menor);
+    assert.strictEqual(q.bits[0], 1, 'canto do quadro'); assert.strictEqual(q.bits[q.l * q.a - 1], 1, 'canto oposto');
+    assert.strictEqual(padroesMod.normalizar({ nome: 'x', texto: 'a', fundo: 'azul' }).fundo, 'branco', 'fundo desconhecido vira branco');
+    // o TSPL sai nos dois rolos
+    const t1 = selos.tsplSelos(await selos.montarSelo(padroesMod.normalizar(padroesMod.PRONTOS[0]), caixas.grande), 1, 'etiqueta10x15');
+    const t2 = selos.tsplSelos(await selos.montarSelo(padroesMod.normalizar({ ...padroesMod.PRONTOS[1], tamanhoMm: 4 }), caixas.menor), 3, 'estoque3');
+    assert.ok(/BITMAP/.test(t1.toString('latin1')) && /BITMAP/.test(t2.toString('latin1')));
+  }
+  // orientação e preencher: na 10x15 (em pé) a horizontal sai deitada; no 35x25 (deitado) a vertical sai em pé
+  {
+    for (const [rolo, nat] of [['etiqueta10x15', 'vertical'], ['estoque3', 'horizontal']]) {
+      const caixa = selos.caixaDoRolo(rolo);
+      for (const pr of padroesMod.PRONTOS) for (const orientacao of ['vertical', 'horizontal']) {
+        const img = await selos.montarSelo(padroesMod.normalizar({ ...pr, orientacao, fundo: 'branco' }), caixa);
+        assert.ok(img.l <= caixa.l && img.a <= caixa.a, `${pr.id} ${rolo} ${orientacao}: não coube`);
+        const ocupa = Math.max(img.l / caixa.l, img.a / caixa.a);
+        assert.ok(ocupa > 0.85, `${pr.id} ${rolo} ${orientacao}: preencher ocupou só ${Math.round(ocupa * 100)}%`);
+        const cheio = await selos.montarSelo(padroesMod.normalizar({ ...pr, orientacao, fundo: 'preto' }), caixa);
+        assert.ok(cheio.l === caixa.l && cheio.a === caixa.a, 'fundo preto continua na etiqueta toda');
+      }
+      // texto deitado: na orientação contrária à do papel, as letras correm na direção do lado maior
+      const t = await selos.montarSelo(padroesMod.normalizar({ nome: 'x', texto: 'FRÁGIL', posicao: 'texto', preencher: true, orientacao: nat === 'vertical' ? 'horizontal' : 'vertical' }), caixa);
+      assert.ok(t.a > t.l, `${rolo}: texto girado corre na vertical do papel`);
+    }
+  }
+  passo('Cuidado Frágil (mãos e letras): 10x15 e 35x25, fundo preto, contorno e branco; duas linhas; quadro no ícone');
 
   console.log(`\nselos: ${ok} grupos ok`);
 })().catch((e) => { console.error('FALHOU:', e); process.exit(1); });

@@ -24,6 +24,27 @@ const PICTOGRAMAS = {
       { t: 'linha', pts: [[28, -2], [19, 12], [30, 21], [22, 36]], w: 4, min: 1.6, cor: 0 }, // rachadura
     ],
   },
+  // 15/12/2026: "Cuidado, frágil" com duas mãos segurando uma caixa (o símbolo comum de manuseio com cuidado).
+  // Desenho próprio em formas simples: dedos para cima nas bordas, polegares para dentro, caixa em cubo.
+  maos: {
+    nome: 'Mãos com caixa', norma: 'Manusear com cuidado', busca: 'maos caixa cuidado fragil manusear segurar', w: 100, h: 100,
+    ops: [
+      ...[1, -1].flatMap((lado) => {
+        const X = (x) => (lado === 1 ? x : 100 - x);
+        const P = (pts) => pts.map(([x, y]) => [X(x), y]);
+        return [
+          { t: 'elipse', cx: X(14), cy: 16, rx: 7, ry: 7 },                                   // ponta dos dedos
+          { t: 'poly', pts: P([[7, 16], [21, 16], [23, 56], [9, 62]]) },                       // dedos
+          { t: 'poly', pts: P([[9, 58], [23, 52], [30, 66], [44, 76], [46, 100], [28, 100], [24, 86], [12, 74]]) }, // palma e punho
+          { t: 'linha', pts: P([[25, 66], [38, 50]]), w: 9 },                                   // polegar
+          { t: 'linha', pts: P([[23, 40], [23, 56]]), w: 2.5, min: 1, cor: 0 },                // vão entre dedos e palma
+        ];
+      }),
+      { t: 'poly', pts: [[50, 8], [69, 18], [69, 41], [50, 51], [31, 41], [31, 18]] },          // caixa
+      { t: 'linha', pts: [[31, 18], [50, 28], [69, 18]], w: 3, min: 1.2, cor: 0 },             // arestas de cima
+      { t: 'linha', pts: [[50, 28], [50, 51]], w: 3, min: 1.2, cor: 0 },                        // aresta da frente
+    ],
+  },
   cima: {
     nome: 'Este lado para cima', norma: 'ISO 7000-0623', busca: 'este lado para cima setas topo', w: 76, h: 100,
     ops: [
@@ -223,28 +244,113 @@ async function texto(txt, alt, negrito = true) {
 }
 
 // ---------- montagem do selo ----------
-// padrao: { itens: [{ tipo: 'picto', id } | { tipo: 'emoji', l, a, b64 }], texto, tamanhoMm, negrito, posicao }
+// padrao: { itens: [{ tipo: 'picto', id } | { tipo: 'emoji', l, a, b64 }], texto, texto2, tamanhoMm, negrito, posicao,
+//           molduraIcone, fundo: 'branco' | 'borda' | 'preto', orientacao: 'vertical' | 'horizontal', preencher }
 // posicao: 'esquerda' (ícones à esquerda do texto), 'cima' (ícones em cima) ou 'texto' (só texto)
 // caixa: { l, a } em pontos. Tudo é reduzido junto até caber; devolve a imagem recortada na tinta.
+// texto em uma ou duas linhas, centralizadas, cada uma com altura de tinta "alt"
+async function blocoTexto(linhas, alt, negrito, mesmaLargura = false) {
+  let imgs = [];
+  for (const t of linhas) { const i = await texto(t, alt, negrito); if (i) imgs.push(i); }
+  // preencher: as linhas ficam da mesma largura (a palavra curta cresce), como nas etiquetas de "frágil" do mercado
+  if (mesmaLargura && imgs.length > 1) { const lm = Math.max(...imgs.map((i) => i.l)); imgs = imgs.map((i) => (i.l === lm ? i : escalar(i, lm, (i.a * lm) / i.l))); }
+  if (!imgs.length) return null;
+  if (imgs.length === 1) return imgs[0];
+  const entre = Math.max(4, Math.round(alt * 0.28));
+  const l = Math.max(...imgs.map((i) => i.l)), a = imgs.reduce((s, i) => s + i.a, 0) + entre * (imgs.length - 1);
+  const out = vazia(l, a);
+  let y = 0;
+  for (const i of imgs) { colar(out, i, Math.round((l - i.l) / 2), y); y += i.a + entre; }
+  return out;
+}
+// ícone dentro de um quadro (15/12/2026, modelo "Cuidado Frágil"): o quadro tem altura h
+function iconeEmQuadro(icone, h) {
+  const t = Math.max(2, Math.round(h * 0.045)), folga = Math.max(3, Math.round(h * 0.07));
+  const dentro = h - 2 * (t + folga);
+  const ic = escalar(icone, (icone.l * dentro) / icone.a, dentro);
+  const l = Math.max(h, ic.l + 2 * (t + folga));
+  const out = vazia(l, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < l; x++) if (y < t || y >= h - t || x < t || x >= l - t) out.bits[y * l + x] = 1;
+  colar(out, ic, Math.round((l - ic.l) / 2), t + folga);
+  return out;
+}
+// retângulo de cantos redondos na caixa inteira: 'preto' = cheio com o desenho em branco; 'borda' = contorno
+function comFundo(conteudo, caixa, fundo) {
+  const { l, a } = caixa, r = Math.round(Math.min(l, a) * 0.08), t = Math.max(3, Math.round(Math.min(l, a) * 0.025));
+  const dentroArred = (x, y, m) => {
+    const x0 = m, y0 = m, x1 = l - 1 - m, y1 = a - 1 - m, rr = Math.max(0, r - m);
+    if (x < x0 || x > x1 || y < y0 || y > y1) return false;
+    const cx = x < x0 + rr ? x0 + rr : x > x1 - rr ? x1 - rr : x, cy = y < y0 + rr ? y0 + rr : y > y1 - rr ? y1 - rr : y;
+    return (x - cx) ** 2 + (y - cy) ** 2 <= rr * rr;
+  };
+  const out = vazia(l, a);
+  for (let y = 0; y < a; y++) for (let x = 0; x < l; x++) {
+    const fora = dentroArred(x, y, 0);
+    out.bits[y * l + x] = fundo === 'preto' ? (fora ? 1 : 0) : (fora && !dentroArred(x, y, t) ? 1 : 0);
+  }
+  const x0 = Math.round((l - conteudo.l) / 2), y0 = Math.round((a - conteudo.a) / 2);
+  for (let y = 0; y < conteudo.a; y++) for (let x = 0; x < conteudo.l; x++) {
+    if (!conteudo.bits[y * conteudo.l + x]) continue;
+    const k = (y + y0) * l + x + x0;
+    if (k >= 0 && k < out.bits.length) out.bits[k] = fundo === 'preto' ? 0 : 1;
+  }
+  return out;
+}
+// folga entre a borda do fundo e o desenho
+const folgaDoFundo = (caixa) => Math.round(Math.min(caixa.l, caixa.a) * 0.09);
+
+// gira 90 graus no sentido horário
+function girar(img) {
+  const out = vazia(img.a, img.l);
+  for (let y = 0; y < img.a; y++) for (let x = 0; x < img.l; x++) if (img.bits[y * img.l + x]) out.bits[x * out.l + (img.a - 1 - y)] = 1;
+  return out;
+}
+
+// 15/12/2026: orientação (vertical ou horizontal) em qualquer rolo. Na orientação contrária à do papel o selo é
+// montado na caixa deitada e girado; "preencher" ocupa a etiqueta inteira, no maior tamanho que couber.
 async function montarSelo(padrao, caixa) {
+  const deitado = caixa.l > caixa.a;
+  const quer = padrao.orientacao === 'horizontal' || padrao.orientacao === 'vertical' ? padrao.orientacao : null;
+  if (quer && (quer === 'horizontal') !== deitado) {
+    const img = await montarSeloReto({ ...padrao, orientacao: null }, { l: caixa.a, a: caixa.l });
+    return img && girar(img);
+  }
+  return montarSeloReto(padrao, caixa);
+}
+async function montarSeloReto(padrao, caixa) {
+  const fundo = padrao.fundo === 'preto' || padrao.fundo === 'borda' ? padrao.fundo : 'branco';
+  if (fundo !== 'branco') {
+    const f = folgaDoFundo(caixa);
+    const dentro = await montarSeloReto({ ...padrao, fundo: 'branco' }, { l: caixa.l - 2 * f, a: caixa.a - 2 * f });
+    return dentro && comFundo(dentro, caixa, fundo);
+  }
   const itens = (padrao.posicao === 'texto' ? [] : (padrao.itens || [])).slice(0, 4);
-  const txt = String(padrao.texto || '').trim();
+  // preencher numa etiqueta deitada: ícone em cima deixaria sobra dos lados; vai à esquerda do texto
+  if (padrao.preencher && padrao.posicao === 'cima' && itens.length && caixa.l > caixa.a * 1.25) padrao = { ...padrao, posicao: 'esquerda' };
+  const linhas = [padrao.texto, padrao.texto2].map((t) => String(t || '').trim()).filter(Boolean);
+  const txt = linhas.join(' ');
+  const nLin = linhas.length || 1, entreLin = (alt) => (nLin > 1 ? Math.max(4, Math.round(alt * 0.28)) * (nLin - 1) : 0);
   const PM = 8, gap = Math.max(4, Math.round(Math.min(caixa.l, caixa.a) * 0.06));
   const desenharIcone = (it, h) => {
-    if (it.tipo === 'emoji') { const e = recortar(deBase64(it)); return escalar(e, (e.l * h) / e.a, h); }
-    return pictograma(it.id, h);
+    const ic = it.tipo === 'emoji' ? (() => { const e = recortar(deBase64(it)); return escalar(e, (e.l * h) / e.a, h); })() : pictograma(it.id, h);
+    return padrao.molduraIcone ? iconeEmQuadro(ic, h) : ic;
   };
-  for (let fator = 1; fator > 0.2; fator *= 0.9) {
-    let tAlt = txt ? Math.round(Math.max(1.5, Math.min(30, Number(padrao.tamanhoMm) || 4)) * PM * fator) : 0;
+  for (let fator = 1; fator > 0.2; fator *= padrao.preencher ? 0.96 : 0.9) {
+    // preencher: a letra parte do maior tamanho que a etiqueta comporta (com ícone em cima, ~1/6 da altura por linha)
+    const base = padrao.preencher
+      ? (itens.length && padrao.posicao === 'cima' ? caixa.a * 0.17 : itens.length ? caixa.a * 0.3 : caixa.a / nLin)
+      : Math.max(1.5, Math.min(30, Number(padrao.tamanhoMm) || 4)) * PM;
+    let tAlt = txt ? Math.round(base * fator) : 0;
+    const tTotal = (h) => (txt ? h * nLin + entreLin(h) : 0);
     let icAlt;
     if (!itens.length) icAlt = 0;
-    else if (padrao.posicao === 'cima') icAlt = Math.round((caixa.a - (txt ? tAlt + gap : 0)) * fator);
+    else if (padrao.posicao === 'cima') icAlt = Math.round((caixa.a - (txt ? tTotal(tAlt) + gap : 0)) * fator);
     else icAlt = Math.round(caixa.a * fator);
-    if (padrao.posicao !== 'cima') tAlt = Math.min(tAlt, caixa.a);
+    if (padrao.posicao !== 'cima' && tTotal(tAlt) > caixa.a) tAlt = Math.floor((caixa.a - entreLin(tAlt)) / nLin);
     if (txt && tAlt < 8) continue;
-    if (itens.length && icAlt < 8) { if (padrao.posicao === 'cima') { tAlt = Math.round(caixa.a * 0.3); icAlt = caixa.a - tAlt - gap; } if (icAlt < 8) continue; }
+    if (itens.length && icAlt < 8) { if (padrao.posicao === 'cima') { tAlt = Math.round(caixa.a * 0.3 / nLin); icAlt = caixa.a - tTotal(tAlt) - gap; } if (icAlt < 8) continue; }
     const icones = itens.map((it) => desenharIcone(it, icAlt));
-    const tImg = txt ? await texto(txt, tAlt, padrao.negrito !== false) : null;
+    const tImg = txt ? await blocoTexto(linhas, tAlt, padrao.negrito !== false, !!padrao.preencher) : null;
     const lIcones = icones.reduce((s, i) => s + i.l, 0) + Math.max(0, icones.length - 1) * gap;
     let l, a;
     if (padrao.posicao === 'cima') { l = Math.max(lIcones, tImg ? tImg.l : 0); a = (icones.length ? icAlt : 0) + (tImg ? tImg.a : 0) + (icones.length && tImg ? gap : 0); }

@@ -28,7 +28,7 @@ chrome.runtime.onMessage.addListener((msg) => {
 // arquivos de etiqueta do TikTok lidos da página (sem baixar): a ponte imprime; ok=false faz a página baixar
 chrome.runtime.onMessage.addListener((msg, _de, responder) => {
   if (!msg || msg.tipo !== 'arquivos' || !Array.isArray(msg.arquivos)) return;
-  fetch(`${PONTE}/api/tiktok/arquivos`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ arquivos: msg.arquivos.slice(0, 20) }) })
+  fetch(`${PONTE}/api/tiktok/arquivos`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ arquivos: msg.arquivos.slice(0, 20), dePagina: true }) })
     .then((r) => r.json().then((j) => responder({ ok: r.ok && !j.erro, ...j })))
     .catch(() => responder({ ok: false }));
   return true; // resposta assíncrona
@@ -261,12 +261,18 @@ async function pulso() {
   const r = await fetch(`${PONTE}/api/pulso`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
   const j = await r.json();
   const quer = j && j.automacao;
+  if (j && j.pausa && typeof j.pausa === 'object') await chrome.storage.local.set({ pausaCanais: j.pausa });
   if (quer && typeof quer.mercadoLivre === 'boolean' && quer.mercadoLivre !== !!(mlAuto && mlAuto.dono)) {
     await chrome.storage.local.set({ mlAuto: { dono: quer.mercadoLivre ? 'app' : null, quando: Date.now() } });
   }
   if (!quer || typeof quer.tiktok !== 'boolean' || quer.tiktok === corpo.automacao) return;
   await chrome.storage.local.set({ ttAuto: { dono: quer.tiktok ? 'icone' : null, quando: Date.now() } });
 }
+// pausou ou retomou no quadrinho: aplica na hora, sem esperar o pulso do minuto
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg || msg.tipo !== 'pausaMudou') return;
+  pulso().catch(() => {}).then(garantirAbaAuto);
+});
 // produto corrigido na aba de edição (produto.js): a automação tenta a NF-e de novo na hora
 chrome.runtime.onMessage.addListener((msg) => {
   if (!msg || msg.tipo !== 'fiscalAjustado') return;

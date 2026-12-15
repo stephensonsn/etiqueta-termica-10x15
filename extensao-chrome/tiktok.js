@@ -109,7 +109,13 @@
   // 15/12/2026: o TikTok mexe na página o tempo todo; conferir a cada mudança (innerText de cada janela força
   // o navegador a recalcular a página) deixava o Chrome lento. Confere no máximo a cada 400 ms (a aba da automação fica escondida e também precisa conferir).
   let agendado = null;
-  const agendar = () => { if (agendado) return; agendado = setTimeout(() => { agendado = null; verificar(); }, 400); };
+  // TikTok pausado no quadrinho: não confere nada na página (navegador leve); retomou, volta a conferir
+  let pausadoTt = false;
+  try {
+    chrome.storage.local.get('pausaCanais', (r) => { pausadoTt = !!(r && r.pausaCanais && r.pausaCanais.tiktok); });
+    chrome.storage.onChanged.addListener((m, area) => { if (area === 'local' && m.pausaCanais) pausadoTt = !!(m.pausaCanais.newValue && m.pausaCanais.newValue.tiktok); });
+  } catch (_) { /* extensão recarregada */ }
+  const agendar = () => { if (agendado || pausadoTt) return; agendado = setTimeout(() => { agendado = null; verificar(); }, 400); };
   new MutationObserver(agendar).observe(document.documentElement, { childList: true, subtree: true });
   verificar();
 })();

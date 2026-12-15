@@ -29,7 +29,10 @@ type Posicao = 'esquerda' | 'cima' | 'texto'
 export type Padrao = {
   id: string; nome: string; fabrica?: boolean; squishy?: boolean; rolo: Rolo; itens: Item[]
   texto: string; tamanhoMm: number; negrito: boolean; posicao: Posicao
+  texto2?: string; molduraIcone?: boolean; fundo?: Fundo; orientacao?: Orientacao; preencher?: boolean
 }
+type Fundo = 'branco' | 'borda' | 'preto'
+type Orientacao = 'auto' | 'vertical' | 'horizontal'
 type Lista = {
   padroes: Padrao[]; envio: { ligado: boolean }
   rolos: Record<Rolo, { nome: string; detalhe: string }>
@@ -41,6 +44,17 @@ const POSICOES: { v: Posicao; nome: string; detalhe: string }[] = [
   { v: 'esquerda', nome: 'Ícone à esquerda', detalhe: 'Lado a lado' },
   { v: 'cima', nome: 'Ícone em cima', detalhe: 'Texto embaixo' },
   { v: 'texto', nome: 'Só texto', detalhe: 'Sem ícone' },
+]
+// 15/12/2026: Cuidado Frágil em preto e branco, em pé ou deitado, ocupando a etiqueta toda
+const FUNDOS: { v: Fundo; nome: string; detalhe: string }[] = [
+  { v: 'preto', nome: 'Fundo preto', detalhe: 'Letra e desenho em branco' },
+  { v: 'borda', nome: 'Contorno', detalhe: 'Fundo branco com moldura' },
+  { v: 'branco', nome: 'Fundo branco', detalhe: 'Só a letra e o desenho' },
+]
+const ORIENTACOES: { v: Orientacao; nome: string; detalhe: string }[] = [
+  { v: 'vertical', nome: 'Vertical', detalhe: 'Em pé' },
+  { v: 'horizontal', nome: 'Horizontal', detalhe: 'Deitado' },
+  { v: 'auto', nome: 'Do papel', detalhe: 'Segue a etiqueta' },
 ]
 const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 const erro = (e: Error) => toast.error(e instanceof ErroPonte ? e.message : 'A ponte não respondeu.')
@@ -261,15 +275,29 @@ export function Padroes() {
 
                 <section aria-labelledby='t-texto' className='flex flex-col gap-4'>
                   <h3 id='t-texto' className='text-sm font-medium'>Texto</h3>
-                  <div className='grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_140px_140px]'>
+                  <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
                     <div className='flex flex-col gap-1.5'>
                       <Label htmlFor='texto'>Texto da etiqueta</Label>
                       <Input id='texto' value={r.texto} maxLength={30} onChange={(e) => trocar({ texto: e.target.value })} />
                     </div>
                     <div className='flex flex-col gap-1.5'>
+                      <Label htmlFor='texto2'>Segunda linha (opcional)</Label>
+                      <Input id='texto2' value={r.texto2 ?? ''} maxLength={30} onChange={(e) => trocar({ texto2: e.target.value })} />
+                    </div>
+                  </div>
+                  <div className='grid grid-cols-2 gap-4 sm:grid-cols-4'>
+                    <div className='flex flex-col gap-1.5'>
                       <Label htmlFor='tamanho'>Altura da letra (mm)</Label>
-                      <Input id='tamanho' type='number' inputMode='decimal' min={2} max={20} step={0.5} value={r.tamanhoMm}
+                      <Input id='tamanho' type='number' inputMode='decimal' min={2} max={20} step={0.5} value={r.tamanhoMm} disabled={!!r.preencher}
                         onChange={(e) => trocar({ tamanhoMm: Math.max(2, Math.min(20, Number(e.target.value) || 2)) })} />
+                    </div>
+                    <div className='flex flex-col gap-1.5'>
+                      <Label htmlFor='preencher'>Preencher a etiqueta</Label>
+                      <div className='flex h-9 items-center'><Switch id='preencher' checked={!!r.preencher} onCheckedChange={(v) => trocar({ preencher: v })} /></div>
+                    </div>
+                    <div className='flex flex-col gap-1.5'>
+                      <Label htmlFor='moldura'>Quadro no ícone</Label>
+                      <div className='flex h-9 items-center'><Switch id='moldura' checked={!!r.molduraIcone} onCheckedChange={(v) => trocar({ molduraIcone: v })} /></div>
                     </div>
                     <div className='flex flex-col gap-1.5'>
                       <Label htmlFor='negrito'>Negrito</Label>
@@ -280,6 +308,26 @@ export function Padroes() {
                     {POSICOES.map((o) => (
                       <Label key={o.v} htmlFor={`pos-${o.v}`} className={cn('flex h-full cursor-pointer items-center gap-3 rounded-lg border p-3', r.posicao === o.v && 'border-primary bg-primary/5')}>
                         <RadioGroupItem id={`pos-${o.v}`} value={o.v} />
+                        <span className='flex flex-col'><span className='font-medium'>{o.nome}</span><span className='text-xs font-normal text-muted-foreground'>{o.detalhe}</span></span>
+                      </Label>
+                    ))}
+                  </RadioGroup>
+                </section>
+
+                <section aria-labelledby='t-papel' className='flex flex-col gap-4'>
+                  <h3 id='t-papel' className='text-sm font-medium'>Cor e direção</h3>
+                  <RadioGroup value={r.fundo ?? 'branco'} onValueChange={(v) => trocar({ fundo: v as Fundo })} aria-label='Fundo' className='grid grid-cols-1 gap-3 sm:grid-cols-3'>
+                    {FUNDOS.map((o) => (
+                      <Label key={o.v} htmlFor={`fundo-${o.v}`} className={cn('flex h-full cursor-pointer items-center gap-3 rounded-lg border p-3', (r.fundo ?? 'branco') === o.v && 'border-primary bg-primary/5')}>
+                        <RadioGroupItem id={`fundo-${o.v}`} value={o.v} />
+                        <span className='flex flex-col'><span className='font-medium'>{o.nome}</span><span className='text-xs font-normal text-muted-foreground'>{o.detalhe}</span></span>
+                      </Label>
+                    ))}
+                  </RadioGroup>
+                  <RadioGroup value={r.orientacao ?? 'auto'} onValueChange={(v) => trocar({ orientacao: v as Orientacao })} aria-label='Direção' className='grid grid-cols-1 gap-3 sm:grid-cols-3'>
+                    {ORIENTACOES.map((o) => (
+                      <Label key={o.v} htmlFor={`ori-${o.v}`} className={cn('flex h-full cursor-pointer items-center gap-3 rounded-lg border p-3', (r.orientacao ?? 'auto') === o.v && 'border-primary bg-primary/5')}>
+                        <RadioGroupItem id={`ori-${o.v}`} value={o.v} />
                         <span className='flex flex-col'><span className='font-medium'>{o.nome}</span><span className='text-xs font-normal text-muted-foreground'>{o.detalhe}</span></span>
                       </Label>
                     ))}

@@ -494,7 +494,10 @@ const servidor = http.createServer(async (req, res) => {
       if (req.method === 'POST' && rota === '/api/tiktok/arquivos') {
         // arquivos da janela "Imprimir resultado" do TikTok, lidos pela extensão sem baixar
         try {
-          const { arquivos } = JSON.parse(await corpo(req, 24 * 1024 * 1024) || '{}');
+          const { arquivos, dePagina } = JSON.parse(await corpo(req, 24 * 1024 * 1024) || '{}');
+          // vindo da página (o navegador ia baixar): sem imprimir agora, recusa e o arquivo cai em Downloads
+          const motivo = dePagina && require('./impressora').motivoSemImprimir('tiktok');
+          if (motivo) { log(`TikTok: arquivo não recebido (${motivo}); o navegador baixa para Downloads`); return json({ erro: motivo, baixar: true }, 409); }
           return json(await require('./impressora').receberArquivosTikTok(arquivos));
         } catch (e) { log(`ERRO TikTok sem baixar: ${e.message}`); return json({ erro: e.message }, 400); }
       }
@@ -559,7 +562,10 @@ const servidor = http.createServer(async (req, res) => {
               semAcessoMl: b.semAcessoMl === true,
             };
             watchdog.receberPulso({ automacao: b.automacao === true, sinalAba: Number(b.sinalAba) || 0, conferencia: String(b.conferencia || '').slice(0, 20), versao: pulsoExt.versao });
-            return json({ automacao: { tiktok: lojaAtiva('tiktok'), mercadoLivre: lojaAtiva('mercadoLivre'), shopee: lojaAtiva('shopee'), em: a.alteradoEm || 0 } });
+            // 15/12/2026: canal pausado = nada roda no Chrome para aquela loja (a aba da automação fecha e o navegador fica leve)
+            const { pausado: pz } = require('./impressora');
+            const roda = (l) => lojaAtiva(l) && !pz(l);
+            return json({ automacao: { tiktok: roda('tiktok'), mercadoLivre: roda('mercadoLivre'), shopee: roda('shopee'), em: a.alteradoEm || 0 }, pausa: require('./impressora').pausa() });
           }
           // "Interromper a automação" no aviso da aba da automação (15/12/2026): só desmarca a loja.
           // Ligar de novo continua só no app (Configurações > Impressão automática).

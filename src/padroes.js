@@ -12,6 +12,15 @@ const FABRICA = Object.freeze({
   rolo: 'estoque3', itens: [{ tipo: 'picto', id: 'fragil' }], texto: 'FRÁGIL', tamanhoMm: 5, negrito: true, posicao: 'cima',
 });
 const POSICOES = ['esquerda', 'cima', 'texto'];
+const FUNDOS = ['branco', 'borda', 'preto'];
+// 15/12/2026: modelos prontos "Cuidado Frágil" (pedido do usuário, a partir de etiquetas de mercado, em preto e
+// branco). O fundo (preto com letra branca, contorno ou branco) se troca na hora, na tela.
+const PRONTOS = Object.freeze([
+  { id: 'cuidado-fragil-maos', nome: 'CUIDADO FRÁGIL (mãos)', fabrica: true, rolo: 'etiqueta10x15', itens: [{ tipo: 'picto', id: 'maos' }],
+    texto: 'CUIDADO', texto2: 'FRÁGIL', tamanhoMm: 14, negrito: true, posicao: 'cima', molduraIcone: true, fundo: 'preto', orientacao: 'vertical', preencher: true },
+  { id: 'fragil-cuidado-letras', nome: 'FRÁGIL CUIDADO (letras)', fabrica: true, rolo: 'etiqueta10x15', itens: [],
+    texto: 'FRÁGIL', texto2: 'CUIDADO', tamanhoMm: 20, negrito: true, posicao: 'texto', molduraIcone: false, fundo: 'preto', orientacao: 'horizontal', preencher: true },
+]);
 
 // confere e limpa o que veio da tela; erro claro em vez de gravar lixo
 function normalizar(p) {
@@ -28,11 +37,14 @@ function normalizar(p) {
     throw new Error('ícone desconhecido na biblioteca');
   });
   const texto = String(p.texto ?? '').replace(/[\u0000-\u001f\^~\\]/g, '').slice(0, 30);
+  const texto2 = String(p.texto2 ?? '').replace(/[\u0000-\u001f\^~\\]/g, '').slice(0, 30);
   const posicao = POSICOES.includes(p.posicao) ? p.posicao : 'cima';
-  if (!texto.trim() && (posicao === 'texto' || !itens.length)) throw new Error('o padrão precisa de um texto ou de um ícone');
+  if (!texto.trim() && !texto2.trim() && (posicao === 'texto' || !itens.length)) throw new Error('o padrão precisa de um texto ou de um ícone');
   return {
     id: String(p.id || ''), nome, rolo: ROLOS[p.rolo] ? p.rolo : 'estoque3', itens, texto,
     tamanhoMm: Math.max(2, Math.min(20, Number(p.tamanhoMm) || 5)), negrito: p.negrito !== false, posicao, squishy: !!p.squishy,
+    texto2, molduraIcone: !!p.molduraIcone, fundo: FUNDOS.includes(p.fundo) ? p.fundo : 'branco',
+    orientacao: p.orientacao === 'horizontal' || p.orientacao === 'vertical' ? p.orientacao : 'auto', preencher: !!p.preencher,
   };
 }
 
@@ -45,6 +57,7 @@ function criar({ dados, log = () => {} }) {
     if (lido.envio) estado.envio = { ligado: !!lido.envio.ligado };
   } catch (_) { /* primeira vez: fica o de fábrica */ }
   if (!estado.padroes.some((p) => p.id === FABRICA.id)) estado.padroes.unshift({ ...FABRICA });
+  for (const pr of PRONTOS) if (!estado.padroes.some((p) => p.id === pr.id)) estado.padroes.push(JSON.parse(JSON.stringify(pr)));
   if (!estado.padroes.some((p) => p.squishy)) estado.padroes.find((p) => p.id === FABRICA.id).squishy = true;
 
   function gravar() {
@@ -104,4 +117,4 @@ function criar({ dados, log = () => {} }) {
   };
 }
 
-module.exports = { criar, normalizar, FABRICA };
+module.exports = { criar, normalizar, FABRICA, PRONTOS, FUNDOS };

@@ -64,6 +64,15 @@ function canalDe(origem, et = {}) {
   return 'mercadoLivre';
 }
 const pausado = (canal) => !!pausa()[canal];
+// 15/12/2026: por que a etiqueta não sairia agora (pausada, impressão não direta ou impressora desconectada).
+// Nesses casos o arquivo baixado fica em Downloads (para mandar a outro computador) e a extensão deixa o
+// navegador baixar normalmente, em vez de entregar à ponte.
+function motivoSemImprimir(canal) {
+  if (cfg.imprimir !== 'direto') return 'impressão automática desligada';
+  if (canal && pausado(canal)) return `impressão pausada (${canal})`;
+  try { if (!conexoesDisponiveis().length) return 'impressora desconectada'; } catch (_) { return 'impressora desconectada'; }
+  return '';
+}
 
 const LIMITES = {
   deslocXmm: [-20, 20], deslocYmm: [-30, 30], densidade: [0, 15], velocidade: [2, 8],
@@ -917,6 +926,7 @@ function lerZplDeArquivo(caminho) {
 // Enquanto alguma estiver parada na fila, o arquivo fica. Só vale para arquivos que a vigia importou.
 function apagarSeImprimiu(arquivo) {
   if (!arquivo || !cfg.limparDownloads) return;
+  if (motivoSemImprimir()) return; // impressora fora ou impressão desligada: o arquivo fica para usar em outro computador
   const dele = pedidos.filter((p) => p.arquivo === arquivo);
   if (!dele.length || !dele.every((p) => p.estado === 'impresso')) return;
   try {
@@ -932,7 +942,7 @@ const PASTA = plataforma.pastaDownloads();
 const lotesTikTok = new Map(); // "<data>" do nome do arquivo -> { etiqueta, nfe }
 function descartarNfeTikTok(caminho, nome) {
   log(`TikTok: ${nome} não imprime separado; o DANFE simplificado vai junto na etiqueta de envio`);
-  if (cfg.limparDownloads) { try { fs.rmSync(caminho, { force: true }); } catch (_) { /* fica */ } }
+  if (cfg.limparDownloads && !motivoSemImprimir('tiktok')) { try { fs.rmSync(caminho, { force: true }); } catch (_) { /* fica */ } }
 }
 async function imprimirNfeSozinha(lote) {
   const l = lotesTikTok.get(lote);
@@ -1224,4 +1234,4 @@ async function receberArquivosTikTok(arquivos) {
 
 // fila sem montar o estado inteiro (o ícone da extensão consulta a cada 5 s)
 const aguardandoNoCanal = (canal) => pedidos.filter((p) => p.estado === 'aguardando' && (p.canal || canalDe(p.origem, p)) === canal);
-module.exports = { _escreverBle: escreverBle, definirSeloNoEnvio, aguardandoNoCanal, pausa, canalDe, pausado, CANAIS, remetenteDe, escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleTem, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };
+module.exports = { motivoSemImprimir, _escreverBle: escreverBle, definirSeloNoEnvio, aguardandoNoCanal, pausa, canalDe, pausado, CANAIS, remetenteDe, escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleTem, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };

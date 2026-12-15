@@ -184,6 +184,7 @@ function linhaCanal(nome, canal, esperam) {
 async function mudarPausa(pausa) {
   impOcupado = true; desenharImpressao();
   try { impEstado = await impApi('POST', '/api/impressao', { pausa }); } catch (_) { impEstado = null; }
+  try { chrome.runtime.sendMessage({ tipo: 'pausaMudou' }); } catch (_) { /* fundo recarregando: o pulso do minuto aplica */ }
   impOcupado = false; desenharImpressao();
 }
 async function lerImpressao() {
