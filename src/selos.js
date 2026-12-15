@@ -431,10 +431,13 @@ function tsplSelos(img, quantidade, rolo, medidas = {}) {
     const PM = 8, wCol = Math.round(m.larguraMm * PM), hEt = Math.round(m.alturaMm * PM);
     const passo = Math.round((m.larguraMm + m.espacoColunasMm) * PM), x0 = Math.round(m.margemEsqMm * PM);
     const larguraTotalMm = Math.min(108, Math.ceil(m.margemEsqMm + m.colunas * m.larguraMm + (m.colunas - 1) * m.espacoColunasMm));
+    const centro = Math.round((larguraTotalMm * PM) / 2) + Math.round((Number(m.deslocXmm) || 0) * PM); void x0; void wCol;
     out.push('\r\n'.repeat(1024) + `SIZE ${larguraTotalMm} mm,${m.alturaMm} mm`, `GAP ${m.gapMm} mm,0 mm`, 'REFERENCE 0,0', 'DIRECTION 0', 'OFFSET 0 mm', `DENSITY ${m.densidade}`, `SPEED ${m.velocidade}`);
     for (let i = 0; i < n; i += m.colunas) {
       out.push('CLS');
-      for (let c = 0; c < Math.min(m.colunas, n - i); c++) out.push(bitmapTspl(img, x0 + c * passo + (wCol - img.l) / 2, (hEt - img.a) / 2));
+      // 15/12/2026: a impressora centraliza a área de impressão (SIZE) no rolo; as colunas saem do centro
+      // dela (a do meio no centro, as outras a um passo), não da borda esquerda, que deslocava ~2,5 mm
+      for (let c = 0; c < Math.min(m.colunas, n - i); c++) out.push(bitmapTspl(img, Math.max(0, centro + (c - (m.colunas - 1) / 2) * passo - img.l / 2), (hEt - img.a) / 2));
       out.push('PRINT 1,1');
     }
   }
