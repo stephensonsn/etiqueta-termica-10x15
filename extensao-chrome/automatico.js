@@ -17,7 +17,7 @@
   // e não via o que estava aguardando coleta. Antes de ir para a lista, a automação limpa essa memória.
   const URL_PEDIDOS = 'https://seller-br.tiktok.com/order?selected_sort=1&tab=to_ship';
   const FILTRO_TT = 'filter_settings_storage_key';
-  const irPedidos = () => { try { localStorage.setItem(FILTRO_TT, '?selected_sort=1&tab=to_ship'); } catch (_) { /* nada */ } location.href = URL_PEDIDOS; };
+  const irPedidos = () => { try { localStorage.setItem(FILTRO_TT, '?selected_sort=1&tab=to_ship'); } catch (_) { /* nada */ } irPara(URL_PEDIDOS); };
   // linha do pedido pelo status: só "Aguardando envio" recebe NF-e e etiqueta nova
   const aguardandoColeta = (linha) => /Aguardando coleta/i.test(texto(linha));
   const recente = (linha) => /\b(Hoje|Ontem)\b/i.test(texto(linha)); // pedido de hoje ou ontem
@@ -35,6 +35,9 @@
   const meuId = (() => { try { let v = sessionStorage.getItem(CHAVE + '-id'); if (!v) { v = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem(CHAVE + '-id', v); } return v; } catch (_) { return 'x'; } })();
   // esta é a aba própria da automação? Quem diz é o background (ele abriu a aba e guarda o id)
   let souAuto = false;
+  // só a aba da automação navega sozinha; a pessoa tirou a aba do grupo: para aqui (15/12/2026)
+  const irPara = (u) => { if (souAuto) location.href = u; };
+  try { chrome.runtime.onMessage.addListener((m) => { if (m && m.tipo === 'naoSouAuto') { souAuto = false; try { desenhar(); } catch (_) { /* antes de montar */ } } }); } catch (_) { /* fora da extensão */ }
   const pedir = (msg) => new Promise((ok) => { try { chrome.runtime.sendMessage(msg, (r) => { void (chrome.runtime && chrome.runtime.lastError); ok(r); }); } catch (_) { ok(undefined); } });
   const ligado = () => souAuto && dono !== null && dono === meuId;
   const ligadoOutra = () => dono !== null && !ligado();
@@ -172,6 +175,7 @@
 
   // ---------- quadrinho ----------
   const caixa = document.createElement('div');
+  caixa.setAttribute('data-etiqueta-ui', ''); // quadro da extensão: clicável mesmo na aba da automação
   caixa.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147483647;width:300px;background:#fff;border:1px solid #E2E8F0;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.12);font:13px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;color:#0F172A;padding:12px';
   const BT_CAB = 'border:0;background:transparent;color:#64748B;width:28px;height:28px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0';
   caixa.innerHTML = '<div data-arrastar title="Arraste para mover" style="display:flex;align-items:center;gap:8px;justify-content:space-between;cursor:move;user-select:none"><strong>Impressão automática</strong><span style="display:flex;gap:2px;align-items:center"><button type="button" data-ligar style="border:0;border-radius:8px;padding:6px 12px;font-weight:600;cursor:pointer;margin-right:4px"></button><button type="button" data-minimizar title="Minimizar (vira um ícone)" aria-label="Minimizar" style="' + BT_CAB + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button><button type="button" data-fechar title="Fechar (abre de novo pelo ícone da extensão)" aria-label="Fechar" style="' + BT_CAB + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div><div data-estado style="margin-top:6px;color:#64748B"></div><div data-travados style="margin-top:8px"></div><div data-log style="margin-top:6px;max-height:110px;overflow:auto;font-size:12px;color:#334155"></div>';
@@ -187,6 +191,7 @@
   pilula.innerHTML = '<button type="button" data-abrir aria-label="Abrir impressão automática" style="width:36px;height:36px;border-radius:50%;border:1px solid #E2E8F0;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.16);cursor:inherit;display:flex;align-items:center;justify-content:center;padding:0;color:#0F172A"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg></button><span data-ponto style="position:absolute;right:0;bottom:0;width:11px;height:11px;border-radius:50%;border:2px solid #fff;pointer-events:none"></span><button type="button" data-fechar-icone title="Fechar (abre de novo pelo ícone da extensão)" aria-label="Fechar" style="position:absolute;top:-8px;right:-8px;width:18px;height:18px;border-radius:50%;border:0;background:#334155;color:#fff;cursor:pointer;display:none;align-items:center;justify-content:center;padding:0"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';
   const xIcone = pilula.querySelector('[data-fechar-icone]');
   pilula.className = 'etiqueta-termica-icone';
+  pilula.setAttribute('data-etiqueta-ui', '');
   xIcone.classList.add('etiqueta-termica-x');
   const estiloIcone = document.createElement('style');
   estiloIcone.textContent = '.etiqueta-termica-icone:hover .etiqueta-termica-x,.etiqueta-termica-icone:focus-within .etiqueta-termica-x{display:flex!important}';
@@ -622,7 +627,7 @@
     // reimpressão pendente: esta página é a lista "Aguardando coleta"
     let pend = null; try { pend = JSON.parse(sessionStorage.getItem(REIMPRIMIR) || 'null'); } catch (_) { /* nada */ }
     if (pend && pend.length) {
-      if (!/order_status(%5B%5D|\[\])=2/.test(location.href)) { location.href = URL_COLETA; return; }
+      if (!/order_status(%5B%5D|\[\])=2/.test(location.href)) { irPara(URL_COLETA); return; }
       rodando = true;
       try { sessionStorage.removeItem(REIMPRIMIR); desenhar('Reimprimindo o que não chegou na térmica…'); await reimprimir(pend); } catch (e) { log(e.message); }
       finally { rodando = false; esperar(3000).then(() => { if (ligado()) irPedidos(); }); }
@@ -646,7 +651,7 @@
       if (falta && falta.length) {
         log(`A etiqueta não saiu na térmica; imprimindo de novo: ${falta.map((i) => 'pedido …' + i.slice(-6)).join(', ')}`);
         try { sessionStorage.setItem(REIMPRIMIR, JSON.stringify(falta.slice(0, MAX_POR_RODADA))); } catch (_) { /* nada */ }
-        location.href = URL_COLETA;
+        irPara(URL_COLETA);
         return;
       }
       if (!(await listaCarregada())) throw new Error('a lista de pedidos não carregou');

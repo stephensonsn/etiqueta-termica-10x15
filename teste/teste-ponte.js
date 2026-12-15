@@ -75,7 +75,17 @@ const EXT = 'chrome-extension://gnlbmakkaeblkpldbimblkgjoldhnjkl';
     // "Selecionar todas" e chave geral desligada
     await p.pedir('POST', '/api/config', { automacao: { lojas: { mercadoLivre: true, tiktok: true } } });
     let au = (await p.estado()).config.automacao;
-    assert.deepEqual(au.lojas, { mercadoLivre: true, tiktok: true }, 'selecionar todas marca as duas');
+    assert.deepEqual(au.lojas, { mercadoLivre: true, tiktok: true, shopee: false }, 'selecionar todas marca as duas; Shopee nasce desligada');
+    // 15/12/2026: "Interromper a automação" no aviso da aba: só desmarca a loja, só pela extensão
+    let ri = await p.pedir('POST', '/api/automacao/interromper', { loja: 'mercadoLivre' }, { origin: EXT });
+    assert.equal(ri.status, 200, ri.txt);
+    assert.equal((await p.estado()).config.automacao.lojas.mercadoLivre, false, 'interromper desmarca o ML');
+    assert.equal((await p.estado()).config.automacao.lojas.tiktok, true, 'e só ele');
+    ri = await p.pedir('POST', '/api/automacao/interromper', { loja: 'outra' }, { origin: EXT });
+    assert.equal(ri.status, 400, 'loja desconhecida recusada');
+    ri = await p.pedir('POST', '/api/automacao/interromper', { loja: 'tiktok' }, { origin: 'https://site-ruim.com' });
+    assert.equal(ri.status, 403, 'outro site não desliga nada');
+    await p.pedir('POST', '/api/config', { automacao: { lojas: { mercadoLivre: true } } });
     await p.pedir('POST', '/api/config', { automacao: { ligado: false } });
     pr = await p.pedir('POST', '/api/pulso', { automacao: true, automacaoEm: 2 }, { origin: EXT });
     assert.equal(pr.json.automacao.tiktok, false, 'chave geral desligada = TikTok desligado');

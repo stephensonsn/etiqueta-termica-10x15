@@ -18,6 +18,10 @@
   const ABAS = ['TAB_TODAY', 'TAB_NEXT_DAYS'];
   const urlAba = (aba) => `https://vendedores.mercadolivre.com.br/vendas/omni/lista?filters=${aba}&subFilters=&search=&limit=50&offset=0&startPeriod=`;
   const INTERVALO = 60 * 1000;
+  // 15/12/2026: recarregar a lista inteira a cada minuto (duas abas, página pesada) deixava o Chrome lento.
+  // Entre as leituras completas, a aba confere as duas listas pelo HTML (fetch, sem desenhar nem rodar os
+  // scripts do ML) e só recarrega quando há nota para emitir, etiqueta nova ou a cada 10 minutos.
+  const LEITURA_CHEIA = 10 * 60 * 1000;
   const MAX_IMPRIMIR = 10;
   const TRAVA_NFE = 15 * 60 * 1000;   // nota pedida: não clica de novo na mesma venda por 15 min
   const MAX_TENTATIVAS_NFE = 3;       // depois disso vira pendência e espera a pessoa
@@ -31,6 +35,10 @@
   const lerL = (k, d) => { try { return JSON.parse(localStorage.getItem(CH + k) || 'null') ?? d; } catch (_) { return d; } };
   const gravarL = (k, v) => { try { localStorage.setItem(CH + k, JSON.stringify(v)); } catch (_) { /* nada */ } };
   const digitos = (s) => String(s || '').replace(/\D/g, '');
+  // só a aba da automação navega sozinha; a pessoa tirou a aba do grupo: para aqui (15/12/2026)
+  let parado = false;
+  try { chrome.runtime.onMessage.addListener((m) => { if (m && m.tipo === 'naoSouAuto') { parado = true; etapa('parou: a aba virou da pessoa'); } }); } catch (_) { /* fora da extensão */ }
+  const irPara = (u) => { if (!parado) location.href = u; };
   // etapa em que a automação está, gravada na página (data-etiqueta-ml) e no storage: dá para ver de fora
   // por que ela não agiu, sem abrir o console da extensão
   const etapa = (t) => { try { document.documentElement.setAttribute('data-etiqueta-ml', `${new Date().toTimeString().slice(0, 8)} ${t}`); chrome.storage.local.set({ mlEtapa: { t, quando: Date.now() } }); } catch (_) { /* nada */ } };
@@ -69,6 +77,28 @@
     };
   }
   const cartoes = () => [...document.querySelectorAll('.sc-row')].map(lerCartao);
+  // lista de uma aba lida pelo HTML da página, sem recarregar. O HTML traz venda, situação e botões; o número
+  // do envio e o comprador só aparecem depois que a página desenha (ficam para a leitura completa).
+  function cartoesDoHtml(html, aba) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    if (!doc.querySelector(`input[id$="-segment-input-${aba}"]`)) return null; // não é a tela de vendas (login, erro)
+    // sem desenho não há quebra de linha no texto: uma por elemento, como o innerText da tela
+    for (const el of [...doc.querySelectorAll('.sc-row *')]) el.insertAdjacentText('afterend', '\n');
+    return [...doc.querySelectorAll('.sc-row')].map(lerCartao);
+  }
+  async function lerPorHtml(aba) {
+    try {
+      const r = await fetch(urlAba(aba), { credentials: 'include', cache: 'no-store' });
+      return r.ok ? cartoesDoHtml(await r.text(), aba) : null;
+    } catch (_) { return null; }
+  }
+  // decide se precisa da leitura completa (pura, testada): nota para emitir ou etiqueta que a última leitura
+  // completa ainda não tratou
+  function precisaRecarregar(lista, tratadas, travas, agora) {
+    const d = decidir(lista, [], travas, agora);
+    const novas = lista.filter((c) => c.situacao === 'imprimir' && !tratadas.includes(c.venda));
+    return { recarregar: d.emitir.length > 0 || novas.length > 0, emitir: d.emitir.length, novas: novas.length, fiscais: d.fiscais };
+  }
   // número da aba (o ML escreve "9" antes de "Próximos dias"); sem número = 0
   function contagemAba(aba) {
     const inp = document.querySelector(`input[id$="-segment-input-${aba}"]`);
@@ -115,7 +145,7 @@
   async function naNota() {
     const em = ler('-emitindo', null);
     if (!em || Date.now() - em.quando > 5 * 60 * 1000) return; // não fomos nós que abrimos esta página
-    const voltar = () => { gravar('-emitindo', null); location.href = urlAba(em.aba || 'TAB_TODAY'); };
+    const voltar = () => { gravar('-emitindo', null); irPara(urlAba(em.aba || 'TAB_TODAY')); };
     if (!em.clicado) {
       let bt = null;
       for (let i = 0; i < 40 && !bt; i++) { bt = [...document.querySelectorAll('main button')].reverse().find((b) => texto(b) === 'Emitir NF-e' && !b.disabled); if (!bt) await esperar(500); }
@@ -157,7 +187,7 @@
       mostrar(n === null ? 'não reconheci a tela de vendas (login ou página mudou)' : `li ${lista.length} de ${n} vendas; não vou agir às cegas`, true);
       await chrome.storage.local.set({ mlConferencia: { res: 'sem-ml', quando: Date.now() } });
       await esperar(INTERVALO);
-      location.href = urlAba(ABAS[0]);
+      irPara(urlAba(ABAS[0]));
       return;
     }
     const r = await pedir({ tipo: 'mlImpressos' });
@@ -206,13 +236,44 @@
       travas[c.venda] = { n: ((travas[c.venda] || {}).n || 0) + 1, quando: Date.now() };
       gravarL('-travas', travas);
       gravar('-emitindo', { venda: c.venda, aba, quando: Date.now() });
-      location.href = c.urlEmitir;
+      irPara(c.urlEmitir);
       return;
     }
+    // etiquetas desta aba já tratadas nesta leitura (impressas agora ou antes): a conferência leve não volta por elas
+    const tratadas = ler('-tratadas', {});
+    tratadas[aba] = lista.filter((c) => c.situacao === 'imprimir').map((c) => c.venda);
+    gravar('-tratadas', tratadas);
     await sinal();
-    const proxima = aba === ABAS[0] ? ABAS[1] : ABAS[0];
-    await esperar(proxima === ABAS[1] ? 3000 : INTERVALO);
-    location.href = urlAba(proxima);
+    if (aba === ABAS[0]) { await esperar(3000); return irPara(urlAba(ABAS[1])); }
+    return vigiarLeve();
+  }
+
+  // ---------- conferência leve: sem recarregar a página ----------
+  async function vigiarLeve() {
+    const inicio = Date.now();
+    for (;;) {
+      await esperar(INTERVALO);
+      if (parado) return;
+      const { mlAuto } = await chrome.storage.local.get('mlAuto');
+      if (!mlAuto || !mlAuto.dono) return etapa('desligada no app');
+      if (Date.now() - inicio >= LEITURA_CHEIA) return irPara(urlAba(ABAS[0]));
+      const travas = lerL('-travas', {});
+      const tratadas = ler('-tratadas', {});
+      const fiscais = [];
+      for (const aba of ABAS) {
+        etapa(`conferindo ${aba} sem recarregar`);
+        const lista = await lerPorHtml(aba);
+        if (!lista) return irPara(urlAba(ABAS[0])); // HTML não reconhecido: leitura completa decide
+        const p = precisaRecarregar(lista, tratadas[aba] || [], travas, Date.now());
+        fiscais.push(...p.fiscais);
+        if (p.recarregar) {
+          mostrar(`${p.emitir ? `${p.emitir} NF-e para emitir` : `${p.novas} etiqueta(s) nova(s)`} em ${aba === 'TAB_TODAY' ? 'Envios de hoje' : 'Próximos dias'}`);
+          return irPara(urlAba(aba));
+        }
+      }
+      await chrome.storage.local.set({ mlSinal: Date.now(), mlFiscais: fiscais });
+      etapa('em dia, sem recarregar');
+    }
   }
 
   async function iniciar() {
@@ -222,6 +283,6 @@
     if (NA_NOTA) return naNota();
     if (NA_LISTA) return naLista();
   }
-  if (globalThis.__TESTE__) globalThis.__teste = { situacao, lerCartao, decidir, contagemAba, urlAba, MAX_TENTATIVAS_NFE, TRAVA_NFE };
+  if (globalThis.__TESTE__) globalThis.__teste = { situacao, lerCartao, decidir, cartoesDoHtml, precisaRecarregar, contagemAba, urlAba, MAX_TENTATIVAS_NFE, TRAVA_NFE };
   else iniciar().catch((e) => { etapa(`erro: ${e.message}`); mostrar(`parou: ${e.message}`, true); pendencia(`a automação parou: ${e.message}`); });
 })();

@@ -106,6 +106,10 @@
     clearTimeout(relogio); relogio = setTimeout(enviarLote, 1500);
   });
 
-  new MutationObserver(() => verificar()).observe(document.documentElement, { childList: true, subtree: true });
+  // 15/12/2026: o TikTok mexe na página o tempo todo; conferir a cada mudança (innerText de cada janela força
+  // o navegador a recalcular a página) deixava o Chrome lento. Confere no máximo a cada 400 ms (a aba da automação fica escondida e também precisa conferir).
+  let agendado = null;
+  const agendar = () => { if (agendado) return; agendado = setTimeout(() => { agendado = null; verificar(); }, 400); };
+  new MutationObserver(agendar).observe(document.documentElement, { childList: true, subtree: true });
   verificar();
 })();

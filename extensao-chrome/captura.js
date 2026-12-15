@@ -47,7 +47,9 @@
   // Gravador passivo (06/12/2026): o robô sem aba ainda não cria etiqueta. Quando a aba cria uma
   // ("Criar e imprimir etiqueta"), registra o corpo e a resposta das chamadas de envio para o robô
   // aprender o formato. Só observa: a chamada da página segue igual, e qualquer erro aqui é ignorado.
-  const ROTA_ENVIO = /\/api\/(v\d\/)?fulfillment\/(na\/)?(shipping\/(send_by_platform|send_by_seller)\/rts|package_view\/unit\/shipping\/(create_label|arrange_shipment)|shipping\/label\/status|shipping\/package\/calc|shipping\/platform_label\/shipping_service|shipping\/options)/;
+  // 15/12/2026: tirou "shipping/options" e as consultas de cálculo (milhares de linhas, 128 MB, sem nada a
+  // aprender) e passou a gravar o corpo que vem num Request ou em URLSearchParams (o da criação vinha vazio).
+  const ROTA_ENVIO = /\/api\/(v\d\/)?fulfillment\/(na\/)?(shipping\/(send_by_platform|send_by_seller)\/rts|package_view\/unit\/shipping\/(create_label|arrange_shipment)|shipping\/label\/status)/;
   const gravar = (url, corpo, resposta) => {
     try { window.postMessage({ __etiqueta: 'rede', url: String(url).slice(0, 300), corpo: String(corpo || '').slice(0, 20000), resposta: String(resposta || '').slice(0, 20000) }, location.origin); } catch (_) { /* nada */ }
   };
@@ -57,7 +59,13 @@
       const p = fetchOriginal.apply(this, arguments);
       try {
         const url = typeof entrada === 'string' ? entrada : (entrada && entrada.url) || '';
-        if (ROTA_ENVIO.test(url)) p.then((r) => r.clone().text()).then((t) => gravar(url, init && init.body, t)).catch(() => {});
+        if (ROTA_ENVIO.test(url)) {
+          const b = init && init.body;
+          const corpo = typeof b === 'string' ? Promise.resolve(b)
+            : b instanceof URLSearchParams ? Promise.resolve(String(b))
+              : (!b && entrada instanceof Request) ? entrada.clone().text().catch(() => '') : Promise.resolve('');
+          Promise.all([corpo, p.then((r) => r.clone().text())]).then(([c, t]) => gravar(url, c, t)).catch(() => {});
+        }
       } catch (_) { /* nada */ }
       return p;
     };

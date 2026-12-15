@@ -41,9 +41,9 @@ function log(msg) {
 function automacao() {
   if (!cfg.automacao || typeof cfg.automacao !== 'object') {
     const ml = !!(cfg.mlEtiquetas && cfg.mlEtiquetas.ligado);
-    cfg.automacao = { ligado: true, lojas: { mercadoLivre: ml, tiktok: false }, alteradoEm: 0 }; // TikTok só depois de marcado em Configurações
+    cfg.automacao = { ligado: true, lojas: { mercadoLivre: ml, tiktok: false, shopee: false }, alteradoEm: 0 }; // TikTok e Shopee só depois de marcados em Configurações
   }
-  cfg.automacao.lojas = { mercadoLivre: false, tiktok: false, ...(cfg.automacao.lojas || {}) };
+  cfg.automacao.lojas = { mercadoLivre: false, tiktok: false, shopee: false, ...(cfg.automacao.lojas || {}) };
   return cfg.automacao;
 }
 const lojaAtiva = (loja) => { const a = automacao(); return !!(a.ligado && a.lojas[loja]); };
@@ -92,12 +92,12 @@ function salvarConfig(novo) {
       log(`impressão automática ${atual[c] ? 'pausada' : 'retomada'}: ${c}`);
     }
   }
-  // impressão automática por loja (Configurações): chave geral + Mercado Livre e TikTok
+  // impressão automática por loja (Configurações): chave geral + Mercado Livre, TikTok e Shopee
   if (novo.automacao && typeof novo.automacao === 'object') {
     const a = novo.automacao;
     const atual = automacao();
     if (typeof a.ligado === 'boolean') atual.ligado = a.ligado;
-    for (const loja of ['mercadoLivre', 'tiktok']) if (a.lojas && typeof a.lojas[loja] === 'boolean') atual.lojas[loja] = a.lojas[loja];
+    for (const loja of ['mercadoLivre', 'tiktok', 'shopee']) if (a.lojas && typeof a.lojas[loja] === 'boolean') atual.lojas[loja] = a.lojas[loja];
     atual.alteradoEm = Date.now();
     cfg.automacao = atual;
   }

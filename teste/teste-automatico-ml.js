@@ -76,4 +76,16 @@ assert.ok(/mlLog/.test(fonte) && !/quadro\.style/.test(fonte), 'mensagens da aut
     assert.ok(painel.includes(t), `monitor do ML tem ${t}`);
   assert.ok(!/\.click\(\)/.test(painel), 'o monitor só mostra: não clica em nada da página');
 }
+// 15/12/2026: conferência leve (sem recarregar) só pede a leitura completa quando há o que fazer
+{
+  const c = (venda, situacao, extra = {}) => ({ venda, envio: '', situacao, titulo: 'Kit teste', nick: '', comprador: '', ids: [venda], urlEmitir: '', urlFiscal: '', botaoImprimir: null, ...extra });
+  const agora = 1_800_000_000_000;
+  const emitir = { urlEmitir: 'https://www.mercadolivre.com.br/invoices/order/1/review' };
+  assert.strictEqual(f.precisaRecarregar([c('2001', 'esperar'), c('2002', 'cancelada')], [], {}, agora).recarregar, false, 'nada a fazer: não recarrega');
+  assert.strictEqual(f.precisaRecarregar([c('2001', 'imprimir')], ['2001'], {}, agora).recarregar, false, 'etiqueta já tratada: não recarrega');
+  assert.strictEqual(f.precisaRecarregar([c('2001', 'imprimir'), c('2003', 'imprimir')], ['2001'], {}, agora).novas, 1, 'etiqueta nova: recarrega');
+  assert.strictEqual(f.precisaRecarregar([c('2004', 'emitir', emitir)], [], {}, agora).recarregar, true, 'nota para emitir: recarrega');
+  assert.strictEqual(f.precisaRecarregar([c('2004', 'emitir', emitir)], [], { 2004: { n: 1, quando: agora - 60000 } }, agora).recarregar, false, 'nota pedida há pouco: espera a trava');
+  assert.strictEqual(f.precisaRecarregar([c('2005', 'fiscal')], [], {}, agora).fiscais.length, 1, 'pendência fiscal sai da leitura leve');
+}
 console.log('ok Mercado Livre pela extensão: imprime a pronta, emite a NF-e, pendência fiscal, abertos sem cancelada');

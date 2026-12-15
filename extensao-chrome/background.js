@@ -96,13 +96,25 @@ async function gruposAuto() {
   } catch (_) { /* sem tabGroups */ }
   return gs;
 }
+// ---------- abas da pessoa (15/12/2026) ----------
+// Aba que a pessoa tirou de um grupo, ou que abriu pelo aviso da aba da automação ("Abrir nova guia"),
+// é dela: a extensão nunca agrupa, move, fecha nem adota essa aba como aba da automação.
+const LIVRES = 'abasLivres';
+async function livres() { return new Set((await chrome.storage.session.get(LIVRES))[LIVRES] || []); }
+async function marcarLivre(ids) {
+  const s = await livres();
+  for (const i of [].concat(ids)) s.add(i);
+  await chrome.storage.session.set({ [LIVRES]: [...s].slice(-200) });
+}
+const daLoja = (url) => Object.values(LOJAS_AUTO).some((L) => L.host.test(url || ''));
 async function abasCandidatas(loja) {
   const L = LOJAS_AUTO[loja];
   const lista = [];
+  const daPessoa = await livres();
   try { for (const g of await gruposAuto()) lista.push(...(await chrome.tabs.query({ groupId: g.id }))); } catch (_) { /* nada */ }
   if (L.fixadaAntiga) { try { lista.push(...(await chrome.tabs.query({ url: L.fixadaAntiga, pinned: true }))); } catch (_) { /* nada */ } }
   const vistos = new Set();
-  return lista.filter((t) => L.host.test(t.url || t.pendingUrl || '') && !vistos.has(t.id) && vistos.add(t.id));
+  return lista.filter((t) => L.host.test(t.url || t.pendingUrl || '') && !daPessoa.has(t.id) && !vistos.has(t.id) && vistos.add(t.id));
 }
 async function agrupar(id) {
   try {
@@ -131,15 +143,18 @@ async function abaAuto(loja = 'tiktok') {
   const guardado = (await chrome.storage.session.get(L.chave))[L.chave];
   const candidatas = await abasCandidatas(loja);
   let id = null;
-  if (guardado) { try { const t = await chrome.tabs.get(guardado); id = t && t.id; } catch (_) { id = null; } }
-  if (!id && candidatas.length) { id = candidatas[0].id; await chrome.storage.session.set({ [L.chave]: id }); }
-  // sobrando: fecha só cópia da própria automação; aba que a pessoa abriu a partir do grupo (o Chrome põe
-  // no mesmo grupo) sai do grupo, nunca é fechada
+  if (guardado && !(await livres()).has(guardado)) { try { const t = await chrome.tabs.get(guardado); id = t && t.id; } catch (_) { id = null; } }
+  // adoção: a extensão recarregou e perdeu o número da aba; a que já está no grupo vira a da automação
+  const adotou = !id && candidatas.length > 0;
+  if (adotou) { id = candidatas[0].id; await chrome.storage.session.set({ [L.chave]: id }); }
+  // sobrando no grupo: na adoção, a cópia da página da automação é sobra dela mesma e fecha; fora isso,
+  // é aba que a pessoa duplicou ou abriu a partir do grupo (o Chrome põe no mesmo grupo): sai do grupo,
+  // vira aba da pessoa e nunca é fechada (15/12/2026)
   const sobrando = candidatas.filter((t) => t.id !== id);
-  const copias = sobrando.filter((t) => L.pagina.test(t.url || t.pendingUrl || '')).map((t) => t.id);
+  const copias = adotou ? sobrando.filter((t) => L.pagina.test(t.url || t.pendingUrl || '')).map((t) => t.id) : [];
   const daPessoa = sobrando.filter((t) => !copias.includes(t.id)).map((t) => t.id);
   if (copias.length) { try { await chrome.tabs.remove(copias); } catch (_) { /* já fechadas */ } }
-  if (daPessoa.length) { try { await chrome.tabs.ungroup(daPessoa); } catch (_) { /* nada */ } }
+  if (daPessoa.length) { await marcarLivre(daPessoa); try { await chrome.tabs.ungroup(daPessoa); } catch (_) { /* nada */ } }
   if (id) {
     try { const t = await chrome.tabs.get(id); if (t.pinned || t.groupId === -1 || t.groupId === undefined) await agrupar(id); } catch (_) { /* nada */ }
   }
@@ -186,8 +201,34 @@ function garantirAbaAuto() {
 }
 chrome.runtime.onMessage.addListener((msg, de, responder) => {
   if (!msg || msg.tipo !== 'souAuto') return;
-  const loja = msg.loja === 'mercadoLivre' ? 'mercadoLivre' : 'tiktok';
+  const loja = LOJAS_AUTO[msg.loja] ? msg.loja : 'tiktok';
   abaAuto(loja).then((id) => responder({ sou: !!id && !!de.tab && de.tab.id === id }));
+  return true;
+});
+// aviso da aba da automação (aviso-automacao.js, 15/12/2026)
+// "Abrir nova guia": a mesma página numa guia da pessoa, fora de grupo, sem automação
+chrome.runtime.onMessage.addListener((msg, de, responder) => {
+  if (!msg || msg.tipo !== 'abrirLivre') return;
+  const url = String(msg.url || '');
+  if (!/^https:\/\//.test(url) || !daLoja(url)) { responder({ ok: false }); return; }
+  (async () => {
+    const t = await chrome.tabs.create({ url, active: true, ...(de.tab ? { windowId: de.tab.windowId } : {}) });
+    await marcarLivre(t.id);
+    if (t.groupId !== undefined && t.groupId !== -1) { try { await chrome.tabs.ungroup(t.id); } catch (_) { /* nada */ } }
+    return { ok: true, id: t.id };
+  })().then(responder, () => responder({ ok: false }));
+  return true;
+});
+// "Interromper a automação": desmarca a loja no app (a ponte manda) e fecha a aba dela
+chrome.runtime.onMessage.addListener((msg, _de, responder) => {
+  if (!msg || msg.tipo !== 'interromper' || !LOJAS_AUTO[msg.loja]) return;
+  (async () => {
+    const r = await fetch(`${PONTE}/api/automacao/interromper`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ loja: msg.loja }) });
+    const j = await r.json();
+    if (!r.ok || j.erro) return { ok: false };
+    await chrome.storage.local.set({ [LOJAS_AUTO[msg.loja].auto]: { dono: null, quando: Date.now() } });
+    return { ok: true };
+  })().then(responder, () => responder({ ok: false }));
   return true;
 });
 // relógio para a aba da automação: em segundo plano o Chrome freia o relógio da página
@@ -232,35 +273,31 @@ chrome.runtime.onMessage.addListener((msg) => {
   chrome.storage.local.set({ ttTentarJa: Date.now() });
 });
 
-// ---------- grupos das lojas (02/12/2026) ----------
-// Abas do Mercado Livre (vendedor) e do TikTok Shop ficam cada uma no seu grupo, recolhível. Só mexe
-// em aba solta (fora de grupo e não fixada): grupo montado pela pessoa fica como está, e nenhuma aba é
-// fechada. As abas da automação (TikTok e Mercado Livre) ficam no grupo próprio "Automação".
-const GRUPOS_LOJA = [
-  { loja: 'mercadoLivre', titulo: 'Mercado Livre', cor: 'yellow', url: ['https://*.mercadolivre.com.br/*', 'https://*.mercadolibre.com/*'] },
-  { loja: 'tiktok', titulo: 'TikTok Shop', cor: 'grey', url: ['https://seller-br.tiktok.com/*'] },
-];
-let agrupando = null;
-function agruparLojas() {
-  if (agrupando) return agrupando;
-  agrupando = (async () => {
-    const { ttAba, mlAba } = await chrome.storage.session.get(['ttAba', 'mlAba']);
-    for (const g of GRUPOS_LOJA) {
-      if (!(await ligadaNoApp(g.loja))) continue; // loja desligada no app: não mexe nas abas dela
-      const soltas = (await chrome.tabs.query({ url: g.url })).filter((t) => !t.pinned && (t.groupId === -1 || t.groupId === undefined) && t.id !== ttAba && t.id !== mlAba);
-      const porJanela = new Map();
-      for (const t of soltas) { if (!porJanela.has(t.windowId)) porJanela.set(t.windowId, []); porJanela.get(t.windowId).push(t.id); }
-      for (const [windowId, ids] of porJanela) {
-        const [existe] = await chrome.tabGroups.query({ title: g.titulo, windowId });
-        const gid = await chrome.tabs.group(existe ? { groupId: existe.id, tabIds: ids } : { tabIds: ids, createProperties: { windowId } });
-        if (!existe) await chrome.tabGroups.update(gid, { title: g.titulo, color: g.cor });
-      }
-    }
-  })().catch(() => {}).finally(() => { agrupando = null; });
-  return agrupando;
+// ---------- um grupo só (15/12/2026) ----------
+// Com a automação ligada em Configurações, existe só o grupo "Automação", com uma aba por loja ligada.
+// Os grupos "Mercado Livre" e "TikTok Shop" (02/12) deixaram o Chrome pesado e puxavam de volta a aba
+// que a pessoa tirava do grupo: saíram. Grupos que já existem ficam como estão; nenhuma aba solta é agrupada.
+// aba nova ou que mudou de endereço: confere a aba da automação assim que carrega
+chrome.tabs.onUpdated.addListener((id, mud, aba) => {
+  if (mud.status === 'complete') abasAuto();
+  // a pessoa tirou a aba de um grupo: passa a ser dela. Se era a aba da automação, a automação para
+  // nela (o script recebe o aviso) e abre outra no grupo.
+  if (mud.groupId === -1 && daLoja((aba && (aba.url || aba.pendingUrl)) || '')) soltou(id);
+});
+chrome.tabs.onRemoved.addListener(async (id) => {
+  const s = await livres();
+  if (s.delete(id)) await chrome.storage.session.set({ [LIVRES]: [...s] });
+});
+async function soltou(id) {
+  if ((await livres()).has(id)) return;
+  await marcarLivre(id);
+  for (const L of Object.values(LOJAS_AUTO)) {
+    if ((await chrome.storage.session.get(L.chave))[L.chave] !== id) continue;
+    await chrome.storage.session.remove(L.chave);
+    try { await chrome.tabs.sendMessage(id, { tipo: 'naoSouAuto' }); } catch (_) { /* script fora */ }
+  }
+  garantirAbaAuto();
 }
-// aba nova ou que mudou de endereço: agrupa assim que carrega (a da automação é agrupada antes, em abaAuto)
-chrome.tabs.onUpdated.addListener((_id, mud) => { if (mud.status === 'complete') abasAuto().then(agruparLojas); });
 
 // ---------- versão nova na pasta: recarrega sozinha (03/12/2026) ----------
 // A extensão é carregada da pasta do projeto. O Chrome só lê os arquivos novos quando alguém clica em
@@ -306,7 +343,7 @@ chrome.runtime.onMessage.addListener((msg) => {
 });
 
 chrome.alarms.create('pendencias', { periodInMinutes: 1 });
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pendencias') { versaoNova().then((nova) => { if (nova) return; atualizar(); pulso().catch(() => {}).then(garantirAbaAuto).then(agruparLojas); }); } });
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'pendencias') { versaoNova().then((nova) => { if (nova) return; atualizar(); pulso().catch(() => {}).then(garantirAbaAuto); }); } });
 chrome.runtime.onStartup.addListener(() => { atualizar(); pulso().catch(() => {}).then(garantirAbaAuto); });
 chrome.runtime.onInstalled.addListener(atualizar);
 atualizar();

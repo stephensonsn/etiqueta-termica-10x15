@@ -267,7 +267,7 @@ const servidor = http.createServer(async (req, res) => {
       const host = (req.headers.host || '').toLowerCase();
       const proprio = [`127.0.0.1:${cfg.porta}`, `localhost:${cfg.porta}`];
       // a extensão do Chrome (ícone de pendências) só pode ler e avisar pendências; o resto é só do painel
-      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota.startsWith('/api/impressao') || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso' || rota === '/api/ml/impressos' || rota === '/api/automacao/abertos' || rota === '/api/ml/compradores' || rota === '/api/produtos/medidas' || rota === '/api/tiktok/robo-log' || rota === '/api/tiktok/robo-imprimir' || rota === '/api/cancelados');
+      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota.startsWith('/api/impressao') || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso' || rota === '/api/ml/impressos' || rota === '/api/automacao/abertos' || rota === '/api/automacao/interromper' || rota === '/api/ml/compradores' || rota === '/api/produtos/medidas' || rota === '/api/tiktok/robo-log' || rota === '/api/tiktok/robo-imprimir' || rota === '/api/cancelados');
       if (!proprio.includes(host) || (origem && !daExtensao && !proprio.map((x) => `http://${x}`).includes(origem))) {
         res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('acesso negado');
       }
@@ -394,7 +394,12 @@ const servidor = http.createServer(async (req, res) => {
         const linhas = (Array.isArray(b.linhas) ? b.linhas : []).map((l) => String(l).replace(/[\r\n]+/g, ' ').slice(0, 500)).slice(0, 100);
         if (linhas.length) fs.appendFileSync(path.join(pasta, 'robo-tiktok.log'), linhas.join('\n') + '\n');
         const cap = (Array.isArray(b.captura) ? b.captura : []).slice(0, 10).map((c) => JSON.stringify({ quando: new Date().toISOString(), ...c }).slice(0, 60000));
-        if (cap.length) fs.appendFileSync(path.join(pasta, 'robo-tiktok-captura.jsonl'), cap.join('\n') + '\n');
+        if (cap.length) {
+          // teto de 10 MB (15/12/2026: chegou a 128 MB): passou do teto, o arquivo vira .1 e começa outro
+          const arq = path.join(pasta, 'robo-tiktok-captura.jsonl');
+          try { if (fs.statSync(arq).size > 10 * 1024 * 1024) fs.renameSync(arq, arq.replace(/\.jsonl$/, '.1.jsonl')); } catch (_) { /* ainda não existe */ }
+          fs.appendFileSync(arq, cap.join('\n') + '\n');
+        }
         return json({ ok: true });
       }
       if (req.method === 'GET' && rota === '/api/ml/fotos') {   // fotos do anúncio para o catálogo da visão (só leitura)
@@ -554,7 +559,16 @@ const servidor = http.createServer(async (req, res) => {
               semAcessoMl: b.semAcessoMl === true,
             };
             watchdog.receberPulso({ automacao: b.automacao === true, sinalAba: Number(b.sinalAba) || 0, conferencia: String(b.conferencia || '').slice(0, 20), versao: pulsoExt.versao });
-            return json({ automacao: { tiktok: lojaAtiva('tiktok'), mercadoLivre: lojaAtiva('mercadoLivre'), em: a.alteradoEm || 0 } });
+            return json({ automacao: { tiktok: lojaAtiva('tiktok'), mercadoLivre: lojaAtiva('mercadoLivre'), shopee: lojaAtiva('shopee'), em: a.alteradoEm || 0 } });
+          }
+          // "Interromper a automação" no aviso da aba da automação (15/12/2026): só desmarca a loja.
+          // Ligar de novo continua só no app (Configurações > Impressão automática).
+          if (rota === '/api/automacao/interromper') {
+            const loja = String(JSON.parse(txt || '{}').loja || '');
+            if (!['mercadoLivre', 'tiktok', 'shopee'].includes(loja)) return json({ erro: 'loja desconhecida' }, 400);
+            salvarConfig({ automacao: { lojas: { [loja]: false } } }); aplicarAutomacao();
+            log(`impressão automática: ${loja} desligada pelo aviso da aba da automação`);
+            return json({ ok: true, loja, ligada: lojaAtiva(loja) });
           }
           // ---------- loja virtual (WooCommerce) ----------
           if (rota === '/api/loja/config') { loja.salvarConfig(JSON.parse(txt || '{}')); salvarConfig({}); return json(loja.estadoLoja()); }
