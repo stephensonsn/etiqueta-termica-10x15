@@ -180,6 +180,13 @@ export function IconeEmbalagem({ emb }: { emb?: EmbalagemPacote }) {
       <PopoverContent className='w-80' align='start'>
         <p className='text-sm font-medium'>Tamanho de 1 unidade</p>
         <p className='mt-1 line-clamp-2 text-xs text-muted-foreground'>{falta.titulo}{falta.sku ? ` · SKU ${falta.sku}` : ''}</p>
+        {falta.anuncio && (
+          <p className='mt-2 rounded-md bg-muted/60 p-2 text-xs text-muted-foreground'>
+            A medida do pacote ainda não veio do anúncio{' '}
+            <a className='font-medium text-primary underline-offset-2 hover:underline' href={`https://produto.mercadolivre.com.br/${falta.anuncio.replace(/^MLB/, 'MLB-')}`} target='_blank' rel='noreferrer'>{falta.anuncio}</a>.
+            {' '}Com a conta do Mercado Livre conectada em Estoque, ela chega sozinha.
+          </p>
+        )}
         <FoiNa key={'foi' + falta.chave} chave={falta.chave} titulo={falta.titulo} quantidade={falta.quantidade ?? 1} aoSalvar={() => setAberto(false)} />
         <p className='mt-3 border-t pt-3 text-xs text-muted-foreground'>Ou meça 1 unidade, e o sistema calcula para qualquer quantidade:</p>
         <FormMedida key={falta.chave} chave={falta.chave} titulo={falta.titulo} aoSalvar={() => setAberto(false)} />

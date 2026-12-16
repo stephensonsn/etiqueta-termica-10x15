@@ -367,13 +367,13 @@ export function Separacao() {
                 <TableCell className='max-w-48'>
                   <div className='truncate font-medium'>{nomeProprio(i.buyer) || 'Não informado'}</div>
                   {outraPessoa(i) && <div className='truncate text-xs text-muted-foreground' title={outraPessoa(i)}>{outraPessoa(i)}</div>}
-                  <div className='text-xs text-muted-foreground tabular-nums'>{i.order ? `Pedido ${i.order}` : 'Pedido não veio na planilha'}</div>
+                  <div className='text-xs text-muted-foreground tabular-nums'>{i.order ? `Pedido ${i.order}` : 'Pedido ainda não lido'}</div>
                 </TableCell>
                 <TableCell className='min-w-56 max-w-md'>
                   {i.avulsa ? (
                     <>
                       <div className='font-medium'>Confira o produto na etiqueta</div>
-                      <div className='text-xs text-muted-foreground'>Etiqueta impressa hoje, sem pedido nas planilhas importadas. Para ver o produto, exporte da loja a lista de envios de hoje e a de atrasados.</div>
+                      <div className='text-xs text-muted-foreground'>Etiqueta impressa hoje e o envio ainda não apareceu nas vendas lidas da loja. O produto entra sozinho na próxima leitura (até 10 min); até lá, confira na etiqueta.</div>
                       {i.variation && <div className='text-xs font-medium text-amber-700 dark:text-amber-300'>{i.variation}</div>}
                     </>
                   ) : (

@@ -101,10 +101,27 @@
     const comprador = (idf.buyer || {}).name || '', nick = (idf.buyer || {}).nickName || '';
     return {
       venda, envio, situacao: situacao(t), titulo: String(prod.label || '').slice(0, 120), nick: nick === comprador ? '' : nick, comprador: comprador.slice(0, 80),
+      produtos: produtosDoJson(prod),
       ids: [...new Set([venda, envio, ...daLinha].map(digitos).filter(Boolean))],
       urlEmitir: emitir ? (emitir.url || '') : '', urlFiscal: fiscal ? (fiscal.url || '') : '',
       botaoImprimir: acao('Imprimir etiqueta') ? true : null,
     };
+  }
+  // 16/12/2026: o que foi vendido em cada envio (título, variação, SKU, quantidade, anúncio). A Separação usa para
+  // mostrar o produto e calcular a embalagem do pedido que não veio em planilha (pura, testada)
+  function produtosDoJson(prod) {
+    const lista = Array.isArray(prod && prod.products) && prod.products.length ? prod.products : (prod && prod.label ? [prod] : []);
+    return lista.slice(0, 20).map((p) => {
+      const sku = String(((p.skuData || {}).value) || String(p.sku || '').replace(/^SKU:\s*/i, '') || '').trim();
+      const anuncio = (String(p.url || '').match(/\/(MLB)-?(\d{6,14})/) || []).slice(1).join('');
+      return {
+        titulo: String(p.label || '').trim().slice(0, 160),
+        variacao: (Array.isArray(p.descriptions) ? p.descriptions : []).map((d) => String(d || '').trim()).filter(Boolean).join(' · ').slice(0, 120),
+        sku: /…$/.test(sku) ? '' : sku.slice(0, 60),
+        qtd: Math.max(1, Math.min(999, parseInt(String(p.quantity || '').replace(/\D/g, ''), 10) || 1)),
+        anuncio,
+      };
+    }).filter((p) => p.titulo);
   }
   function linhasDoJson(j) {
     const linhas = [];
@@ -256,8 +273,8 @@
     if (d.parados.length) await pendencia(`${d.parados.length} venda(s) sem NF-e depois de ${MAX_TENTATIVAS_NFE} tentativas: ${d.parados.map((c) => c.venda).join(', ')}`);
     else await pendencia(null);
     // comprador e apelido de cada envio: a busca da Fila acha a etiqueta por eles
-    const compradores = lista.filter((c) => c.envio && (c.comprador || c.nick)).map((c) => ({ envio: c.envio, venda: c.venda, comprador: c.comprador, nick: c.nick }));
-    if (compradores.length) pedir({ tipo: 'compradores', compradores });
+    // (os produtos vêm pela API da mesma aba: o cartão desenhado não traz SKU nem quantidade)
+    mandarEnvios((await lerPorApi(aba)) || lista);
     // pedidos em aberto desta aba; com as duas abas lidas há pouco, a ponte solta da separação o que saiu
     const leituras = ler('-abertos', {});
     leituras[aba] = { pedidos: d.abertos, quando: Date.now() };
@@ -291,8 +308,28 @@
       leit[ABAS[1]] = { pedidos: decidir(outra, [], travas, Date.now()).abertos, quando: Date.now() };
       gravar('-abertos', leit);
       await pedir({ tipo: 'abertos', loja: 'mercadoLivre', pedidos: [...new Set(ABAS.flatMap((x) => (leit[x] || {}).pedidos || []))], completo: true });
+      mandarEnvios(outra);
     }
+    await colherOutrasAbas();
     return vigiarLeve();
+  }
+
+  // comprador, apelido e produtos de cada envio vão para a ponte (busca da Fila e Separação)
+  const doEnvio = (c) => ({ envio: c.envio, venda: c.venda, comprador: c.comprador, nick: c.nick, produtos: c.produtos || [] });
+  function mandarEnvios(lista) {
+    const envios = lista.filter((c) => c.envio && (c.comprador || c.nick || (c.produtos || []).length)).map(doEnvio);
+    if (envios.length) pedir({ tipo: 'compradores', compradores: envios });
+  }
+  // 16/12/2026: etiqueta já impressa sai de "Hoje" e "Próximos dias". A cada 10 minutos lê também a 1ª página de
+  // "Em trânsito" e de "Finalizadas" só para colher os produtos; essas abas não decidem nada de impressão.
+  const ABAS_PRODUTOS = ['TAB_IN_THE_WAY', 'TAB_FINISHED'];
+  async function colherOutrasAbas() {
+    if (Date.now() - (ler('-colheu', 0) || 0) < LEITURA_CHEIA) return;
+    gravar('-colheu', Date.now());
+    for (const aba of ABAS_PRODUTOS) {
+      const lista = await lerPorApi(aba);
+      if (lista) mandarEnvios(lista);
+    }
   }
 
   // ---------- conferência leve: sem recarregar a página ----------
@@ -314,8 +351,8 @@
     for (const a of ABAS) leituras[a] = { pedidos: decidir(listas[a], [], travas, Date.now()).abertos, quando: Date.now() };
     gravar('-abertos', leituras);
     await pedir({ tipo: 'abertos', loja: 'mercadoLivre', pedidos: [...new Set(d.abertos)], completo: true });
-    const compradores = todas.filter((c) => c.envio && (c.comprador || c.nick)).map((c) => ({ envio: c.envio, venda: c.venda, comprador: c.comprador, nick: c.nick }));
-    if (compradores.length) pedir({ tipo: 'compradores', compradores });
+    mandarEnvios(todas);
+    await colherOutrasAbas();
     await chrome.storage.local.set({ mlSinal: Date.now(), mlFiscais: d.fiscais, mlConferencia: { res: 'ok', quando: Date.now() } });
     return { emDia: true, n: todas.length };
   }
@@ -344,6 +381,6 @@
     if (NA_NOTA) return naNota();
     if (NA_LISTA) return naLista();
   }
-  if (globalThis.__TESTE__) globalThis.__teste = { situacao, lerCartao, decidir, cartaoDoJson, linhasDoJson, pedidoDaLista, precisaRecarregar, contagemAba, urlAba, MAX_TENTATIVAS_NFE, TRAVA_NFE };
+  if (globalThis.__TESTE__) globalThis.__teste = { situacao, lerCartao, decidir, cartaoDoJson, produtosDoJson, linhasDoJson, pedidoDaLista, precisaRecarregar, contagemAba, urlAba, MAX_TENTATIVAS_NFE, TRAVA_NFE };
   else iniciar().catch((e) => { etapa(`erro: ${e.message}`); mostrar(`parou: ${e.message}`, true); pendencia(`a automação parou: ${e.message}`); });
 })();

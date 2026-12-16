@@ -141,7 +141,7 @@ export type ItemSeparacao = {
 }
 // embalagem calculada por pacote (separacao/embalagem.py): envelope cadastrado, caixa (cadastrada ou no tamanho
 // calculado, com medidas) ou "?" com os produtos sem medida
-export type FaltaMedida = { chave: string; titulo: string; sku: string; peso?: number | null; quantidade?: number }
+export type FaltaMedida = { chave: string; titulo: string; sku: string; peso?: number | null; quantidade?: number; anuncio?: string }
 export type EmbalagemPacote =
   | { numero: number | null; sigla: string; tipo: 'envelope' | 'caixa'; nome: string; volumes: number; peso: number | null; medidas?: number[]; faltam?: undefined }
   | { numero: null; faltam: FaltaMedida[] }

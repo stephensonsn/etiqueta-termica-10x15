@@ -26,7 +26,7 @@ function iniciar(pasta) {
     ligar([...l.state.items, ...l.pendentes]);
   } catch (_) { /* sem lote guardado */ }
 }
-// itens: { code, order, package, tracking, comprador, nick }. Repetir é inofensivo: cada número entra uma vez
+// itens: { code, order, package, tracking, comprador, nick, produtos }. Repetir é inofensivo: cada número entra uma vez
 // só; comprador e apelido (03/12/2026) ficam com o último valor não vazio.
 function ligar(itens) {
   const agora = Date.now();
@@ -39,6 +39,7 @@ function ligar(itens) {
     for (const o of [texto(i.package), texto(i.tracking)]) if (o && o !== envio && !v.outros.includes(o)) v.outros.push(o);
     if (texto(i.comprador)) v.comprador = texto(i.comprador).slice(0, 80);
     if (texto(i.nick)) v.nick = texto(i.nick).slice(0, 40);
+    if (Array.isArray(i.produtos) && i.produtos.length) v.produtos = i.produtos.slice(0, 20);
   }
   const ordem = Object.entries(dados).filter(([, v]) => agora - v.quando < DIAS * 864e5).sort((a, b) => b[1].quando - a[1].quando);
   dados = Object.fromEntries(ordem.slice(0, MAX));
@@ -51,6 +52,7 @@ function doEnvio(p) {
   const r = { vendas: v.pedidos, chaves: v.outros };
   if (v.comprador) r.comprador = v.comprador;
   if (v.nick) r.nick = v.nick;
+  if (v.produtos) r.produtos = v.produtos;
   return r;
 }
 module.exports = { iniciar, ligar, doEnvio };

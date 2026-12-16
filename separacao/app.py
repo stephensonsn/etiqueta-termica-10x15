@@ -48,6 +48,43 @@ def fila_da_ponte():
         return []
 
 
+def vendas_da_ponte():
+    # 16/12/2026: envio -> {pedidos, produtos, ...} lido pela extensão na lista de vendas do Mercado Livre
+    # (logs/vendas.json da ponte, só neste computador). Traz o produto do pedido que não veio em planilha.
+    dados = Path(os.environ.get('ETIQUETA_DADOS') or Path.home() / 'Library/Application Support/EtiquetaTermica')
+    try:
+        v = json.loads((dados / 'logs' / 'vendas.json').read_text(encoding='utf-8'))
+        return v if isinstance(v, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def variacao_como_planilha(texto):
+    # a lista escreve "Cor: Variado · Personagem: Urso"; a planilha do ML, "Cor : Variado | Personagem : Urso".
+    # Mesmo formato = mesma chave de medida (embalagem.py) para o mesmo produto, venha de onde vier.
+    partes = [p.strip() for p in str(texto or '').split('·') if p.strip()]
+    return ' | '.join(re.sub(r'\s*:\s*', ' : ', p, count=1) for p in partes)
+
+
+def itens_da_lista(base, venda):
+    # um item por produto vendido no envio; base = o item que a etiqueta traria sozinha
+    itens = []
+    for pr in venda.get('produtos') or []:
+        if not isinstance(pr, dict) or not str(pr.get('titulo') or '').strip():
+            continue
+        try:
+            qtd = max(1, min(999, int(pr.get('qtd') or 1)))
+        except (TypeError, ValueError):
+            qtd = 1
+        anuncio = str(pr.get('anuncio') or '')
+        itens.append(completar(dict(base, title=str(pr['titulo'])[:160], sku=str(pr.get('sku') or '')[:60],
+                                    product_id=anuncio if re.fullmatch(r'MLB\d{6,14}', anuncio) else '',
+                                    variation=variacao_como_planilha(pr.get('variacao')) or base.get('variation', ''),
+                                    quantity=qtd, order=str((venda.get('pedidos') or [''])[0]),
+                                    source='lista de vendas do Mercado Livre', avulsa=False, da_lista=True)))
+    return itens
+
+
 def nomes_das_etiquetas():
     # Código do envio/rastreio -> nome impresso na etiqueta.
     return {str(p.get('rastreio') or p.get('id')): p['nome'] for p in fila_da_ponte() if p.get('nome')}
@@ -160,10 +197,16 @@ def incluir_etiquetas_soltas():
     # Quando a planilha trouxer o pedido, o item da planilha toma o lugar deste.
     if not STATE['files']:
         return False
-    reais = {c for i in STATE['items'] + PENDENTES if not i.get('avulsa') for c in (i.get('code'), i.get('tracking')) if c}
+    # 16/12/2026: com o produto lido na lista de vendas do ML (extensão), o item entra completo (da_lista); a
+    # planilha, quando vier, continua tomando o lugar dele. Avulso só quando o envio não está em lista nenhuma.
+    reais = {c for i in STATE['items'] + PENDENTES if not (i.get('avulsa') or i.get('da_lista')) for c in (i.get('code'), i.get('tracking')) if c}
+    vendas = vendas_da_ponte()
+    com_produto = {c for c, v in vendas.items() if isinstance(v, dict) and v.get('produtos')}
     antes = len(STATE['items'])
     codigo_ok = lambda i: re.fullmatch(r'4\d{10}' if i['channel'] == 'Mercado Livre' else r'33\d{11}', i['code'])
-    STATE['items'] = [i for i in STATE['items'] if not (i.get('avulsa') and (i['code'] in reais or not codigo_ok(i)))]
+    STATE['items'] = [i for i in STATE['items'] if not (
+        (i.get('avulsa') and (i['code'] in reais or not codigo_ok(i) or (i['channel'] == 'Mercado Livre' and i['code'] in com_produto)))
+        or (i.get('da_lista') and i['code'] in reais))]
     trocou = False
     for i in STATE['items']:
         if i.get('avulsa') and i.get('title') == 'Produto fora da planilha: confira na etiqueta':
@@ -200,7 +243,8 @@ def incluir_etiquetas_soltas():
                           'ship_text': ('Entrou pela etiqueta impressa. ' + despachar).strip(),
                           'ship_date': data or dia.isoformat(), 'ship_late': atraso or bool(data and data < dia.isoformat()),
                           'source': 'etiqueta impressa', 'avulsa': True})
-        STATE['items'].append(item)
+        completos = itens_da_lista(item, vendas[codigo]) if canal == 'Mercado Livre' and codigo in com_produto else []
+        STATE['items'].extend(completos or [item])
         no_lote.add(codigo)
         mudou = True
     if mudou:

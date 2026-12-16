@@ -18,8 +18,8 @@ const cartao = (linhas, botoes) => ({ innerText: linhas.join('\n'), querySelecto
 const pronta = cartao(['#2000019949276368', '#2000019949276368', '#48709990421', 'Identificador do envio: #48709990421', '2 dez 18:26 hs', 'Não afeta sua reputação', 'COMPRADORA1', 'Compradora Um', 'COMPRADORA1', 'Iniciar conversa',
   'Etiqueta pronta para impressão', 'Você tem até amanhã às 15:30 h para despachar o pacote em uma Agência Mercado Livre e não ter atrasos.', 'Imprimir etiqueta',
   'Mini Squishy Glitter Brilha No Escuro Macio Sensorial Variado', '1 unidade'], [botao('Imprimir etiqueta')]);
-const semFiscal = cartao(['#2000019936947040', 'Identificador do envio: #48704413876', 'Anúncio sem dados fiscais', 'Adicione os dados fiscais para poder emitir a NF-e e entregar o pacote',
-  'Adicionar dados fiscais', 'Kit 3 Squishies Led Urso, Manteiga E Queijo Variado'], [botao('Adicionar dados fiscais', { tag: 'A', href: 'https://myaccount.mercadolivre.com.br/fiscal-information/order/2000019936947040?callback=x' })]);
+const semFiscal = cartao(['#2000000000000777', 'Identificador do envio: #40000000777', 'Anúncio sem dados fiscais', 'Adicione os dados fiscais para poder emitir a NF-e e entregar o pacote',
+  'Adicionar dados fiscais', 'Kit 3 Squishies Led Urso, Manteiga E Queijo Variado'], [botao('Adicionar dados fiscais', { tag: 'A', href: 'https://myaccount.mercadolivre.com.br/fiscal-information/order/2000000000000777?callback=x' })]);
 const emitir = cartao(['#2000016393441935', 'Identificador do envio: #48699724734', 'Pronta para emitir NF-e da venda', 'Logo poderá imprimir a etiqueta de envio', 'Emitir NF-e',
   'Kit 3 Mini Squishy Com Led Diamante Em.3 Cores Sortidas Variados'], [botao('Emitir NF-e', { tag: 'A', href: 'https://myaccount.mercadolivre.com.br/invoices/order/2000019926998666?source=ml' })]);
 const futuro = cartao(['#2000016389335701', 'Identificador do envio: #48697528892', 'Para enviar no dia 7 de dezembro',
@@ -116,5 +116,18 @@ assert.ok(/mlLog/.test(fonte) && !/quadro\.style/.test(fonte), 'mensagens da aut
   assert.strictEqual(pd.path, '/packs/marketplace/list');
   assert.ok(pd.queryParams.some((q) => q.key === 'filters' && q.value === 'TAB_TODAY'));
   assert.strictEqual(f.linhasDoJson({}).length, 0, 'resposta estranha: lista vazia, sem erro');
+  // 16/12/2026: produtos de cada venda (título, variação, SKU, quantidade, anúncio); dados inventados
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(cs[0].produtos)), [{ titulo: 'Kit teste com dez pecas', variacao: '', sku: '', qtd: 1, anuncio: '' }], 'sem lista de produtos: usa o rótulo da venda');
+  const pr = f.produtosDoJson({ label: 'Pacote', products: [
+    { label: 'Squishy Teste Azul', descriptions: ['Cor: Azul', 'Tamanho: P'], quantity: '3 unidades', sku: 'SKU: SKU-TES…', skuData: { value: 'SKU-TESTE-1' }, url: 'https://produto.mercadolivre.com.br/MLB-1234567890-squishy-teste-_JM' },
+    { label: 'Chaveiro Teste', descriptions: [], quantity: '1 unidade', sku: 'SKU: CURTO-1', url: '' },
+    { label: 'Sem SKU inteiro', quantity: '2 unidades', sku: 'SKU: ABC…' },
+    { label: '', quantity: '1 unidade' },
+  ] });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(pr.map((p) => [p.titulo, p.variacao, p.sku, p.qtd, p.anuncio]))), [
+    ['Squishy Teste Azul', 'Cor: Azul · Tamanho: P', 'SKU-TESTE-1', 3, 'MLB1234567890'],
+    ['Chaveiro Teste', '', 'CURTO-1', 1, ''],
+    ['Sem SKU inteiro', '', '', 2, ''],
+  ], 'SKU completo, quantidade, variação e anúncio; SKU cortado não vale');
 }
 console.log('ok Mercado Livre pela extensão: imprime a pronta, emite a NF-e, pendência fiscal, abertos sem cancelada');

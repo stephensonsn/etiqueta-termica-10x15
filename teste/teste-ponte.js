@@ -32,10 +32,15 @@ const EXT = 'chrome-extension://gnlbmakkaeblkpldbimblkgjoldhnjkl';
     cr = await p.pedir('OPTIONS', '/api/automacao/abertos', undefined, { origin: EXT, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' });
     assert.equal(cr.status, 204, 'preflight dos pedidos em aberto aceito');
     // comprador e apelido do ML (03/12): só a extensão grava; lixo é descartado
-    assert.equal((await p.pedir('POST', '/api/ml/compradores', { compradores: [{ envio: '48704413876', comprador: 'Lucas Rezende', nick: 'LR20260505155210' }] }, { origin: 'https://site-qualquer.com' })).status, 403, 'site de fora não grava comprador');
-    cr = await p.pedir('POST', '/api/ml/compradores', { compradores: [{ envio: '48704413876', venda: '2000019936947040', comprador: 'Lucas Rezende', nick: 'LR20260505155210' }, { envio: 'abc', comprador: 'x' }] }, { origin: EXT });
+    assert.equal((await p.pedir('POST', '/api/ml/compradores', { compradores: [{ envio: '40000000099', comprador: 'Cliente Teste', nick: 'CLIENTETESTE01' }] }, { origin: 'https://site-qualquer.com' })).status, 403, 'site de fora não grava comprador');
+    cr = await p.pedir('POST', '/api/ml/compradores', { compradores: [{ envio: '40000000099', venda: '2000000000000099', comprador: 'Cliente Teste', nick: 'CLIENTETESTE01' }, { envio: 'abc', comprador: 'x' }] }, { origin: EXT });
     assert.equal(cr.status, 200, 'extensão grava o comprador');
     assert.equal(cr.json.recebidos, 1, "envio inválido descartado");
+    // 16/12/2026: produtos do envio (para a Separação); lixo filtrado
+    cr = await p.pedir('POST', '/api/ml/compradores', { compradores: [{ envio: '40000000098', venda: '2000000000000098', produtos: [
+      { titulo: 'Squishy Teste', variacao: 'Cor: Azul', sku: 'SKU-TESTE-1', qtd: '2', anuncio: 'MLB1234567' },
+      { titulo: '', qtd: 1 }, { titulo: 'Anuncio estranho', qtd: 99999, anuncio: 'XYZ' }] }] }, { origin: EXT });
+    assert.equal(cr.json.recebidos, 1, 'envio só com produtos também entra');
     const pu = await p.pedir('POST', '/api/pulso', { versao: 't' }, { origin: EXT });
     assert.equal(typeof pu.json.automacao.mercadoLivre, 'boolean', 'pulso devolve a chave do Mercado Livre');
     // acesso da extensão a 127.0.0.1 retido no Chrome (02/12): o background precisa de CORS

@@ -30,6 +30,11 @@ function iniciar(contexto) {
   try { dados = { ...dados, ...JSON.parse(fs.readFileSync(ARQ(), 'utf8')) }; } catch (_) { /* primeira vez */ }
   loja.quandoMudarEstoque((p) => enviarEstoqueDoProduto(p.chave));
   setInterval(() => { consultarPedidos().catch((e) => evento(`pedidos: ${e.message}`)); }, 120000);
+  // 16/12/2026: medidas do pacote dos anúncios para a calculadora de embalagem da Separação, sozinhas: ao subir
+  // e 1 vez por dia, só com a conta conectada (chamar já tem tempo máximo e nova tentativa com espera crescente)
+  const medidasDoDia = () => { if (conectado()) sincronizarAnuncios().catch((e) => evento(`anúncios: ${e.message}`)); };
+  setTimeout(medidasDoDia, 60000).unref?.();
+  setInterval(medidasDoDia, 24 * 3600 * 1000).unref?.();
 }
 function gravar() { try { fs.writeFileSync(ARQ(), JSON.stringify(dados)); } catch (e) { log(`ml: não gravou ${e.message}`); } }
 function evento(txt) {
@@ -172,8 +177,17 @@ function medidasDoAnuncio(it) {
   const skus = new Set();
   for (const v of it.variations || []) { const s = skuDe(v.attributes, v.seller_custom_field); if (s) skus.add(s); }
   const s = skuDe(it.attributes, it.seller_custom_field); if (s) skus.add(s);
-  const chaves = skus.size ? [...skus].map((k) => `sku:${k}`) : ((it.variations || []).length ? [] : [`anuncio:${it.id}|`]);
-  return chaves.map((chave) => ({ chave, peso: peso || null, medidas, nome: it.title || '' }));
+  const chaves = new Set([...skus].map((k) => `sku:${k}`));
+  // 16/12/2026: também pelo anúncio e pela variação, no formato da chave da Separação (pedidos.chave_medida:
+  // "anuncio:MLB123|cor : variado | personagem : urso", sem acento e em minúsculas): casa com venda sem SKU
+  const norm = (t) => String(t || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+  if ((it.variations || []).length) {
+    for (const v of it.variations) {
+      const combo = (v.attribute_combinations || []).map((a) => `${a.name} : ${a.value_name}`).join(' | ');
+      if (combo) chaves.add(`anuncio:${it.id}|${norm(combo)}`);
+    }
+  } else chaves.add(`anuncio:${it.id}|`);
+  return [...chaves].map((chave) => ({ chave, peso: peso || null, medidas, nome: it.title || '' }));
 }
 
 async function sincronizarAnuncios() {

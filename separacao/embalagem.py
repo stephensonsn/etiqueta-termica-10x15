@@ -332,8 +332,11 @@ def escolher(itens, medidas, embalagens, quando_nao_cabe='caixa', regras=()):
                 dado = {**dado, **{k: v for k, v in lido.items() if v is not None}}
         p, m = _unidade(dado or {}, embalagens)
         if not m:
-            faltam.append({'chave': chave, 'titulo': i.get('title') or '', 'sku': i.get('sku') or '',
-                           'peso': p, 'quantidade': int(i.get('quantity') or 1)})
+            falta = {'chave': chave, 'titulo': i.get('title') or '', 'sku': i.get('sku') or '',
+                     'peso': p, 'quantidade': int(i.get('quantity') or 1)}
+            if i.get('channel') == 'Mercado Livre' and re.fullmatch(r'MLB\d{6,14}', str(i.get('product_id') or '')):
+                falta['anuncio'] = i['product_id']  # a tela mostra o anúncio de onde a medida deveria vir
+            faltam.append(falta)
             continue
         q = int(i.get('quantity') or 1)
         if p is None:

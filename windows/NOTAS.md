@@ -10,6 +10,12 @@ Instaladores para **macOS 12+** (`EtiquetaTermica-<versão>.dmg`) e **Windows 10
   - A configuração, o histórico e os dados da bancada (ambiente, vídeos, login do Drive) ficam.
   - A versão anterior vai para backup e volta sozinha se a nova não responder.
 
+## Novidade da 0.5.7
+- **Separação com o produto em todo pedido do Mercado Livre.** O pedido que não veio na planilha (etiqueta impressa, envio em trânsito, Flex entregue) entra com o produto, a variação, o SKU, a quantidade e o número da venda, lidos na lista de vendas pela extensão. Nada de "Confira o produto na etiqueta" quando a loja já sabe o que foi vendido.
+- **Embalagem calculada para esses pedidos.** Com o produto conhecido, a calculadora de embalagem usa a medida já guardada pelo SKU ou pelo anúncio.
+- **Medidas do pacote direto do anúncio.** Com a conta do Mercado Livre conectada em Estoque, a ponte lê sozinha, uma vez por dia, as medidas e o peso do pacote cadastrados em cada anúncio. Quando ainda falta a medida, o "?" mostra de qual anúncio ela deveria vir.
+- Extensão 1.16.0. No Chrome ela se recarrega sozinha depois de atualizar o programa.
+
 ## Novidade da 0.5.6
 - **Shopee na impressão automática.** Ligue em Configurações → Impressão automática → Shopee. A aba da Shopee entra no grupo "Automação" e, a cada minuto, manda à térmica a etiqueta dos pacotes que a Shopee já deixa imprimir. Ela não emite NF-e nem organiza o envio: isso continua na Shopee. Um ícone flutuante na Central do Vendedor mostra se está ligada e o que fez.
 - **Etiqueta da Shopee maior.** Sai no tamanho original, centralizada, com os 5 últimos dígitos do rastreio grandes para conferir na separação.

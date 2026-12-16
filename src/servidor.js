@@ -535,6 +535,12 @@ const servidor = http.createServer(async (req, res) => {
               code: /^\d{8,14}$/.test(String(c && c.envio)) ? String(c.envio) : '',
               order: /^\d{10,20}$/.test(String(c && c.venda)) ? String(c.venda) : '',
               comprador: String((c && c.comprador) || '').slice(0, 80), nick: String((c && c.nick) || '').slice(0, 40),
+              // 16/12/2026: o que foi vendido no envio, para a Separação mostrar o produto e calcular a embalagem
+              produtos: (Array.isArray(c && c.produtos) ? c.produtos : []).slice(0, 20).map((p) => ({
+                titulo: String((p && p.titulo) || '').trim().slice(0, 160), variacao: String((p && p.variacao) || '').trim().slice(0, 120),
+                sku: String((p && p.sku) || '').trim().slice(0, 60), qtd: Math.max(1, Math.min(999, parseInt(p && p.qtd, 10) || 1)),
+                anuncio: /^MLB\d{6,14}$/.test(String(p && p.anuncio)) ? String(p.anuncio) : '',
+              })).filter((p) => p.titulo),
             })).filter((c) => c.code);
             vendas.ligar(lista);
             return json({ ok: true, recebidos: lista.length });
