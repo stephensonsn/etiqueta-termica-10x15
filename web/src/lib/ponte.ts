@@ -55,7 +55,7 @@ export type Config = {
 }
 
 // Impressão automática por loja (Configurações): chave geral + uma caixa por loja
-export type Loja = 'mercadoLivre' | 'tiktok'
+export type Loja = 'mercadoLivre' | 'tiktok' | 'shopee'
 export type Automacao = { ligado: boolean; lojas: Record<Loja, boolean>; alteradoEm?: number }
 
 export type UsbPorta = { fila: string; nome: string; ligada: boolean; semFila?: boolean; uri?: string }

@@ -83,8 +83,8 @@ desenharTikTok();
 // ---------- monitor de status (quadrinho na página do TikTok) ----------
 // Fechado ou minimizado no TikTok: volta aberto, em todas as abas (a posição arrastada é mantida).
 document.getElementById('ttMonitor').onclick = async () => {
-  const { ttQuadro, mlQuadro } = await chrome.storage.local.get(['ttQuadro', 'mlQuadro']);
-  await chrome.storage.local.set({ ttQuadro: { ...(ttQuadro || {}), modo: 'aberto' }, mlQuadro: { ...(mlQuadro || {}), modo: 'aberto' } });
+  const { ttQuadro, mlQuadro, spQuadro } = await chrome.storage.local.get(['ttQuadro', 'mlQuadro', 'spQuadro']);
+  await chrome.storage.local.set({ ttQuadro: { ...(ttQuadro || {}), modo: 'aberto' }, mlQuadro: { ...(mlQuadro || {}), modo: 'aberto' }, spQuadro: { ...(spQuadro || {}), modo: 'aberto' } });
   try {
     const [aba] = await chrome.tabs.query({ url: TIKTOK, active: true, currentWindow: true });
     if (!aba) { const { ttAba } = await chrome.storage.session.get('ttAba').catch(() => ({})); const [outra] = (await chrome.tabs.query({ url: TIKTOK, pinned: false })).filter((t) => t.id !== ttAba); if (outra) { await chrome.tabs.update(outra.id, { active: true }); await chrome.windows.update(outra.windowId, { focused: true }); } }

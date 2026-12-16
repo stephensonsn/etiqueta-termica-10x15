@@ -267,7 +267,7 @@ const servidor = http.createServer(async (req, res) => {
       const host = (req.headers.host || '').toLowerCase();
       const proprio = [`127.0.0.1:${cfg.porta}`, `localhost:${cfg.porta}`];
       // a extensão do Chrome (ícone de pendências) só pode ler e avisar pendências; o resto é só do painel
-      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota.startsWith('/api/impressao') || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/pulso' || rota === '/api/ml/impressos' || rota === '/api/automacao/abertos' || rota === '/api/automacao/interromper' || rota === '/api/ml/compradores' || rota === '/api/produtos/medidas' || rota === '/api/tiktok/robo-log' || rota === '/api/tiktok/robo-imprimir' || rota === '/api/cancelados');
+      const daExtensao = /^chrome-extension:\/\/[a-p]{32}$/.test(origem) && (rota === '/api/pendencias' || rota === '/api/pendencias/extensao' || rota.startsWith('/api/impressao') || rota === '/api/tiktok/enderecos' || rota === '/api/tiktok/impressos' || rota === '/api/tiktok/arquivos' || rota === '/api/shopee/arquivo' || rota === '/api/shopee/impressos' || rota === '/api/pulso' || rota === '/api/ml/impressos' || rota === '/api/automacao/abertos' || rota === '/api/automacao/interromper' || rota === '/api/ml/compradores' || rota === '/api/produtos/medidas' || rota === '/api/tiktok/robo-log' || rota === '/api/tiktok/robo-imprimir' || rota === '/api/cancelados');
       if (!proprio.includes(host) || (origem && !daExtensao && !proprio.map((x) => `http://${x}`).includes(origem))) {
         res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('acesso negado');
       }
@@ -490,6 +490,16 @@ const servidor = http.createServer(async (req, res) => {
           const lido = full.lerPreparacao(await full.textoDoPdf(await corpo(req, 15 * 1024 * 1024, true)));
           return json({ envio: fullEnvios.importar(lido), avisos: lido.avisos });
         } catch (e) { log(`ERRO Full importar PDF: ${e.message}`); return json({ erro: e.message }, 400); }
+      }
+      if (req.method === 'GET' && rota === '/api/shopee/impressos') return json({ pacotes: require('./impressora').pacotesImpressosSp() });
+      if (req.method === 'POST' && rota === '/api/shopee/arquivo') {
+        // 16/12/2026: ZIP "Térmica ZPL" que a automação da Shopee baixou na página (a ponte imprime)
+        try {
+          const { base64, pacotes } = JSON.parse(await corpo(req, 28 * 1024 * 1024) || '{}');
+          const motivo = require('./impressora').motivoSemImprimir('shopee');
+          if (motivo) { log(`Shopee: arquivo não recebido (${motivo}); o navegador baixa para Downloads`); return json({ erro: motivo, baixar: true }, 409); }
+          return json(await require('./impressora').receberArquivoShopee(base64, pacotes));
+        } catch (e) { log(`ERRO Shopee sem baixar: ${e.message}`); return json({ erro: e.message }, 400); }
       }
       if (req.method === 'POST' && rota === '/api/tiktok/arquivos') {
         // arquivos da janela "Imprimir resultado" do TikTok, lidos pela extensão sem baixar

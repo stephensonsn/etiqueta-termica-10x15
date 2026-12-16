@@ -244,10 +244,11 @@ function SecaoHistorico({ c, total, maisAntiga }: { c: Config; total: number; ma
 const LOJAS: { valor: Loja; rotulo: string; detalhe: string }[] = [
   { valor: 'mercadoLivre', rotulo: 'Mercado Livre', detalhe: 'pela extensão do Chrome, na conta logada' },
   { valor: 'tiktok', rotulo: 'TikTok', detalhe: 'pela extensão do Chrome, no grupo Automação' },
+  { valor: 'shopee', rotulo: 'Shopee', detalhe: 'pela extensão do Chrome; imprime o envio já organizado' },
 ]
 function CartaoAutomacao({ automacao, semContasMl, contasMl }: { automacao?: Automacao; semContasMl: boolean; contasMl: number }) {
   const salvar = useSalvar()
-  const a: Automacao = automacao ?? { ligado: false, lojas: { mercadoLivre: false, tiktok: false } }
+  const a: Automacao = automacao ?? { ligado: false, lojas: { mercadoLivre: false, tiktok: false, shopee: false } }
   const todas = LOJAS.every((l) => a.lojas[l.valor])
   const algumas = LOJAS.some((l) => a.lojas[l.valor])
   const gravar = (parcial: Partial<Automacao>) => salvar.mutate({ automacao: { ...parcial } })
@@ -263,10 +264,10 @@ function CartaoAutomacao({ automacao, semContasMl, contasMl }: { automacao?: Aut
       <div className='flex flex-col gap-3 px-5 py-4'>
         <div className='flex items-center gap-3'>
           <Checkbox id='auto-todas' checked={todas ? true : algumas ? 'indeterminate' : false} disabled={!a.ligado}
-            onCheckedChange={() => gravar({ lojas: { mercadoLivre: !todas, tiktok: !todas } })} />
+            onCheckedChange={() => gravar({ lojas: { mercadoLivre: !todas, tiktok: !todas, shopee: !todas } })} />
           <Label htmlFor='auto-todas' className='text-sm font-medium'>Selecionar todas</Label>
         </div>
-        <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
+        <div className='grid grid-cols-1 gap-3 sm:grid-cols-3'>
           {LOJAS.map((l) => (
             <label key={l.valor} htmlFor={`auto-${l.valor}`} className={cn('flex items-start gap-3 rounded-lg border px-4 py-3', !a.ligado && 'opacity-60')}>
               <Checkbox id={`auto-${l.valor}`} className='mt-0.5' checked={a.lojas[l.valor]} disabled={!a.ligado}

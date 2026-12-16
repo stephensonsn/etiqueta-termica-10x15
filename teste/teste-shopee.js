@@ -1,0 +1,40 @@
+// Shopee (extensao-chrome/shopee.js, 16/12/2026): leitura dos cartões da aba "A Enviar" (um pacote por
+// linha, cancelado fora) e o link do arquivo na resposta da Shopee. Dados inventados.
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const codigo = fs.readFileSync(path.join(__dirname, '..', 'extensao-chrome', 'shopee.js'), 'utf8');
+const ctx = { __TESTE__: true, location: { pathname: '/portal/sale/order' }, sessionStorage: { getItem: () => null, setItem() {} }, document: {}, chrome: { runtime: { onMessage: { addListener() {} } }, storage: { local: { get: async () => ({}), set: async () => {} } } } };
+ctx.window = ctx; ctx.top = ctx;
+vm.runInNewContext(codigo, ctx);
+const { pacotesDe, acharLink } = ctx.__shopee;
+
+const cartao = (status, pacotes, pedido = 111) => ({ order_card: { card_header: { order_sn: 'SN' + pedido }, status_info: { status }, order_ext_info: { order_id: pedido }, package_ext_info_list: pacotes } });
+const pk = (n, extra = {}) => ({ package_number: n, fulfilment_channel_id: 90006, has_tracking: false, ...extra });
+
+const lista = JSON.parse(JSON.stringify(pacotesDe([
+  cartao('A enviar', [pk('OFGTESTE01', { has_tracking: true })], 1),
+  cartao('A enviar', [pk('OFGTESTE02'), pk('OFGTESTE03')], 2),
+  cartao('Cancelado', [pk('OFGTESTE04')], 3),
+  { package_level_order_card: null },
+])));
+assert.deepStrictEqual([...lista.map((p) => p.pacote)], ['OFGTESTE01', 'OFGTESTE02', 'OFGTESTE03'], 'cancelado e cartão vazio ficam fora');
+assert.strictEqual(lista[0].canal, 90006);
+assert.strictEqual(lista[0].rastreio, true);
+assert.strictEqual(lista[1].pedido, '2');
+assert.strictEqual(lista[0].grupo, 0, 'sem grupo de envio vale 0, como a página');
+
+assert.strictEqual(acharLink({ list: [{ file_link: 'https://arquivo.exemplo/x.zip' }] }), 'https://arquivo.exemplo/x.zip');
+assert.strictEqual(acharLink({ status: 'gerando' }), '');
+
+// manifesto: Shopee carrega o robô só na lista de pedidos e o ícone em toda a Central do Vendedor
+const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'extensao-chrome', 'manifest.json'), 'utf8'));
+const scripts = (arq) => m.content_scripts.filter((c) => c.js.includes(arq)).flatMap((c) => c.matches);
+assert.deepStrictEqual(scripts('shopee.js'), ['https://seller.shopee.com.br/portal/sale/order*']);
+assert.deepStrictEqual(scripts('painel-shopee.js'), ['https://seller.shopee.com.br/*']);
+assert.ok(scripts('aviso-automacao.js').includes('https://seller.shopee.com.br/portal/sale/order*'));
+assert.ok(m.host_permissions.includes('https://seller.shopee.com.br/*'));
+console.log('ok: shopee (cartões, link e manifesto)');

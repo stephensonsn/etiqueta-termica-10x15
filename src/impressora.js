@@ -780,6 +780,32 @@ function marcarImpressoMl(envio) {
   try { fs.writeFileSync(ARQ_IMPRESSOS_ML, JSON.stringify(impressosMl)); } catch (_) { /* fica na memória */ }
 }
 const enviosImpressosMl = () => Object.keys(impressosMl);
+// Shopee (16/12/2026): pacotes (número OFG do pacote) cuja etiqueta a automação da extensão já mandou, 5 dias.
+// A extensão consulta antes de pedir o documento à Shopee: o mesmo pacote nunca sai duas vezes.
+const ARQ_IMPRESSOS_SP = path.join(DADOS, 'logs', 'shopee-impressos.json');
+let impressosSp = {};
+try { impressosSp = JSON.parse(fs.readFileSync(ARQ_IMPRESSOS_SP, 'utf8')); } catch (_) { /* primeira vez */ }
+function marcarImpressoSp(pacotes) {
+  const lim = Date.now() - 5 * 864e5;
+  for (const k of Object.keys(impressosSp)) if (impressosSp[k] < lim) delete impressosSp[k];
+  for (const p of [].concat(pacotes || [])) if (/^[A-Z0-9]{6,40}$/i.test(String(p))) impressosSp[String(p)] = Date.now();
+  try { fs.writeFileSync(ARQ_IMPRESSOS_SP, JSON.stringify(impressosSp)); } catch (_) { /* fica na memória */ }
+}
+const pacotesImpressosSp = () => Object.keys(impressosSp);
+// ZIP "Térmica ZPL" que a extensão baixou na página da Shopee (sem passar por Downloads)
+async function receberArquivoShopee(base64, pacotes) {
+  const buf = Buffer.from(String(base64 || ''), 'base64');
+  if (!buf.length || buf.length > 20 * 1024 * 1024) throw new Error('arquivo da Shopee vazio ou grande demais');
+  let zpl = '';
+  if (buf.toString('latin1', 0, 2) === 'PK') {
+    for (const n of zip.nomes(buf).filter((x) => /\.(txt|zpl)$/i.test(x))) { const t = zip.extrair(buf, n).toString('utf8'); if (/\^XA/.test(t)) zpl += t + '\n'; }
+  } else zpl = buf.toString('utf8');
+  if (!/\^XA/.test(zpl)) throw new Error('o arquivo da Shopee não trouxe etiqueta ZPL');
+  log(`Shopee (sem baixar): ${[].concat(pacotes || []).length} pacote(s)`);
+  const feitos = await receberZpl(zpl, { origem: 'Shopee', esperarImpressao: false });
+  marcarImpressoSp(pacotes);
+  return { etiquetas: feitos.length };
+}
 
 // Uma fila de impressão para tudo (Mercado Livre, Shopee, TikTok, Downloads): as etiquetas saem na
 // ordem em que ficaram prontas, uma atrás da outra, enquanto as seguintes ainda estão sendo montadas.
@@ -1234,4 +1260,4 @@ async function receberArquivosTikTok(arquivos) {
 
 // fila sem montar o estado inteiro (o ícone da extensão consulta a cada 5 s)
 const aguardandoNoCanal = (canal) => pedidos.filter((p) => p.estado === 'aguardando' && (p.canal || canalDe(p.origem, p)) === canal);
-module.exports = { motivoSemImprimir, _escreverBle: escreverBle, definirSeloNoEnvio, aguardandoNoCanal, pausa, canalDe, pausado, CANAIS, remetenteDe, escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleTem, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };
+module.exports = { receberArquivoShopee, pacotesImpressosSp, motivoSemImprimir, _escreverBle: escreverBle, definirSeloNoEnvio, aguardandoNoCanal, pausa, canalDe, pausado, CANAIS, remetenteDe, escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleTem, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };

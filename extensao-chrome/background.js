@@ -49,6 +49,20 @@ chrome.runtime.onMessage.addListener((msg, _de, responder) => {
     .catch(() => responder({ ok: false, envios: [] }));
   return true; // resposta assíncrona
 });
+// Shopee (16/12/2026): pacotes já mandados à térmica e o ZIP "Térmica ZPL" baixado na página
+chrome.runtime.onMessage.addListener((msg, _de, responder) => {
+  if (!msg || msg.tipo !== 'spImpressos') return;
+  fetch(`${PONTE}/api/shopee/impressos`, { cache: 'no-store' }).then((r) => r.json()).then((j) => responder({ ok: true, pacotes: j.pacotes || [] }))
+    .catch(() => responder({ ok: false, pacotes: [] }));
+  return true;
+});
+chrome.runtime.onMessage.addListener((msg, _de, responder) => {
+  if (!msg || msg.tipo !== 'spArquivo' || typeof msg.base64 !== 'string') return;
+  fetch(`${PONTE}/api/shopee/arquivo`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ base64: msg.base64, pacotes: (msg.pacotes || []).slice(0, 50) }) })
+    .then((r) => r.json().then((j) => responder({ ok: r.ok && !j.erro, status: r.status, ...j })))
+    .catch(() => responder({ ok: false, erro: 'a ponte não respondeu' }));
+  return true;
+});
 // comprador e apelido de cada envio do Mercado Livre (lidos na lista de vendas): a busca da Fila usa
 chrome.runtime.onMessage.addListener((msg) => {
   if (!msg || msg.tipo !== 'compradores' || !Array.isArray(msg.compradores)) return;
@@ -81,11 +95,13 @@ chrome.runtime.onMessage.addListener((msg) => {
 // mas a aba continua lá; sem id, adota a que já está no grupo em vez de abrir outra e fecha as sobrando.
 const URL_PEDIDOS = 'https://seller-br.tiktok.com/order?selected_sort=1&tab=to_ship';
 const URL_ML = 'https://vendedores.mercadolivre.com.br/vendas/omni/lista?filters=TAB_TODAY&subFilters=&search=&limit=50&offset=0&startPeriod=';
+const URL_SP = 'https://seller.shopee.com.br/portal/sale/order?type=toship&source=to_process';
 const GRUPO = 'Automação';
 const GRUPOS_ANTIGOS = ['Automação TikTok'];
 const LOJAS_AUTO = {
   tiktok: { chave: 'ttAba', url: URL_PEDIDOS, host: /^https:\/\/seller-br\.tiktok\.com\//, pagina: /^https:\/\/seller-br\.tiktok\.com\/order/, auto: 'ttAuto', sinal: (r) => r.ttAuto && r.ttAuto.quando, recarga: 'ttRecarga', fixadaAntiga: 'https://seller-br.tiktok.com/*' },
   mercadoLivre: { chave: 'mlAba', url: URL_ML, host: /^https:\/\/[a-z]+\.mercadolivre\.com\.br\//, pagina: /\.mercadolivre\.com\.br\/(vendas\/omni\/lista|invoices\/order)/, auto: 'mlAuto', sinal: (r) => r.mlSinal, recarga: 'mlRecarga' },
+  shopee: { chave: 'spAba', url: URL_SP, host: /^https:\/\/seller\.shopee\.com\.br\//, pagina: /^https:\/\/seller\.shopee\.com\.br\/portal\/sale\/order/, auto: 'spAuto', sinal: (r) => r.spSinal, recarga: 'spRecarga' },
 };
 async function gruposAuto() {
   const gs = [];
@@ -160,7 +176,7 @@ async function abaAuto(loja = 'tiktok') {
   }
   return id;
 }
-const abasAuto = async () => ({ tiktok: await abaAuto('tiktok'), mercadoLivre: await abaAuto('mercadoLivre') });
+const abasAuto = async () => ({ tiktok: await abaAuto('tiktok'), mercadoLivre: await abaAuto('mercadoLivre'), shopee: await abaAuto('shopee') });
 // sinal da página velho há mais de 3 min (ela grava a cada 30-60 s); recarrega no máximo a cada 3 min
 const SEM_SINAL = 3 * 60 * 1000;
 async function abaTravada(loja, sinal, agora = Date.now()) {
@@ -175,7 +191,7 @@ let abrindo = null;
 function garantirAbaAuto() {
   if (abrindo) return abrindo;
   abrindo = (async () => {
-    const reg = await chrome.storage.local.get(['ttAuto', 'mlAuto', 'mlSinal']);
+    const reg = await chrome.storage.local.get(['ttAuto', 'mlAuto', 'mlSinal', 'spAuto', 'spSinal']);
     for (const loja of Object.keys(LOJAS_AUTO)) {
       const L = LOJAS_AUTO[loja];
       const ligada = !!(reg[L.auto] && reg[L.auto].dono);
@@ -194,7 +210,7 @@ function garantirAbaAuto() {
       await agrupar(t.id);
       if (!(await ligadaNoApp(loja))) { await fecharAbaAuto(loja); continue; } // desligou enquanto a aba abria
       if (loja === 'tiktok') await chrome.storage.local.set({ ttAuto: { dono: 'icone', quando: Date.now() } }); // a aba nova assume já
-      else await chrome.storage.local.set({ mlSinal: Date.now() });
+      else await chrome.storage.local.set({ [loja === 'shopee' ? 'spSinal' : 'mlSinal']: Date.now() });
     }
   })().catch(() => {}).finally(() => { abrindo = null; });
   return abrindo;
@@ -237,7 +253,7 @@ chrome.runtime.onMessage.addListener((msg, _de, responder) => {
   setTimeout(() => responder(true), Math.max(0, Math.min(Number(msg.ms) || 0, 120000)));
   return true;
 });
-chrome.storage.onChanged.addListener((m, area) => { if (area === 'local' && (m.ttAuto || m.mlAuto)) garantirAbaAuto(); });
+chrome.storage.onChanged.addListener((m, area) => { if (area === 'local' && (m.ttAuto || m.mlAuto || m.spAuto)) garantirAbaAuto(); });
 
 // ---------- pulso para a ponte (watchdog, doc/WATCHDOG.md) ----------
 // A cada minuto prova que o caminho Chrome -> ponte funciona (com preflight, como os envios de verdade)
@@ -246,7 +262,7 @@ chrome.storage.onChanged.addListener((m, area) => { if (area === 'local' && (m.t
 const ORIGENS_ML = ['https://vendedores.mercadolivre.com.br/*', 'https://myaccount.mercadolivre.com.br/*'];
 async function temAcessoMl() { try { return await chrome.permissions.contains({ origins: ORIGENS_ML }); } catch (_) { return true; } }
 async function pulso() {
-  const { ttAuto, ttConferencia, ttFiscais: fiscaisAba, ttRobo, mlAuto, mlFiscais } = await chrome.storage.local.get(['ttAuto', 'ttConferencia', 'ttFiscais', 'ttRobo', 'mlAuto', 'mlFiscais']);
+  const { ttAuto, ttConferencia, ttFiscais: fiscaisAba, ttRobo, mlAuto, mlFiscais, spAuto } = await chrome.storage.local.get(['ttAuto', 'ttConferencia', 'ttFiscais', 'ttRobo', 'mlAuto', 'mlFiscais', 'spAuto']);
   // pedidos travados por cadastro: os da aba e os do robô sem aba (um pedido só uma vez)
   const roboFiscais = Object.entries((ttRobo && ttRobo.travados) || {}).map(([pedido, t]) => ({ pedido, motivo: t.motivo || '', quando: t.quando || 0, produtos: [] }));
   const ttFiscais = [...(Array.isArray(fiscaisAba) ? fiscaisAba : []), ...roboFiscais.filter((r) => !(fiscaisAba || []).some((f) => f.pedido === r.pedido))];
@@ -264,6 +280,9 @@ async function pulso() {
   if (j && j.pausa && typeof j.pausa === 'object') await chrome.storage.local.set({ pausaCanais: j.pausa });
   if (quer && typeof quer.mercadoLivre === 'boolean' && quer.mercadoLivre !== !!(mlAuto && mlAuto.dono)) {
     await chrome.storage.local.set({ mlAuto: { dono: quer.mercadoLivre ? 'app' : null, quando: Date.now() } });
+  }
+  if (quer && typeof quer.shopee === 'boolean' && quer.shopee !== !!(spAuto && spAuto.dono)) {
+    await chrome.storage.local.set({ spAuto: { dono: quer.shopee ? 'app' : null, quando: Date.now() } });
   }
   if (!quer || typeof quer.tiktok !== 'boolean' || quer.tiktok === corpo.automacao) return;
   await chrome.storage.local.set({ ttAuto: { dono: quer.tiktok ? 'icone' : null, quando: Date.now() } });
