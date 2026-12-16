@@ -2,13 +2,19 @@ Instaladores para **macOS 12+** (`EtiquetaTermica-<versão>.dmg`) e **Windows 10
 
 ## O que vem no instalador
 - **Ponte de etiquetas e painel.** Instala só para o seu usuário, sem pedir administrador. Já traz Node.js, Python com ReportLab (separação do dia) e, no Windows, o SumatraPDF e o programa nativo (cabo USB direto e Bluetooth 4.0).
-- **Extensão do Chrome**, para a impressão automática do Mercado Livre e do TikTok. O instalador abre o Chrome em `chrome://extensions` e a pasta da extensão. Falta só ligar o "Modo do desenvolvedor", clicar em "Carregar sem compactação", escolher a pasta `extensao-chrome` e, em Detalhes, liberar o "Acesso ao site: Em todos os sites".
+- **Extensão do Chrome**, para a impressão automática do Mercado Livre, do TikTok e da Shopee. O instalador abre o Chrome em `chrome://extensions` e a pasta da extensão. Falta só ligar o "Modo do desenvolvedor", clicar em "Carregar sem compactação", escolher a pasta `extensao-chrome` e, em Detalhes, liberar o "Acesso ao site: Em todos os sites".
 - **Opcionais, já marcados.** Quem não quer, desmarca no Windows ou responde "n" no Mac:
   - **Driver do fabricante da impressora.** Só instala se ainda não estiver no computador. Ele baixa do site do fabricante, confere a soma e abre o instalador oficial; o sistema pede a senha ou a permissão de administrador. As etiquetas imprimem sem ele: o driver serve para imprimir de outros programas.
   - **Bancada de vídeo da embalagem (câmera).** Baixa cerca de 300 MB (OpenCV, MediaPipe, leitor de código e modelo das mãos) e usa o Python que já vem no instalador.
 - **Atualizar** é rodar o instalador novo.
   - A configuração, o histórico e os dados da bancada (ambiente, vídeos, login do Drive) ficam.
   - A versão anterior vai para backup e volta sozinha se a nova não responder.
+
+## Novidade da 0.5.6
+- **Shopee na impressão automática.** Ligue em Configurações → Impressão automática → Shopee. A aba da Shopee entra no grupo "Automação" e, a cada minuto, manda à térmica a etiqueta dos pacotes que a Shopee já deixa imprimir. Ela não emite NF-e nem organiza o envio: isso continua na Shopee. Um ícone flutuante na Central do Vendedor mostra se está ligada e o que fez.
+- **Etiqueta da Shopee maior.** Sai no tamanho original, centralizada, com os 5 últimos dígitos do rastreio grandes para conferir na separação.
+- **Separação sem "Atrasado" falso.** Só aparece quando a loja diz que está atrasado; a planilha exportada na véspera com "hoje" fica como hoje.
+- Extensão 1.15.0. Ela pede acesso novo ao site da Shopee, então o Chrome a desliga depois de atualizar: abra `chrome://extensions`, ligue a "Etiqueta Térmica" e, em Detalhes, confira o acesso ao site. Até isso, nenhuma loja imprime sozinha.
 
 ## Novidade da 0.5.4
 - **Chrome bem mais leve com a impressão automática ligada.** A aba do Mercado Livre confere as vendas a cada minuto pela mesma chamada que a tela usa, sem recarregar a página; só recarrega para imprimir, emitir NF-e ou a cada 10 minutos. A aba do TikTok confere a lista pela API e recarrega no máximo a cada 30 minutos.
