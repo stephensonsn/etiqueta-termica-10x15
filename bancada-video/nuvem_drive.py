@@ -25,7 +25,7 @@ TIPO_PASTA = "application/vnd.google-apps.folder"
 
 def ler_cliente(caminho):
     """client_secret do tipo "TVs e dispositivos de entrada limitada" (baixado do Google Cloud)."""
-    with open(caminho, encoding="utf-8") as f:
+    with open(caminho, encoding="utf-8-sig") as f:
         d = json.load(f)
     d = d.get("installed") or d.get("web") or d
     return d["client_id"], d.get("client_secret", "")

@@ -24,7 +24,9 @@ foreach ($p in @(Processos)) { Stop-Process -Id $p.ProcessId -Force -ErrorAction
 
 try { Unregister-ScheduledTask -TaskName $Tarefa -Confirm:$false -ErrorAction Stop; Passo 'tarefa removida' } catch { Passo 'sem tarefa para remover' }
 try { Unregister-ScheduledTask -TaskName "$Tarefa - atualizar" -Confirm:$false -ErrorAction Stop; Passo 'tarefa de atualização removida' } catch { }
-Remove-Item (Join-Path ([Environment]::GetFolderPath('Startup')) 'Etiqueta Termica 10x15.lnk') -Force -ErrorAction SilentlyContinue
+$Inicio = [Environment]::GetFolderPath('Startup')
+if (-not $Inicio) { $Inicio = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup' }
+Remove-Item (Join-Path $Inicio 'Etiqueta Termica 10x15.lnk') -Force -ErrorAction SilentlyContinue
 
 # programa: tudo menos dados, backups e o desinstalador do Inno (que se apaga sozinho no fim)
 $preservar = @('config.json', 'logs', 'recebidos', 'previa')

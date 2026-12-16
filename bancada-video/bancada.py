@@ -23,10 +23,10 @@ import time
 import cv2
 
 import leitor
-from cameras import Camera, listar_cameras, montar
+from cameras import Camera, Previas, listar_cameras, listar_detalhes, montar
 from cena import Cena
 from visao import Visao
-from comum import carregar_config, iniciar_log
+from comum import gravar_no_config, carregar_config, iniciar_log
 from gravador import Gravador, codificador, desenhar_caixas, ffmpeg_exe
 from indice import Indice, sha256
 from maquina import Maquina
@@ -85,6 +85,9 @@ class Bancada:
         self._caixas, self._caixas_ate = [], 0.0       # quadrado com o pedido em volta da etiqueta lida
         self._prox_previa = 0.0
         self.parar = threading.Event()
+        self.previas = Previas()                                    # fotos da tela Câmeras
+        self.abrir_camera = lambda i: Camera(i, cfg["largura"], cfg["altura"], log)
+        self._trava_cameras = threading.Lock()
 
     # ---- estado para a página
     def estado(self):
@@ -111,6 +114,8 @@ class Bancada:
             "conferencia": self.visao.parcial() if g else [],
             "alertas_visao": self.visao.alertas() if g else [],
             "cameras": len(self.fontes),
+            "camera_ok": bool(self.fontes and getattr(self.fontes[0], "ok", True)),
+            "cameras_escolhidas": [f.fonte for f in self.fontes if isinstance(getattr(f, "fonte", None), int)],
             "segundos": int(agora - g.inicio) if g else 0,
             "marcas": g.marcas if g else [],
             "maos": self.ultima_obs.maos if self.ultima_obs else 0,
@@ -122,6 +127,86 @@ class Bancada:
             "espaco": self.envio.espaco,
             "pausa_envio_ate": self.envio.pausa_ate,
         }
+
+    # ---- escolha da câmera pela página (16/12/2026)
+    def em_uso(self):
+        return {f.fonte: f for f in self.fontes if isinstance(getattr(f, "fonte", None), int) and getattr(f, "ok", True)}
+
+    def trocar_cameras(self, principal, lado=None):
+        """Troca a câmera de cima (principal) e a de lado (opcional) com a bancada rodando.
+        Recusa durante uma gravação; se a nova não abrir, volta para a anterior. Grava no config.json."""
+        if self.maquina.atual:
+            raise ValueError("termine o pacote antes de trocar a câmera")
+        if not isinstance(principal, int) or principal < 0:
+            raise ValueError("escolha a câmera de cima")
+        if lado is not None and (not isinstance(lado, int) or lado < 0 or lado == principal):
+            raise ValueError("a câmera de lado tem que ser outra")
+        novos = [principal] + ([lado] if lado is not None else [])
+        with self._trava_cameras:
+            antigas = self.fontes
+            reaproveita = dict(self.em_uso())
+            abertas = []
+            for i in novos:
+                if i in reaproveita:
+                    abertas.append(reaproveita.pop(i))
+                    continue
+                self.previas.soltar(i)
+                cam = self.abrir_camera(i)
+                if not cam.ok:
+                    cam.fechar()
+                    for c in abertas:
+                        if c not in antigas:
+                            c.fechar()
+                    self.log.warning("câmera %d não abriu; ficou a escolha anterior", i)
+                    raise ValueError(f"a câmera {i + 1} não abriu; ficou a escolha anterior")
+                abertas.append(cam)
+            self.fontes = abertas
+            for f in antigas:
+                if f not in abertas:
+                    f.fechar()
+        if self.cfg.get("_arquivo"):
+            gravar_no_config(self.cfg["_arquivo"], "cameras", novos)
+        self.cfg["cameras"] = novos
+        self._abrem_cache = None
+        self.log.info("câmeras trocadas pela página: de cima %d, de lado %s", principal, lado if lado is not None else "nenhuma")
+        self._evento("aviso", "Câmera trocada")
+        return novos
+
+    def lista_cameras(self):
+        """Câmeras do computador com nome, se abre e o papel atual."""
+        from cameras import nomes_das_cameras
+        uso = self.em_uso()
+        nomes = nomes_das_cameras()
+        livres = [i for i in range(len(nomes) or 4) if i not in uso]   # com os nomes, só testa as que existem
+        detalhes = listar_detalhes(abre=sorted(set(uso) | set(self._abrem(livres))), nomes=nomes)
+        escolha = [f.fonte for f in self.fontes if isinstance(getattr(f, "fonte", None), int)]
+        for d in detalhes:
+            d["papel"] = "cima" if escolha[:1] == [d["indice"]] else "lado" if d["indice"] in escolha[1:] else ""
+        return detalhes
+
+    def _abrem(self, indices):
+        """Quais câmeras livres abrem (testa uma a uma, sem mexer nas que estão gravando). Cache de 30 s."""
+        agora = time.time()
+        if getattr(self, "_abrem_cache", None) and agora - self._abrem_cache[0] < 30:
+            return [i for i in indices if i in self._abrem_cache[1]]
+        ok = set()
+        for i in indices:
+            if self.previas.indice == i:
+                ok.add(i)
+                continue
+            cam = self.abrir_camera(i)
+            for _ in range(10):
+                if not cam.ok or cam.ler() is not None:
+                    break
+                time.sleep(0.05)
+            if cam.ok and cam.ler() is not None:
+                ok.add(i)
+            cam.fechar()
+        self._abrem_cache = (agora, ok)
+        return [i for i in indices if i in ok]
+
+    def foto_camera(self, indice):
+        return self.previas.quadro(indice, self.em_uso())
 
     def operador(self):
         return self.mac.operador if self.mac else ""
@@ -256,6 +341,7 @@ class Bancada:
         intervalo = 1 / max(self.cfg["fps_gravacao"], 1) / 2
         try:
             while not self.parar.is_set():
+                self.previas.vigiar()
                 if not self.passo():
                     if all(getattr(f, "arquivo", False) and not f.ok for f in self.fontes[:1]):
                         self.log.info("fim do vídeo de teste")
@@ -305,7 +391,7 @@ def autoteste(cfg, log, fontes):
     for i, f in enumerate(fontes, 1):
         if not f.ok:
             log.error("câmera %d (%s) não abriu", i, f.fonte)
-            ok = ok and i > 1          # sem a 2ª câmera ainda dá para gravar
+            # 16/12/2026: sem a câmera de cima a bancada sobe assim mesmo e a página abre a tela Câmeras
     livre = shutil.disk_usage(cfg["pasta_videos"]).free / 1e9
     if livre < 2:
         log.error("disco quase cheio: %.1f GB livres", livre)
@@ -341,7 +427,12 @@ def main(argv=None):
     log = iniciar_log(cfg["pasta_logs"])
 
     if a.comando == "cameras":
-        print("Webcams que respondem:", listar_cameras() or "nenhuma")
+        lista = listar_detalhes()
+        if not lista:
+            print("Nenhuma câmera encontrada.")
+        for d in lista:
+            print(f"  {d['indice']}: {d['nome']}" + ("" if d["abre"] else "  (não abriu)"))
+        print("Escolha na tela Câmeras da página, ou ponha o número em \"cameras\" no config.json.")
         return 0
     if a.comando == "login":
         yt = cfg["youtube"]
@@ -373,6 +464,8 @@ def main(argv=None):
     origens = [int(x) if str(x).isdigit() else x for x in (a.fonte or cfg["cameras"])]
     fontes = [Camera(o, cfg["largura"], cfg["altura"], log) for o in origens]
     fontes = [fontes[0]] + [f for f in fontes[1:] if f.ok]
+    if not fontes[0].ok:
+        log.error("a câmera de cima não abriu: escolha outra na tela Câmeras da página")
     if not autoteste(cfg, log, fontes):
         return 2
     mac = None

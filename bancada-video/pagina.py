@@ -1,6 +1,6 @@
 """Página local da bancada (só 127.0.0.1), aberta em tela cheia no navegador do computador da bancada.
 
-Telas (pagina.html): Entrar, Conectar o Google Drive (QR), Lote de hoje, Embalando e Vídeos e reclamações.
+Telas (pagina.html): Entrar, Conectar o Google Drive (QR), Lote de hoje, Embalando, Vídeos e reclamações e Câmeras.
 Esta parte só serve dados: estado, lote, busca, câmera ao vivo (MJPEG), vídeo, kit de prova, Copiar link e Proteger.
 """
 import json
@@ -166,6 +166,15 @@ def criar_handler(bancada, log, login_drive=None, criar_canal=None):
             if u.path == "/api/busca":
                 termo = q.get("q", [""])[0]
                 return self._json([_resumo(v) for v in bancada.indice.buscar(termo)[:50]])
+            if u.path == "/api/cameras":
+                return self._json({"cameras": bancada.lista_cameras(), "gravando": bool(bancada.maquina.atual)})
+            m = re.match(r"^/camera/(\d{1,2})\.jpg$", u.path)
+            if m:
+                from cameras import foto_pequena
+                jpg = foto_pequena(bancada.foto_camera(int(m.group(1))))
+                if not jpg:
+                    return self.send_error(404, "a câmera não mandou imagem")
+                return self._bytes(jpg, "image/jpeg")
             if u.path == "/ao-vivo.mjpg":
                 return self._mjpeg()
             if u.path == "/previa.jpg":
@@ -224,6 +233,10 @@ def criar_handler(bancada, log, login_drive=None, criar_canal=None):
                         return self._json({"erro": "a nuvem desta bancada não é o Drive"}, 400)
                     login_drive.iniciar()
                     return self._json(self._drive())
+                if u.path == "/api/cameras":
+                    lado = corpo.get("lado")
+                    novos = bancada.trocar_cameras(corpo.get("principal"), lado if lado not in ("", None) else None)
+                    return self._json({"ok": True, "cameras": novos})
                 if u.path == "/api/proteger":
                     if not bancada.indice.obter(corpo.get("id", "")):
                         return self._json({"erro": "vídeo não encontrado"}, 404)

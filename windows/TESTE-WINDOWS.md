@@ -37,3 +37,9 @@ Comandos úteis (PowerShell):
 & "$env:LOCALAPPDATA\EtiquetaTermica\nativo\etiqueta-nativo.exe" usb --estado
 Get-Content "$env:LOCALAPPDATA\EtiquetaTermica\logs\supervisor.log" -Tail 30
 ```
+
+## Problemas achados em PCs reais
+
+| Data | Computador | O que aconteceu | Correção |
+|---|---|---|---|
+| 16/12/2026 | Windows 11, conta "Administrador", sem Bluetooth | Instalador parou em 3 s com "A ponte não ligou (código 1)" e sem nenhuma linha em `logs\instalar.log`: a pasta Inicialização não existia e `GetFolderPath('Startup')` voltou vazio, derrubando o `Join-Path` antes do primeiro log | `instalar.ps1` e `desinstalar.ps1` usam o caminho padrão (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`) e criam a pasta. Para diagnosticar: rodar `app-nova\windows\instalar.ps1` à mão no PowerShell, que mostra o erro na tela |

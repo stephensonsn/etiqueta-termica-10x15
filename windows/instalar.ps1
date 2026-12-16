@@ -24,7 +24,12 @@ function Passo([string]$msg) {
   Write-Host $linha
 }
 $Tarefa = 'Etiqueta Termica 10x15'
-$Atalho = Join-Path ([Environment]::GetFolderPath('Startup')) 'Etiqueta Termica 10x15.lnk'
+# 16/12/2026: em algumas contas (ex.: Administrador embutido) a pasta Inicialização não existe e
+# GetFolderPath devolve vazio, o que derrubava o script antes do primeiro log. Usa o caminho padrão e cria.
+$Inicio = [Environment]::GetFolderPath('Startup')
+if (-not $Inicio) { $Inicio = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup' }
+New-Item -ItemType Directory -Force -Path $Inicio -ErrorAction SilentlyContinue | Out-Null
+$Atalho = Join-Path $Inicio 'Etiqueta Termica 10x15.lnk'
 $Preservar = @('config.json', 'logs', 'recebidos', 'previa', 'app-nova', 'cache')
 # o que é do programa (vai para o backup e é trocado); dados, backups e o desinstalador do Inno ficam
 function DoPrograma($item) { return ($Preservar -notcontains $item.Name) -and ($item.Name -notlike 'backup-*') -and ($item.Name -notlike 'unins*') }

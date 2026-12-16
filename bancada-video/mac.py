@@ -43,7 +43,7 @@ class ClienteMac:
     @staticmethod
     def _ler(caminho, padrao):
         try:
-            with open(caminho, encoding="utf-8") as f:
+            with open(caminho, encoding="utf-8-sig") as f:
                 return json.load(f)
         except (OSError, ValueError):
             return padrao

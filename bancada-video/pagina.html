@@ -32,7 +32,7 @@
   .marca { grid-area: marca; } nav { grid-area: nav; } .situacoes { grid-area: sit; }
   nav button { white-space: nowrap; }
   .marca { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; white-space: nowrap; }
-  nav { display: flex; gap: 4px; justify-content: center; flex-wrap: wrap; }
+  nav { display: flex; gap: 4px; justify-content: center; flex-wrap: nowrap; }
   nav button { border: 0; background: transparent; color: var(--suave); min-height: 40px; }
   nav button[aria-current="page"] { background: var(--fundo); color: var(--texto); }
   .situacoes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
@@ -98,6 +98,30 @@
   .selo.atrasado { background: var(--laranja-claro); color: var(--laranja); }
   .vazio { color: var(--suave); padding: 40px 0; text-align: center; }
 
+  /* câmeras (16/12/2026): um cartão por câmera, mesma largura e altura */
+  .cams-topo { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: end; margin-bottom: 16px; }
+  .cams-topo h1 { margin: 0; font-size: 26px; }
+  .cams { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  .cam { display: grid; grid-template-rows: auto auto auto; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px; min-width: 0; }
+  .cam > * { min-width: 0; }
+  .cam .nome .selo { flex: none; }
+  .cam.cima { border: 2px solid var(--texto); padding: 13px; }
+  .cam.lado { border: 2px solid var(--azul); padding: 13px; }
+  .cam .foto { aspect-ratio: 16 / 9; background: #0e1014; border-radius: 10px; overflow: hidden; display: grid; place-items: center; color: #9aa1ad; }
+  .cam .foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cam .foto svg.ic { width: 36px; height: 36px; }
+  .cam .nome { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 30px; }
+  .cam .nome { align-items: flex-start; min-height: 48px; }
+  .cam .nome b { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.5; }
+  .cam .seg { width: 100%; }
+  .cam .seg button { flex: 1; padding: 10px 6px; }
+  .cam.sem .foto { background: var(--fundo); color: var(--leve); }
+  .selo.cima { background: var(--texto); color: #fff; }
+  .selo.lado { background: var(--azul-claro); color: var(--azul); }
+  .selo.livre { background: var(--fundo); color: var(--suave); }
+  .cams-rodape { display: flex; gap: 12px; align-items: center; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
+  @media (max-width: 760px) { .cams-topo { grid-template-columns: 1fr; } .cams-topo h1 { font-size: 22px; } .cams-rodape button { width: 100%; } }
+
   /* embalando */
   .emb { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 20px; align-items: start; }
   @media (max-width: 1000px) { .emb { grid-template-columns: 1fr; } }
@@ -160,6 +184,7 @@
       <button data-tela="lote"><span data-ic="list-checks"></span> Lote de hoje</button>
       <button data-tela="embalando"><span data-ic="video"></span> Embalando</button>
       <button data-tela="videos"><span data-ic="search"></span> Vídeos e reclamações</button>
+      <button data-tela="cameras"><span data-ic="camera"></span> Câmeras</button>
     </nav>
     <div class="situacoes">
       <span id="chipMac" class="chip"></span>
@@ -245,6 +270,22 @@
     <div id="espaco"></div>
     <div id="resultado" class="lista"></div>
   </section>
+
+  <!-- Câmeras -->
+  <section id="telaCameras" class="oculto">
+    <div class="cams-topo">
+      <div>
+        <h1>Câmeras</h1>
+        <p class="sub">Escolha a câmera de cima (vê a bancada inteira) e, se quiser, uma de lado (aparece no canto do vídeo).</p>
+      </div>
+    </div>
+    <div id="avisoCam"></div>
+    <div id="cams" class="cams"><div class="vazio">Procurando as câmeras deste computador...</div></div>
+    <div class="cams-rodape">
+      <span id="sitCam" class="sub"></span>
+      <button class="primario" id="btSalvarCam" disabled><span data-ic="save"></span> Salvar câmeras</button>
+    </div>
+  </section>
 </main>
 <footer id="rodapeGeral" class="oculto">Os vídeos ficam guardados por 90 dias. Protegido = pedido com reclamação, nunca é apagado. Copiar link libera o vídeo só para quem tiver o link.</footer>
 
@@ -298,8 +339,8 @@ let E = null, tela = 'lote', telaAntes = 'lote', pulouDrive = sessionStorage.get
 let ultimoEvento = 0, filtro = 'todos', lote = [], voltarEm = 0, gravacaoVista = '';
 
 function mostrar(id) {
-  for (const t of ['telaEntrar', 'telaDrive', 'telaLote', 'telaEmbalando', 'telaVideos']) $(t).classList.toggle('oculto', t !== id);
-  const app = ['telaLote', 'telaEmbalando', 'telaVideos'].includes(id);
+  for (const t of ['telaEntrar', 'telaDrive', 'telaLote', 'telaEmbalando', 'telaVideos', 'telaCameras']) $(t).classList.toggle('oculto', t !== id);
+  const app = ['telaLote', 'telaEmbalando', 'telaVideos', 'telaCameras'].includes(id);
   $('topo').classList.toggle('oculto', !app && id !== 'telaDrive');
   $('topo').classList.toggle('so-drive', id === 'telaDrive');
   $('rodapeGeral').classList.toggle('oculto', !app);
@@ -501,11 +542,85 @@ function render() {
     voltarEm = voltarEm || Date.now() + 4000;            // salvou: mostra o resumo e volta ao lote
     if (Date.now() > voltarEm) { tela = telaAntes; voltarEm = 0; }
   }
+  if (!E.agora.camera_ok && !camAvisada) { camAvisada = true; tela = telaAntes = 'cameras'; }
   mostrar('tela' + tela[0].toUpperCase() + tela.slice(1));
   if (tela === 'lote') renderLote();
   if (tela === 'embalando') renderEmbalando();
   if (tela === 'videos' && !$('q').value.trim()) buscar();
+  if (tela === 'cameras') renderCameras(); else pararFotos();
 }
+
+// ---------- Câmeras
+let cams = null, escolha = null, buscandoCams = false, fotoTimer = 0, camAvisada = false;
+const PAPEL = { cima: 'De cima', lado: 'De lado', '': 'Sem uso' };
+async function carregarCams() {
+  if (buscandoCams) return;
+  buscandoCams = true;
+  try {
+    const r = await (await fetch('/api/cameras')).json();
+    cams = r.cameras || [];
+    if (!escolha) escolha = { cima: cams.find((c) => c.papel === 'cima')?.indice ?? null, lado: cams.find((c) => c.papel === 'lado')?.indice ?? null };
+    desenharCams();
+  } catch (_) { $('cams').innerHTML = '<div class="vazio">Não consegui listar as câmeras. Tente de novo em instantes.</div>'; }
+  buscandoCams = false;
+}
+function papelDe(i) { return escolha.cima === i ? 'cima' : escolha.lado === i ? 'lado' : ''; }
+function desenharCams() {
+  if (!cams.length) { $('cams').innerHTML = `<div class="vazio">${ic('camera-off')} Nenhuma câmera encontrada. Ligue a webcam no USB e abra esta tela de novo.</div>`; return; }
+  $('cams').innerHTML = cams.map((c) => {
+    const p = papelDe(c.indice);
+    const foto = c.abre ? `<img data-foto="${c.indice}" alt="Prévia da ${esc(c.nome)}">` : `${ic('camera-off')}`;
+    const bt = (v, t) => `<button data-cam="${c.indice}" data-papel="${v}" aria-pressed="${p === v}" ${c.abre ? '' : 'disabled'}>${t}</button>`;
+    return `<div class="cartao cam ${p} ${c.abre ? '' : 'sem'}">
+      <div class="foto">${foto}</div>
+      <div class="nome"><b title="${esc(c.nome)}">${esc(c.indice + 1)}. ${esc(c.nome)}</b><span class="selo ${p || 'livre'}">${c.abre ? PAPEL[p] : 'Não abriu'}</span></div>
+      <div class="seg" role="group" aria-label="Uso da ${esc(c.nome)}">${bt('cima', 'De cima')}${bt('lado', 'De lado')}${bt('', 'Não usar')}</div>
+    </div>`;
+  }).join('');
+  document.querySelectorAll('[data-cam]').forEach((b) => b.onclick = () => {
+    const i = Number(b.dataset.cam), v = b.dataset.papel;
+    if (escolha.cima === i) escolha.cima = null;
+    if (escolha.lado === i) escolha.lado = null;
+    if (v === 'cima') escolha.cima = i;
+    if (v === 'lado') escolha.lado = i;
+    desenharCams(); botaoSalvar();
+  });
+  botaoSalvar();
+  fotos();
+}
+function mudou() {
+  const atual = { cima: cams.find((c) => c.papel === 'cima')?.indice ?? null, lado: cams.find((c) => c.papel === 'lado')?.indice ?? null };
+  return atual.cima !== escolha.cima || atual.lado !== escolha.lado;
+}
+function botaoSalvar() {
+  const grav = E && E.agora.gravando;
+  $('btSalvarCam').disabled = !cams || escolha.cima === null || !mudou() || grav;
+  $('sitCam').textContent = grav ? 'Termine o pacote antes de trocar a câmera.' : escolha && escolha.cima === null ? 'Escolha a câmera de cima.' : cams && mudou() ? 'Escolha ainda não salva.' : '';
+}
+// prévia: uma foto por vez, 2 por segundo, só com a tela aberta (a câmera livre fecha sozinha depois)
+function fotos() {
+  if (fotoTimer) return;
+  let vez = 0;
+  fotoTimer = setInterval(() => {
+    const imgs = [...document.querySelectorAll('[data-foto]')];
+    if (!imgs.length) return;
+    const img = imgs[vez++ % imgs.length];
+    const n = new Image();
+    n.onload = () => { img.src = n.src; };
+    n.src = `/camera/${img.dataset.foto}.jpg?t=${Date.now()}`;
+  }, 500);
+}
+function pararFotos() { if (fotoTimer) { clearInterval(fotoTimer); fotoTimer = 0; } cams = null; escolha = null; }
+function renderCameras() {
+  $('avisoCam').innerHTML = E.agora.camera_ok ? '' : `<div class="aviso erro">${ic('camera-off')} A câmera escolhida não respondeu. Escolha outra.</div><br>`;
+  if (!cams) carregarCams(); else botaoSalvar();
+}
+$('btSalvarCam').onclick = async () => {
+  $('btSalvarCam').disabled = true; $('sitCam').textContent = 'Trocando a câmera...';
+  const r = await (await fetch('/api/cameras', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ principal: escolha.cima, lado: escolha.lado }) })).json();
+  if (r.erro) { $('sitCam').textContent = r.erro; botaoSalvar(); return; }
+  toast('Câmeras salvas'); cams = null; escolha = null; carregarCams();
+};
 let contLote = 0;
 async function atualizar() {
   try {

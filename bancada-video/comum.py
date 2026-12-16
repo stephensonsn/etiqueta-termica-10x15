@@ -75,8 +75,9 @@ def _mesclar(base, extra):
 def carregar_config(caminho=None):
     cfg = copy.deepcopy(PADRAO)
     caminho = caminho or os.path.join(PASTA, "config.json")
+    cfg["_arquivo"] = caminho                    # onde a página grava a câmera escolhida
     if os.path.exists(caminho):
-        with open(caminho, encoding="utf-8") as f:
+        with open(caminho, encoding="utf-8-sig") as f:
             _mesclar(cfg, json.load(f))
     for chave in ("pasta_videos", "pasta_logs"):
         if not os.path.isabs(cfg[chave]):
@@ -103,3 +104,18 @@ def iniciar_log(pasta_logs, nome="bancada"):
     tela.setFormatter(fmt)
     log.addHandler(tela)
     return log
+
+
+def gravar_no_config(caminho, chave, valor):
+    """Muda uma chave do config.json sem mexer no resto. Lê com ou sem BOM, grava UTF-8 sem BOM,
+    por arquivo temporário (queda de energia não deixa o config pela metade)."""
+    dados = {}
+    if os.path.exists(caminho):
+        with open(caminho, encoding="utf-8-sig") as f:
+            dados = json.load(f)
+    dados[chave] = valor
+    tmp = caminho + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(dados, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    os.replace(tmp, caminho)
