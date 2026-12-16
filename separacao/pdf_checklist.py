@@ -211,7 +211,9 @@ def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=(), moda
         data = item.get('ship_date') or ''
         hora = item.get('ship_hour') or ''
         ate = f'{data[8:]}/{data[5:7]}' + (f', {hora}' if hora else '') if data else ''
-        if data and data < hoje_iso:  # 10/12/2026: atraso escrito com a data do prazo perdido
+        # 10/12/2026: atraso escrito com a data do prazo perdido. 16/12/2026: só quando a loja diz que atrasou;
+        # "hoje" numa planilha da véspera não é atraso (o Mercado Livre passa o prazo para o dia seguinte)
+        if item.get('ship_late') and data and data < hoje_iso:
             return f'<font color="#B42318"><b>ATRASADO</b>: prazo era {data[8:]}/{data[5:7]}. Despachar hoje</font>'
         if item.get('ship_late') or (data and data <= hoje_iso):  # vencido conta como hoje (07/12/2026)
             return 'Despachar: <b>hoje</b>' + (f' até {hora}' if hora else '')

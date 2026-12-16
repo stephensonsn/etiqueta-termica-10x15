@@ -49,11 +49,18 @@ function SeloPrazo({ item }: { item: ItemSeparacao }) {
       <span className='text-xs text-muted-foreground whitespace-nowrap'>planilha: {item.enviado_status || 'saiu'}</span>
     </span>
   )
-  const venceu = !!item.ship_date && (item.ship_late || item.ship_date < diaIso())
-  if (venceu) return (
+  // 16/12/2026: atrasado só quando a loja diz. "Despachar hoje" numa planilha da véspera não é atraso: depois da
+  // meia-noite o Mercado Livre passa o prazo para o dia seguinte ("hoje antes das 23:59").
+  if (item.ship_late) return (
     <span className='inline-flex flex-col items-start gap-0.5'>
       <span className={cn(base, 'border-red-600/40 bg-red-600/10 text-red-700 dark:text-red-300')}>Atrasado</span>
-      <span className='text-xs text-red-700 dark:text-red-300 whitespace-nowrap'>{item.ship_date! < diaIso() ? `prazo era ${item.ship_date!.slice(8)}/${item.ship_date!.slice(5, 7)}` : 'enviar hoje'}</span>
+      <span className='text-xs text-red-700 dark:text-red-300 whitespace-nowrap'>{item.ship_date && item.ship_date < diaIso() ? `prazo era ${item.ship_date.slice(8)}/${item.ship_date.slice(5, 7)}` : 'enviar hoje'}</span>
+    </span>
+  )
+  if (item.ship_date && item.ship_date < diaIso()) return (
+    <span className='inline-flex flex-col items-start gap-0.5'>
+      <span className={cn(base, 'border-emerald-600/30 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300')}>Hoje</span>
+      <span className='text-xs text-muted-foreground whitespace-nowrap'>planilha de {item.ship_date.slice(8)}/{item.ship_date.slice(5, 7)}</span>
     </span>
   )
   if (p === 'hoje') return (
