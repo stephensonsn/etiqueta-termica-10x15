@@ -116,6 +116,8 @@ assert.ok(/mlLog/.test(fonte) && !/quadro\.style/.test(fonte), 'mensagens da aut
   assert.strictEqual(pd.path, '/packs/marketplace/list');
   assert.ok(pd.queryParams.some((q) => q.key === 'filters' && q.value === 'TAB_TODAY'));
   assert.strictEqual(f.linhasDoJson({}).length, 0, 'resposta estranha: lista vazia, sem erro');
+  assert.ok(pd.queryParams.some((q) => q.key === 'offset' && q.value === '0'), 'sem página: offset 0');
+  assert.ok(f.pedidoDaLista('TAB_FINISHED', 100).queryParams.some((q) => q.key === 'offset' && q.value === '100'), 'página seguinte pelo offset');
   // 16/12/2026: produtos de cada venda (título, variação, SKU, quantidade, anúncio); dados inventados
   assert.deepStrictEqual(JSON.parse(JSON.stringify(cs[0].produtos)), [{ titulo: 'Kit teste com dez pecas', variacao: '', sku: '', qtd: 1, anuncio: '' }], 'sem lista de produtos: usa o rótulo da venda');
   const pr = f.produtosDoJson({ label: 'Pacote', products: [

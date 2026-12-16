@@ -82,8 +82,8 @@
   // pedido "GET /sales-omni/packs/marketplace/list"). Ela devolve ~150 KB de JSON com venda, envio, comprador,
   // situação e botões de cada linha; o HTML da página tinha ~800 KB. A conferência leve usa só ela.
   const URL_API = '/vendas/omni/lista/api/channels/event-request';
-  function pedidoDaLista(aba) {
-    const qp = [['referrer', 'web-wrapper'], ['store', ''], ['subFilters', ''], ['limit', '50'], ['offset', '0'], ['activeChannels', 'marketplace'], ['filters', aba]];
+  function pedidoDaLista(aba, offset) {
+    const qp = [['referrer', 'web-wrapper'], ['store', ''], ['subFilters', ''], ['limit', '50'], ['offset', String(Math.max(0, offset | 0))], ['activeChannels', 'marketplace'], ['filters', aba]];
     return { baseUrl: '/sales-omni', method: 'GET', path: '/packs/marketplace/list', loadingEvents: [], errorEvents: [], successEvents: [],
       successEventsWithClientContext: [], queryParams: qp.map(([key, value]) => ({ key, value })), pathParams: [], bodyParams: [], headers: [], search: false };
   }
@@ -134,12 +134,12 @@
     for (const ev of (j && j.response) || []) coletar(ev && ev.data && ev.data.bricks);
     return linhas;
   }
-  async function lerPorApi(aba) {
+  async function lerPorApi(aba, offset) {
     try {
       const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content;
       if (!csrf) return null;
       const r = await fetch(URL_API, { method: 'POST', credentials: 'include', cache: 'no-store',
-        headers: { 'content-type': 'application/json', accept: 'application/json', 'x-csrf-token': csrf }, body: JSON.stringify(pedidoDaLista(aba)) });
+        headers: { 'content-type': 'application/json', accept: 'application/json', 'x-csrf-token': csrf }, body: JSON.stringify(pedidoDaLista(aba, offset)) });
       if (!r.ok) return null;
       const j = await r.json();
       if (!j || !Array.isArray(j.response)) return null;
@@ -320,15 +320,22 @@
     const envios = lista.filter((c) => c.envio && (c.comprador || c.nick || (c.produtos || []).length)).map(doEnvio);
     if (envios.length) pedir({ tipo: 'compradores', compradores: envios });
   }
-  // 16/12/2026: etiqueta já impressa sai de "Hoje" e "Próximos dias". A cada 10 minutos lê também a 1ª página de
+  // 16/12/2026: etiqueta já impressa sai de "Hoje" e "Próximos dias". A cada 10 minutos lê também até 4 páginas de
   // "Em trânsito" e de "Finalizadas" só para colher os produtos; essas abas não decidem nada de impressão.
   const ABAS_PRODUTOS = ['TAB_IN_THE_WAY', 'TAB_FINISHED'];
+  const PAGINAS_PRODUTOS = 4;
   async function colherOutrasAbas() {
     if (Date.now() - (ler('-colheu', 0) || 0) < LEITURA_CHEIA) return;
     gravar('-colheu', Date.now());
-    for (const aba of ABAS_PRODUTOS) {
-      const lista = await lerPorApi(aba);
-      if (lista) mandarEnvios(lista);
+    // 16/12/2026: até 4 páginas (200 vendas) de cada aba, também Hoje e Próximos dias além da 1ª página;
+    // para na página incompleta. Só colhe produtos: nada disso decide o que imprimir
+    for (const aba of [...ABAS, ...ABAS_PRODUTOS]) {
+      for (let pg = ABAS.includes(aba) ? 1 : 0; pg < PAGINAS_PRODUTOS; pg++) {
+        const lista = await lerPorApi(aba, pg * 50);
+        if (!lista) break;
+        mandarEnvios(lista);
+        if (lista.length < 50) break;
+      }
     }
   }
 
