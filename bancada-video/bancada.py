@@ -15,6 +15,7 @@ import platform
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -31,6 +32,8 @@ from gravador import Gravador, codificador, desenhar_caixas, ffmpeg_exe
 from indice import Indice, sha256
 from maquina import Maquina
 from youtube import CanalSimulado, CanalYouTube, Envio
+
+PASTA_BANCADA = os.path.dirname(os.path.abspath(__file__))
 
 
 def apito():
@@ -339,8 +342,15 @@ class Bancada:
     def rodar(self):
         janela = self.cfg["janela"]
         intervalo = 1 / max(self.cfg["fps_gravacao"], 1) / 2
+        sinal = os.path.join(PASTA_BANCADA, "parar.sinal")   # o instalador pede para fechar (Windows não tem SIGTERM)
+        prox_sinal = 0.0
         try:
             while not self.parar.is_set():
+                if time.time() >= prox_sinal:
+                    prox_sinal = time.time() + 1
+                    if os.path.exists(sinal):
+                        self.log.info("pedido para fechar (atualização): salvando e saindo")
+                        break
                 self.previas.vigiar()
                 if not self.passo():
                     if all(getattr(f, "arquivo", False) and not f.ok for f in self.fontes[:1]):
@@ -461,6 +471,16 @@ def main(argv=None):
             print("protegido:", v["final"], v["rastreio"], v.get("youtube_id", "(ainda não enviado)"))
         return 0
 
+    # 17/12/2026: a bancada liga com o Windows e pelo atalho; uma segunda cópia não abre (a câmera já está em uso)
+    with socket.socket() as s:
+        s.settimeout(1)
+        if s.connect_ex(("127.0.0.1", cfg["pagina_porta"])) == 0:
+            print(f"A bancada já está aberta: http://127.0.0.1:{cfg['pagina_porta']}")
+            return 0
+    try:
+        os.remove(os.path.join(PASTA_BANCADA, "parar.sinal"))
+    except OSError:
+        pass
     origens = [int(x) if str(x).isdigit() else x for x in (a.fonte or cfg["cameras"])]
     fontes = [Camera(o, cfg["largura"], cfg["altura"], log) for o in origens]
     fontes = [fontes[0]] + [f for f in fontes[1:] if f.ok]

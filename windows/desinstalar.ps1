@@ -27,6 +27,13 @@ try { Unregister-ScheduledTask -TaskName "$Tarefa - atualizar" -Confirm:$false -
 $Inicio = [Environment]::GetFolderPath('Startup')
 if (-not $Inicio) { $Inicio = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup' }
 Remove-Item (Join-Path $Inicio 'Etiqueta Termica 10x15.lnk') -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $Inicio 'Bancada de video.lnk') -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Bancada de video.lnk') -Force -ErrorAction SilentlyContinue
+$bvRaiz = [IO.Path]::GetFullPath((Join-Path $Destino 'bancada-video')).TrimEnd('\') + '\'
+foreach ($q in @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($bvRaiz, [StringComparison]::OrdinalIgnoreCase) -ge 0 })) {
+  Stop-Process -Id $q.ProcessId -Force -ErrorAction SilentlyContinue; Passo "bancada de vídeo encerrada ($($q.ProcessId))"
+}
 
 # programa: tudo menos dados, backups e o desinstalador do Inno (que se apaga sozinho no fim)
 $preservar = @('config.json', 'logs', 'recebidos', 'previa')

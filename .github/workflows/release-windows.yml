@@ -134,6 +134,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content "$inst\logs\instalar-bancada.log" -Tail 40; throw "a bancada não instalou" }
           & "$inst\bancada-video\.venv\Scripts\python.exe" -c "import cv2, mediapipe, zxingcpp; print('bancada: cv2', cv2.__version__)"
           if ($LASTEXITCODE -ne 0) { throw "os pacotes da bancada não abrem" }
+          # 17/12/2026: atalhos e bancada ligada em segundo plano (sem câmera no runner ela sobe e pede a tela Câmeras)
+          $mesa = [Environment]::GetFolderPath('Desktop'); $ini = [Environment]::GetFolderPath('Startup')
+          foreach ($l in (Join-Path $mesa 'Bancada de video.lnk'), (Join-Path $ini 'Bancada de video.lnk')) { if (-not (Test-Path $l)) { throw "falta o atalho $l" } }
+          function BancadaNoAr([int]$seg) { for ($i = 0; $i -lt $seg; $i += 3) { try { $e = Invoke-RestMethod -TimeoutSec 3 http://127.0.0.1:8765/api/estado; return $e } catch { Start-Sleep -Seconds 3 } }; return $null }
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$inst\scripts\abrir-bancada.ps1" -SemNavegador
+          $e = BancadaNoAr 30
+          if (-not $e) { Get-Content "$inst\logs\abrir-bancada.log" -ErrorAction SilentlyContinue; Get-Content "$inst\bancada-video\logs\bancada.log" -Tail 40 -ErrorAction SilentlyContinue; throw "a bancada não ligou" }
+          "bancada no ar; câmera ok: $($e.agora.camera_ok)"
+          (Invoke-RestMethod -TimeoutSec 30 http://127.0.0.1:8765/api/cameras).cameras | Out-Host
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$inst\scripts\abrir-bancada.ps1" -SemNavegador
+          # o python.exe do venv abre o python base como filho: conta quem escuta na porta, não os processos
+          $copias = @(Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+          if ($copias.Count -ne 1) { throw "abrir de novo deixou $($copias.Count) bancadas escutando" }
           powershell -NoProfile -ExecutionPolicy Bypass -File "$inst\windows\driver-fabricante.ps1" -Raiz $inst -SoBaixar
           if ($LASTEXITCODE -ne 0) { Get-Content "$inst\logs\driver-fabricante.log" -Tail 20; throw "o driver não baixou" }
           & "$inst\nativo\etiqueta-nativo.exe" impressoras | Out-Host
@@ -142,6 +155,8 @@ jobs:
           $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "reinstalação saiu com $($p.ExitCode)" }
           if (-not (Get-ChildItem -Directory $inst -Filter 'backup-*')) { throw "a reinstalação não guardou backup" }
+          Get-Content "$inst\logs\instalar.log" -Tail 15
+          if (-not (BancadaNoAr 150)) { Get-Content "$inst\logs\abrir-bancada.log" -ErrorAction SilentlyContinue; throw "a bancada não voltou depois da reinstalação" }
           # o atualizador de uma linha, no PowerShell 5.1 e lido como no "irm | iex"
           powershell -NoProfile -Command "& ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 'atualizar.ps1'))) -Setup '$setup'"
           if ($LASTEXITCODE -ne 0) { Get-Content "$inst\logs\atualizar.log"; throw "o atualizador falhou" }
@@ -153,6 +168,8 @@ jobs:
           Start-Sleep -Seconds 3
           try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:9100/saude | Out-Null; throw "a ponte continuou no ar depois de desinstalar" } catch { if ($_.Exception.Message -match 'continuou') { throw } }
           if (Get-ScheduledTask -TaskName 'Etiqueta Termica 10x15' -ErrorAction SilentlyContinue) { throw "a tarefa ficou depois de desinstalar" }
+          if (Test-Path (Join-Path $mesa 'Bancada de video.lnk')) { throw "o atalho da bancada ficou depois de desinstalar" }
+          if (@(Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -match 'bancada\.py' }).Count) { throw "a bancada continuou rodando depois de desinstalar" }
           "instalar, reinstalar e desinstalar: ok"
 
       - name: Logs da prova (se falhou)

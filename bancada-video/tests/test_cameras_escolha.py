@@ -152,3 +152,29 @@ def test_rotas_da_pagina(bancada, log):
         assert e.value.code == 403
     finally:
         srv.shutdown()
+
+
+def test_pedido_de_fechar_do_instalador(bancada, tmp_path, monkeypatch):
+    """O instalar.ps1 (Windows não tem SIGTERM) deixa parar.sinal; a bancada salva e sai do laço."""
+    import threading
+    import bancada as mod
+    monkeypatch.setattr(mod, "PASTA_BANCADA", str(tmp_path))
+    fio = threading.Thread(target=bancada.rodar, daemon=True)
+    fio.start()
+    (tmp_path / "parar.sinal").write_text("agora")
+    fio.join(timeout=10)
+    assert not fio.is_alive()
+
+
+def test_segunda_copia_nao_abre(tmp_path, capsys):
+    import socket
+    import bancada as mod
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(1)
+    porta = s.getsockname()[1]
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps({"pagina_porta": porta, "pasta_videos": str(tmp_path / "v"), "pasta_logs": str(tmp_path / "l")}), encoding="utf-8")
+    try:
+        assert mod.main(["--config", str(cfg), "--sem-janela"]) == 0
+    finally:
+        s.close()
+    assert "já está aberta" in capsys.readouterr().out

@@ -35,10 +35,10 @@ function Atualizar-EtiquetaTermica([string]$Setup, [bool]$Automatico) {
   function Porta { $c = Configuracao; if ($c -and $c.porta) { return [int]$c.porta }; return 9100 }
   # por que não dá para atualizar agora ('' = pode)
   function Ocupado {
-    $raiz = [IO.Path]::GetFullPath((Join-Path $Inst 'bancada-video')).TrimEnd('\') + '\'
-    foreach ($q in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
-      if (($q.ExecutablePath -and $q.ExecutablePath.StartsWith($raiz, [StringComparison]::OrdinalIgnoreCase)) -or ($q.Name -like 'python*' -and $q.CommandLine -and $q.CommandLine.IndexOf($raiz, [StringComparison]::OrdinalIgnoreCase) -ge 0)) { return 'bancada de vídeo aberta' }
-    }
+    # 17/12/2026: a bancada fica aberta o tempo todo; o instalar.ps1 fecha e religa. Só espera se estiver gravando.
+    $pb = 8765
+    try { $cb = Get-Content (Join-Path $Inst 'bancada-video\config.json') -Raw -Encoding UTF8 | ConvertFrom-Json; if ($cb.pagina_porta) { $pb = [int]$cb.pagina_porta } } catch { }
+    try { $eb = Invoke-RestMethod -TimeoutSec 5 -Uri ('http://127.0.0.1:{0}/api/estado' -f $pb); if ($eb.agora.gravando) { return 'bancada de vídeo gravando um pacote' } } catch { }
     try { $e = Invoke-RestMethod -TimeoutSec 10 -Uri ('http://127.0.0.1:{0}/api/estado' -f (Porta)) } catch { return '' } # ponte fora do ar: nada imprimindo
     foreach ($q in @($e.pedidos)) {
       if ($q.estado -eq 'enviando') { return 'etiqueta saindo' }

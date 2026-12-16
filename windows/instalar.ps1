@@ -57,7 +57,34 @@ function Processos {
     Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($raiz, [StringComparison]::OrdinalIgnoreCase) }
 }
 
+# 17/12/2026: a bancada de vídeo roda o tempo todo (liga com o Windows). Antes de trocar a pasta dela, pede para
+# fechar (ela salva o vídeo em andamento) e espera; só encerra à força se não sair em 30 s.
+$BancadaRodava = $false
+function ProcessosBancada {
+  $bv = [IO.Path]::GetFullPath((Join-Path $Destino 'bancada-video')).TrimEnd('\') + '\'
+  @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($bv, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+}
+function PararBancada {
+  $p = ProcessosBancada
+  if (-not $p.Count) { return }
+  $script:BancadaRodava = $true
+  Passo 'fechando a bancada de vídeo (salva o vídeo em andamento)'
+  $sinal = Join-Path $Destino 'bancada-video\parar.sinal'
+  Set-Content -Path $sinal -Value (Get-Date -Format o)
+  for ($i = 0; $i -lt 30; $i++) { if (-not (ProcessosBancada).Count) { break }; Start-Sleep -Seconds 1 }
+  foreach ($q in @(ProcessosBancada)) { Stop-Process -Id $q.ProcessId -Force -ErrorAction SilentlyContinue; Passo "bancada encerrada à força ($($q.ProcessId))" }
+  Remove-Item $sinal -Force -ErrorAction SilentlyContinue
+}
+function LigarBancada {
+  $abrir = Join-Path $Destino 'scripts\abrir-bancada.ps1'
+  if (-not (Test-Path $abrir)) { return }
+  Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}" -SemNavegador' -f $abrir)
+  Passo 'bancada de vídeo ligada de novo'
+}
+
 function Parar {
+  PararBancada
   if (-not (Test-Path (Join-Path $Destino 'nativo'))) { return }
   Passo 'parando a versão em execução'
   try { Stop-ScheduledTask -TaskName $Tarefa -ErrorAction SilentlyContinue } catch { }
@@ -139,6 +166,7 @@ function Restaurar([string]$motivo) {
     Get-ChildItem -Force $backup | ForEach-Object { Move-Item -Force $_.FullName (Join-Path $Destino $_.Name) }
     Remove-Item -Recurse -Force $backup
     Subir
+    if ($BancadaRodava) { LigarBancada }
     if (Saude) { Passo 'versão anterior restaurada e no ar' } else { Passo 'ERRO: nem a versão anterior respondeu; veja logs\servico.log e logs\supervisor.log' }
   } else {
     Passo 'não havia versão anterior para restaurar'
@@ -175,6 +203,12 @@ if ($backup -and (Test-Path (Join-Path $backup 'bancada-video'))) {
   }
   Passo 'dados da bancada de vídeo mantidos na versão nova'
 }
+# bancada instalada: garante os atalhos (quem atualiza em silêncio não passa pelo instalar-bancada.ps1)
+$abrirBancada = Join-Path $Destino 'scripts\abrir-bancada.ps1'
+if ((Test-Path (Join-Path $Destino 'bancada-video\.venv')) -and (Test-Path $abrirBancada)) {
+  try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $abrirBancada -CriarAtalhos -Raiz $Destino | Out-Null } catch { Passo "[aviso] atalhos da bancada: $($_.Exception.Message)" }
+}
+if ($BancadaRodava) { LigarBancada }
 
 # 14/12/2026: tarefa diária que procura versão nova (windows\atualizar.ps1 -Automatico). Desliga em Configurações.
 # Falha aqui não desfaz a instalação. O atualizar.ps1 não tem BOM: é lido como UTF-8, não com -File.

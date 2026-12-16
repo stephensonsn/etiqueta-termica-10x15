@@ -205,6 +205,8 @@
       <label>Senha<span class="senha"><input id="senha" type="password" autocomplete="current-password" required><button type="button" id="olho" aria-label="Mostrar senha"><span data-ic="search"></span></button></span></label>
       <div id="erroEntrar" class="aviso erro oculto"></div>
       <button class="primario" type="submit"><span data-ic="user"></span> Entrar</button>
+      <div id="macEntrar" class="aviso atencao oculto"></div>
+      <button type="button" id="btCamEntrar"><span data-ic="camera"></span> Configurar câmeras</button>
     </form>
   </section>
 
@@ -511,6 +513,7 @@ $('formEntrar').onsubmit = async (e) => {
   $('erroEntrar').innerHTML = r.erro ? ic('triangle-alert') + ' ' + esc(r.erro) : '';
   if (!r.erro) { tela = 'lote'; atualizar(); }
 };
+$('btCamEntrar').onclick = () => { tela = telaAntes = 'cameras'; render(); };
 $('btSair').onclick = async () => { await fetch('/api/sair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); atualizar(); };
 $('btGerar').onclick = async () => {
   const r = await (await fetch('/api/drive/conectar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json();
@@ -532,7 +535,13 @@ function renderDrive() {
 function render() {
   if (!E) return;
   chips();
-  if (E.mac.endereco && !E.mac.logado) return mostrar('telaEntrar');
+  // 17/12/2026: a tela Câmeras abre sem login (a câmera se configura antes de o Mac estar pronto)
+  if (E.mac.endereco && !E.mac.logado && tela !== 'cameras') {
+    const semMac = String(E.mac.situacao || '').startsWith('sem conexão');
+    $('macEntrar').classList.toggle('oculto', !semMac);
+    $('macEntrar').innerHTML = semMac ? `${ic('wifi-off')} <span>O Mac (${esc(E.mac.endereco.replace(/^https?:\/\//, ''))}) não respondeu. No painel do Mac, ligue Configurações &gt; Bancada na rede.</span>` : '';
+    return mostrar('telaEntrar');
+  }
   if (E.drive.usa && !E.drive.conectado && !pulouDrive) { renderDrive(); return mostrar('telaDrive'); }
   const atual = E.agora.gravando ? E.agora.rastreio : '';
   if (atual && atual !== gravacaoVista) { if (tela !== 'embalando') telaAntes = tela; tela = 'embalando'; voltarEm = 0; }  // etiqueta nova: abre Embalando

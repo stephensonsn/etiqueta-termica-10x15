@@ -74,6 +74,17 @@ if (Abre $venvPy) {
   if (-not (Abre $novoPy)) { Falhar 'pacotes instalados, mas não abrem neste computador' }
   $velho = Join-Path $BV '.venv'; $antigo = Join-Path $BV '.venv.antigo'
   if (Test-Path $antigo) { Remove-Item -Recurse -Force $antigo }
+  # 17/12/2026: a bancada roda o tempo todo e prende o .venv; pede para fechar (salva o vídeo) antes de trocar
+  $bvRaiz = [IO.Path]::GetFullPath($BV).TrimEnd('\') + '\'
+  $rodando = { @(Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($bvRaiz, [StringComparison]::OrdinalIgnoreCase) -ge 0 }) }
+  if ((& $rodando).Count) {
+    Passo 'fechando a bancada aberta para trocar os pacotes'
+    Set-Content -Path (Join-Path $BV 'parar.sinal') -Value (Get-Date -Format o)
+    for ($i = 0; $i -lt 30 -and (& $rodando).Count; $i++) { Start-Sleep -Seconds 1 }
+    foreach ($q in (& $rodando)) { Stop-Process -Id $q.ProcessId -Force -ErrorAction SilentlyContinue }
+    Remove-Item (Join-Path $BV 'parar.sinal') -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 1
+  }
   if (Test-Path $velho) { Rename-Item $velho '.venv.antigo' }
   Rename-Item $Novo '.venv'
   if (Test-Path $antigo) { Remove-Item -Recurse -Force $antigo -ErrorAction SilentlyContinue }
@@ -100,5 +111,10 @@ if ((Test-Path $mod) -and ((Get-FileHash $mod -Algorithm SHA256).Hash -eq $Model
 # 3. configuração inicial (nunca sobrescreve a existente)
 $cfg = Join-Path $BV 'config.json'
 if (-not (Test-Path $cfg)) { Copy-Item (Join-Path $BV 'config.exemplo.json') $cfg; Passo 'config.json criado a partir do exemplo' }
-Passo "bancada pronta. Para abrir: `"$BV\.venv\Scripts\python.exe`" `"$BV\bancada.py`""
+# 4. (17/12/2026) atalho na área de trabalho e na pasta Inicialização: a bancada liga junto com o Windows
+$abrir = Join-Path $Raiz 'scripts\abrir-bancada.ps1'
+Nativo { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $abrir -CriarAtalhos -Raiz $Raiz 2>&1 | Add-Content -Path $Log -Encoding UTF8 }
+# liga agora, sem esperar o próximo login (em segundo plano; abrir-bancada.ps1 não abre duas)
+Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}" -SemNavegador -Raiz "{1}"' -f $abrir, $Raiz)
+Passo "bancada pronta e ligando em segundo plano: http://127.0.0.1:8765 (atalho Bancada de video na área de trabalho)"
 exit 0
