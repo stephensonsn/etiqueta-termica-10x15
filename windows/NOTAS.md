@@ -10,6 +10,12 @@ Instaladores para **macOS 12+** (`EtiquetaTermica-<versão>.dmg`) e **Windows 10
   - A configuração, o histórico e os dados da bancada (ambiente, vídeos, login do Drive) ficam.
   - A versão anterior vai para backup e volta sozinha se a nova não responder.
 
+## Novidade da 0.5.13
+- **Botão Atualizar no painel.** Em Configurações → Atualização aparecem a versão instalada e a última publicada, com "Atualizar agora" e "Procurar agora". Quando sai uma versão nova, o rodapé da barra lateral avisa "Versão X disponível". O botão baixa, confere a soma, espera a impressão parar (5 minutos sem etiqueta, no máximo 3 horas) e instala; se a nova não responder, a anterior volta sozinha.
+- **O Mac também se atualiza sozinho**, todo dia às 8h, igual ao Windows, pela chave "Atualizar o programa sozinho". No Mac, instale o .dmg da 0.5.13 uma vez à mão; a partir dela, a atualização é pelo botão ou sozinha.
+- **Imprimir em outro computador da casa** e baixar etiquetas da fila em PDF 10x15.
+- **TikTok:** a NF-e mandada separada da etiqueta de envio espera a etiqueta do lote e não sai sozinha em dobro.
+
 ## Novidade da 0.5.12
 - **Etiqueta da Shopee com espaço para escrever.** Recebedor, Assinatura e Documento ganharam linhas mais altas para o entregador preencher, e o DESTINATÁRIO desce um pouco (no máximo 11 mm), sem apertar o rodapé. Vale para a etiqueta com letra grande e para a que sai no tamanho original.
 
