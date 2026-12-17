@@ -134,9 +134,12 @@ falhou() { # conta a falha desta versão e volta a anterior
 
 PONTO="$TMP/montado"; mkdir -p "$PONTO"
 hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$PONTO" "$TMP/nova.dmg" >>"$REG" 2>&1 || { PONTO=""; erro "não deu para abrir o .dmg baixado"; }
+# o .dmg traz o instalador dentro da pasta "Etiqueta Termica 10x15"; procura até dois níveis para não depender do nome
+INST="$(find "$PONTO" -maxdepth 2 -name Instalar.command -type f 2>/dev/null | head -1)"
+[ -n "$INST" ] || erro "o .dmg baixado não tem o Instalar.command; nada foi trocado"
 estado instalando "$NOVA" ""
 passo "instalando a versão $NOVA (até 10 minutos; a impressão para por cerca de 1 minuto)"
-( ATUALIZANDO=1 SEM_PERGUNTAS=1 DEST="$RAIZ" bash "$PONTO/Instalar.command" >>"$REG" 2>&1 ) &
+( ATUALIZANDO=1 SEM_PERGUNTAS=1 DEST="$RAIZ" bash "$INST" >>"$REG" 2>&1 ) &
 PID=$!; t=0; LIM_INST="${ETIQUETA_INSTALAR_MAX:-600}"
 while kill -0 "$PID" 2>/dev/null; do
   if [ "$t" -ge "$LIM_INST" ]; then pkill -P "$PID" 2>/dev/null; kill "$PID" 2>/dev/null; wait "$PID" 2>/dev/null; falhou "passou de $((LIM_INST / 60)) minutos"; fi

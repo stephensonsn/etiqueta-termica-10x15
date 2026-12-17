@@ -7,7 +7,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d -t etiqueta-teste-atualizar)"
 SRV=""
-limpar() { [ -n "$SRV" ] && { kill "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null; }; [ -n "${MANTER:-}" ] || rm -rf "$T"; }
+limpar() { local rc=$?; [ -n "$SRV" ] && { kill "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null || true; }; [ -n "${MANTER:-}" ] || rm -rf "$T"; exit "$rc"; } # mantém o código do teste: com set -e, o wait do servidor morto (143) encerraria a limpeza
 trap limpar EXIT
 falha() { echo "FALHOU: $*"; echo "--- registro:"; tail -30 "$APP/logs/atualizar.log" 2>/dev/null; exit 1; }
 
@@ -23,7 +23,8 @@ find "$APP" -type f -exec touch -t 202001010000 {} +
 
 # .dmg falso: Instalar.command copia o app/ (como o de verdade) e falha se houver o arquivo "falhar"
 fazer_dmg() { # versao marca [falhar]
-  local d="$T/dmg-$1"; rm -rf "$d"; mkdir -p "$d/app/src" "$d/app/scripts" "$d/app/runtime"
+  # mesma estrutura do .dmg de verdade: tudo dentro da pasta "Etiqueta Termica 10x15"
+  local raiz="$T/dmg-$1" d="$T/dmg-$1/Etiqueta Termica 10x15"; rm -rf "$raiz"; mkdir -p "$d/app/src" "$d/app/scripts" "$d/app/runtime"
   echo "{\"version\":\"$1\"}" >"$d/app/package.json"; echo "$2" >"$d/app/src/marca"; echo "python-$1" >"$d/app/runtime/python-marca"
   cp "$REPO/scripts/atualizar-mac.sh" "$d/app/scripts/"
   cat >"$d/Instalar.command" <<'IC'
@@ -38,7 +39,7 @@ exit 0
 IC
   [ "${3:-}" = falhar ] && touch "$d/falhar"
   mkdir -p "$SITE/releases/download/v$1"
-  hdiutil create -quiet -volname "teste-$1" -srcfolder "$d" -ov -format UDZO "$SITE/releases/download/v$1/EtiquetaTermica-$1.dmg"
+  hdiutil create -quiet -volname "teste-$1" -srcfolder "$raiz" -ov -format UDZO "$SITE/releases/download/v$1/EtiquetaTermica-$1.dmg"
 }
 publicar() { # versao [soma]
   mkdir -p "$SITE/releases/latest/download"
