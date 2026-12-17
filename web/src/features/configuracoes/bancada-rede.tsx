@@ -3,9 +3,10 @@
 // cadastrados aqui (a senha nunca é guardada em texto, só o hash).
 // 17/12/2026: dois jeitos de montar (neste computador, só 127.0.0.1; ou outro da rede, que acha o Mac sozinho) e a
 // credencial do Google ("App para computador"), enviada uma vez aqui e entregue às bancadas depois do login.
+// 17/12/2026 (0.5.10): e-mail de cada pessoa e o Resend, para a bancada ter "Esqueci a senha" com código.
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Cloud, Eye, EyeOff, FileUp, KeyRound, Laptop, MonitorSmartphone, Network, Trash2, UserPlus, Wifi, WifiOff } from 'lucide-react'
+import { ChevronDown, Cloud, Eye, EyeOff, FileUp, KeyRound, Laptop, Mail, MonitorSmartphone, Network, Send, Trash2, UserPlus, Wifi, WifiOff } from 'lucide-react'
 import { toast } from 'sonner'
 import { dataHora } from '@/lib/formato'
 import { api } from '@/lib/ponte'
@@ -21,10 +22,10 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 
-type Usuario = { usuario: string; nome: string; ativo: boolean; criadoEm: number; visto: { quando: number; ip: string; bancada?: string } | null }
+type Usuario = { usuario: string; nome: string; email: string; ativo: boolean; criadoEm: number; visto: { quando: number; ip: string; bancada?: string } | null }
 type Estado = {
   ligado: boolean; porta: number; endereco: string; ipRede: string; erro: string; usuarios: Usuario[]
-  modo: 'rede' | 'local'; nome: string; google: { final: string } | null
+  modo: 'rede' | 'local'; nome: string; google: { final: string } | null; resend: { final: string; remetente: string } | null
 }
 
 const MODOS = [
@@ -83,8 +84,8 @@ function SecaoGoogle({ data, salvar }: { data: Estado; salvar: (b: Record<string
           </CollapsibleTrigger>
           <CollapsibleContent>
             <ol className='mt-3 grid list-decimal gap-1.5 ps-5 text-sm text-muted-foreground'>
-              <li>Em console.cloud.google.com, com a conta da loja, crie um projeto e ative a Google Drive API.</li>
-              <li>Tela de consentimento: tipo Externo, escopo só drive.file. Depois clique em Publicar o app (Em produção); em Teste o login cai a cada 7 dias.</li>
+              <li>Em console.cloud.google.com, com a conta da loja (a dona do Drive), crie um projeto e ative a Google Drive API.</li>
+              <li>Tela de consentimento: se a conta for de empresa (Google Workspace), tipo Interno e pronto. Se for Gmail, tipo Externo, escopo só drive.file e depois Publicar o app (Em produção); em Teste o login cai a cada 7 dias.</li>
               <li>Credenciais &gt; Criar ID do cliente OAuth &gt; tipo App para computador. Baixe o arquivo JSON.</li>
               <li>Envie esse arquivo aqui. Ele fica só neste computador, fora de qualquer pasta compartilhada.</li>
             </ol>
@@ -100,6 +101,93 @@ function SecaoGoogle({ data, salvar }: { data: Estado; salvar: (b: Record<string
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction onClick={() => salvar({ googleCliente: null })}>Remover</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Card>
+  )
+}
+
+const emailOk = (s: string) => /^[^\s@<>]{1,64}@[^\s@<>]{1,190}\.[^\s@<>]{2,}$/.test(s)
+
+function SecaoResend({ data, salvar, salvando }: { data: Estado; salvar: (b: Record<string, unknown>) => void; salvando: boolean }) {
+  const [chave, setChave] = useState('')
+  const [remetente, setRemetente] = useState(data.resend?.remetente || '')
+  const [teste, setTeste] = useState('')
+  const [remover, setRemover] = useState(false)
+  const chaveOk = /^re_[A-Za-z0-9_]{8,}$/.test(chave) || (!chave && !!data.resend)
+  const remOk = emailOk((/<([^<>]+)>\s*$/.exec(remetente)?.[1] || remetente).trim())
+  const semEmail = data.usuarios.filter((u) => u.ativo && !u.email).length
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className='flex items-center gap-2'><Mail className='size-5 text-muted-foreground' aria-hidden='true' /> E-mail de recuperação de senha</CardTitle>
+        <CardDescription>Com isto, a bancada mostra "Esqueci a senha": a pessoa recebe um código de 6 dígitos no e-mail dela e cria a senha nova ali mesmo.</CardDescription>
+      </CardHeader>
+      <CardContent className='grid gap-4'>
+        <div className='flex flex-wrap items-center justify-between gap-4 rounded-lg border p-4'>
+          <div className='min-w-0'>
+            <p className='text-xs text-muted-foreground'>Resend</p>
+            <p className='mt-1 flex flex-wrap items-center gap-2 text-base font-semibold'>
+              {data.resend ? <>Configurado <Badge variant='secondary'>chave final {data.resend.final}</Badge></> : 'Não configurado: só o administrador troca a senha'}
+            </p>
+            {data.resend && <p className='mt-0.5 truncate text-xs text-muted-foreground'>Remetente: {data.resend.remetente}</p>}
+          </div>
+          {data.resend && <Button size='sm' variant='outline' onClick={() => setRemover(true)}><Trash2 className='size-4' aria-hidden='true' /> Remover</Button>}
+        </div>
+        <form className='grid grid-cols-1 gap-4 sm:grid-cols-2' onSubmit={(e) => {
+          e.preventDefault()
+          if (!chaveOk || !remOk) return
+          salvar({ resend: { chave, remetente } }); setChave('')
+        }}>
+          <div className='grid content-start gap-1.5'>
+            <Label htmlFor='rs-chave'>Chave da API</Label>
+            <CampoSenha id='rs-chave' valor={chave} aoMudar={(v) => setChave(v.trim())} />
+            {chave && !chaveOk ? <p className='text-xs text-destructive'>A chave do Resend começa com re_.</p>
+              : <p className='text-xs text-muted-foreground'>{data.resend ? 'Vazio mantém a chave atual.' : 'Começa com re_.'}</p>}
+          </div>
+          <div className='grid content-start gap-1.5'>
+            <Label htmlFor='rs-rem'>Remetente</Label>
+            <Input id='rs-rem' value={remetente} onChange={(e) => setRemetente(e.target.value)} placeholder='Bancada <nao-responda@seudominio.com.br>' />
+            {remetente && !remOk ? <p className='text-xs text-destructive'>Use um e-mail, ou Nome &lt;e-mail&gt;.</p>
+              : <p className='text-xs text-muted-foreground'>De um domínio verificado no Resend.</p>}
+          </div>
+          <div className='sm:col-span-2'>
+            <Button type='submit' size='sm' disabled={!chaveOk || !remOk || salvando || (!chave && remetente === data.resend?.remetente)}>Salvar</Button>
+          </div>
+        </form>
+        {data.resend && (
+          <form className='flex flex-wrap items-end gap-2' onSubmit={(e) => { e.preventDefault(); if (emailOk(teste)) salvar({ resendTeste: teste }) }}>
+            <div className='grid min-w-0 flex-1 basis-60 gap-1.5'>
+              <Label htmlFor='rs-teste'>Mandar um e-mail de teste para</Label>
+              <Input id='rs-teste' type='email' value={teste} onChange={(e) => setTeste(e.target.value.trim())} placeholder='seu@email.com' />
+            </div>
+            <Button type='submit' size='sm' variant='outline' className='h-9' disabled={!emailOk(teste) || salvando}><Send className='size-4' aria-hidden='true' /> Enviar teste</Button>
+          </form>
+        )}
+        {data.resend && semEmail > 0 && <p className='text-xs text-muted-foreground'>{semEmail === 1 ? '1 pessoa ativa está' : `${semEmail} pessoas ativas estão`} sem e-mail: só recupera a senha pelo administrador. Use "Senha e e-mail" na lista abaixo.</p>}
+        <Collapsible>
+          <CollapsibleTrigger className='group flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground'>
+            <ChevronDown className='size-4 transition-transform group-data-[state=open]:rotate-180' aria-hidden='true' /> Onde pegar a chave e o remetente
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <ol className='mt-3 grid list-decimal gap-1.5 ps-5 text-sm text-muted-foreground'>
+              <li>Em resend.com, entre em API Keys e crie uma chave com permissão só de envio (Sending access).</li>
+              <li>O remetente precisa ser de um domínio verificado em Domains, no Resend.</li>
+              <li>A chave fica só neste computador. O painel mostra apenas o final dela.</li>
+            </ol>
+          </CollapsibleContent>
+        </Collapsible>
+      </CardContent>
+      <AlertDialog open={remover} onOpenChange={setRemover}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remover o e-mail de recuperação?</AlertDialogTitle>
+            <AlertDialogDescription>A bancada deixa de enviar códigos. Quem esquecer a senha vai precisar que o administrador troque aqui no painel.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { salvar({ resend: null }); setRemetente('') }}>Remover</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -126,21 +214,23 @@ function DialogoUsuario({ alvo, aoFechar, aoSalvar, salvando }: {
   const novo = alvo === 'novo'
   const [usuario, setUsuario] = useState('')
   const [nome, setNome] = useState('')
+  const [email, setEmail] = useState(typeof alvo === 'object' && alvo ? alvo.email || '' : '')
   const [senha, setSenha] = useState('')
   const [confirma, setConfirma] = useState('')
   const nomeOk = !novo || /^[a-z0-9._-]{3,32}$/.test(usuario)
-  const senhaOk = senha.length >= 8 && senha === confirma
+  const mailOk = !email || emailOk(email)
+  const senhaOk = (!novo && !senha && !confirma) || (senha.length >= 8 && senha === confirma)
   return (
     <Dialog open={alvo !== null} onOpenChange={(v) => { if (!v) aoFechar() }}>
       <DialogContent className='sm:max-w-md'>
         <DialogHeader>
-          <DialogTitle>{novo ? 'Cadastrar quem embala' : `Trocar a senha de ${typeof alvo === 'object' && alvo ? alvo.usuario : ''}`}</DialogTitle>
+          <DialogTitle>{novo ? 'Cadastrar quem embala' : `Senha e e-mail de ${typeof alvo === 'object' && alvo ? alvo.usuario : ''}`}</DialogTitle>
           <DialogDescription>A pessoa usa este usuário e senha para entrar na bancada. O vídeo registra quem embalou.</DialogDescription>
         </DialogHeader>
         <form className='grid gap-4' onSubmit={(e) => {
           e.preventDefault()
-          if (!nomeOk || !senhaOk) return
-          aoSalvar(novo ? { usuario, nome, senha } : { usuario: (alvo as Usuario).usuario, senha })
+          if (!nomeOk || !senhaOk || !mailOk) return
+          aoSalvar(novo ? { usuario, nome, email, senha } : { usuario: (alvo as Usuario).usuario, email, ...(senha ? { senha } : {}) })
         }}>
           {novo && (
             <>
@@ -156,7 +246,12 @@ function DialogoUsuario({ alvo, aoFechar, aoSalvar, salvando }: {
             </>
           )}
           <div className='grid gap-1.5'>
-            <Label htmlFor='bu-senha'>Senha</Label>
+            <Label htmlFor='bu-email'>E-mail <span className='font-normal text-muted-foreground'>(opcional)</span></Label>
+            <Input id='bu-email' type='email' autoComplete='off' value={email} onChange={(e) => setEmail(e.target.value.trim())} placeholder='ex.: ana@email.com' />
+            {email && !mailOk ? <p className='text-xs text-destructive'>E-mail inválido.</p> : <p className='text-xs text-muted-foreground'>Para receber o código de "Esqueci a senha" na bancada.</p>}
+          </div>
+          <div className='grid gap-1.5'>
+            <Label htmlFor='bu-senha'>{novo ? 'Senha' : 'Senha nova'} {!novo && <span className='font-normal text-muted-foreground'>(vazio mantém a atual)</span>}</Label>
             <CampoSenha id='bu-senha' valor={senha} aoMudar={setSenha} />
             <p className='text-xs text-muted-foreground'>Pelo menos 8 caracteres.</p>
           </div>
@@ -167,7 +262,7 @@ function DialogoUsuario({ alvo, aoFechar, aoSalvar, salvando }: {
           </div>
           <DialogFooter>
             <Button type='button' variant='outline' onClick={aoFechar}>Cancelar</Button>
-            <Button type='submit' disabled={!nomeOk || !senhaOk || salvando}>{salvando ? 'Salvando...' : 'Salvar'}</Button>
+            <Button type='submit' disabled={!nomeOk || !senhaOk || !mailOk || salvando}>{salvando ? 'Salvando...' : 'Salvar'}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -181,7 +276,7 @@ export function SecaoBancadaRede() {
   const [dialogo, setDialogo] = useState<Usuario | 'novo' | null>(null)
   const salvar = useMutation({
     mutationFn: (b: Record<string, unknown>) => api<Estado>('/api/bancada-rede', b),
-    onSuccess: (e) => { qc.setQueryData(['bancada-rede'], e); setDialogo(null); toast.success('Salvo') },
+    onSuccess: (e, b) => { qc.setQueryData(['bancada-rede'], e); setDialogo(null); toast.success(b.resendTeste ? 'E-mail de teste enviado' : 'Salvo') },
     onError: (e) => toast.error((e as Error).message),
   })
   if (!data) return <Skeleton className='h-64 w-full' />
@@ -226,6 +321,8 @@ export function SecaoBancadaRede() {
 
       <SecaoGoogle data={data} salvar={(b) => salvar.mutate(b)} />
 
+      <SecaoResend key={data.resend?.remetente || 'sem'} data={data} salvar={(b) => salvar.mutate(b)} salvando={salvar.isPending} />
+
       <Card>
         <CardHeader className='flex flex-row items-start justify-between gap-4'>
           <div>
@@ -244,11 +341,11 @@ export function SecaoBancadaRede() {
                       <Badge variant={u.ativo ? 'secondary' : 'outline'}>{u.ativo ? 'Ativo' : 'Desativado'}</Badge>
                     </p>
                     <p className='text-xs text-muted-foreground'>
-                      {u.usuario} · {u.visto ? `última vez ${dataHora(new Date(u.visto.quando).toISOString())} (${u.visto.ip})` : 'ainda não entrou'}
+                      {u.usuario} · {u.email || 'sem e-mail'} · {u.visto ? `última vez ${dataHora(new Date(u.visto.quando).toISOString())} (${u.visto.ip})` : 'ainda não entrou'}
                     </p>
                   </div>
                   <div className='flex flex-wrap gap-2'>
-                    <Button size='sm' variant='outline' onClick={() => setDialogo(u)}><KeyRound className='size-4' aria-hidden='true' /> Trocar senha</Button>
+                    <Button size='sm' variant='outline' onClick={() => setDialogo(u)}><KeyRound className='size-4' aria-hidden='true' /> Senha e e-mail</Button>
                     <Button size='sm' variant='outline' disabled={salvar.isPending} onClick={() => salvar.mutate({ usuario: u.usuario, ativo: !u.ativo })}>
                       {u.ativo ? 'Desativar' : 'Ativar'}
                     </Button>

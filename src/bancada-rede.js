@@ -8,6 +8,8 @@
 // 17/12/2026: modo "local" (bancada no mesmo computador): escuta só em 127.0.0.1. No modo "rede" a bancada acha a
 // ponte varrendo a própria rede no 9180: /bancada/saude sem login responde 401 com o nome do computador, e só isso.
 // A credencial do Google (App para computador) fica em <dados>/google-cliente.json e só sai com login.
+// 17/12/2026 (0.5.10): "esqueci a senha". Cada usuário pode ter um e-mail; a ponte manda pelo Resend um código de
+// 6 dígitos (vale 15 min, 5 tentativas, guardado só como hash). A chave do Resend fica em <dados>/resend.json.
 'use strict';
 const http = require('http');
 const os = require('os');
@@ -18,6 +20,23 @@ const path = require('path');
 const PORTA_PADRAO = 9180;
 const SESSAO_MS = 12 * 3600 * 1000;
 const TENTATIVAS_MIN = 5;
+const CODIGO_MS = 15 * 60 * 1000;
+const CODIGO_ERROS = 5;
+const URL_RESEND = 'https://api.resend.com/emails';
+const emailValido = (s) => /^[^\s@<>]{1,64}@[^\s@<>]{1,190}\.[^\s@<>]{2,}$/.test(String(s || ''));
+// j***@g***.com: mostra para quem pediu o código sem expor o endereço inteiro
+function mascarar(email) {
+  const [loc, dom = ''] = String(email || '').split('@');
+  const i = dom.lastIndexOf('.');
+  const nomeDom = i > 0 ? dom.slice(0, i) : dom, fim = i > 0 ? dom.slice(i) : '';
+  return `${loc.slice(0, 1)}***@${nomeDom.slice(0, 1)}***${fim}`;
+}
+// Remetente do Resend: "Nome <email@dominio>" ou só o e-mail
+function remetenteValido(s) {
+  const t = String(s || '').trim();
+  const m = /^(.{0,60}?)\s*<([^<>]+)>$/.exec(t);
+  return emailValido(m ? m[2] : t) && t.length <= 120;
+}
 
 function ipPrivado(ip) {
   const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(String(ip || ''));
@@ -110,7 +129,8 @@ function lerCredencial(texto) {
 }
 const nomeDoComputador = () => String(os.hostname() || '').replace(/\.local$/i, '').slice(0, 60);
 
-function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = Date.now, permitirLocal = false, dados = '', nome = nomeDoComputador }) {
+function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = Date.now, permitirLocal = false, dados = '', nome = nomeDoComputador,
+  buscar = (...a) => fetch(...a), esperar = (ms) => new Promise((ok) => setTimeout(ok, ms)) }) {
   if (!cfg.bancadaRede || typeof cfg.bancadaRede !== 'object') cfg.bancadaRede = {};
   const c = cfg.bancadaRede;
   if (typeof c.ligado !== 'boolean') c.ligado = false;
@@ -119,7 +139,10 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
   if (c.modo !== 'local' && c.modo !== 'rede') c.modo = 'rede';
   const arqGoogle = dados ? path.join(dados, 'google-cliente.json') : '';
   const google = () => { try { return arqGoogle ? JSON.parse(fs.readFileSync(arqGoogle, 'utf8')) : null; } catch (_) { return null; } };
+  const arqResend = dados ? path.join(dados, 'resend.json') : '';
+  const resend = () => { try { return arqResend ? JSON.parse(fs.readFileSync(arqResend, 'utf8')) : null; } catch (_) { return null; } };
   const sessoes = new Map(); // token -> { usuario, expira }
+  const codigos = new Map(); // usuario -> { sal, hash, expira, erros, pedidoEm } (só memória)
   const tentativas = new Map(); // ip -> [instantes]
   const vistos = {}; // usuario -> { quando, ip } (memória; o painel mostra)
   let srv = null, escutando = '', erro = '';
@@ -137,6 +160,81 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
     lista.push(t); tentativas.set(quem, lista);
     return lista.length <= TENTATIVAS_MIN;
   };
+  const derrubar = (nome) => { for (const [t, s] of sessoes) if (s.usuario === nome) sessoes.delete(t); };
+
+  // Envio pelo Resend: 10 s por tentativa, até 3 tentativas com espera crescente; erro de configuração (4xx) não repete.
+  // O log nunca leva a chave nem o código.
+  async function enviarEmail(para, assunto, texto, html) {
+    const r = resend();
+    if (!r) throw new Error('o e-mail de recuperação (Resend) não está configurado no painel');
+    let ultimo = null;
+    for (let i = 0; i < 3; i++) {
+      if (i) await esperar(1000 * 2 ** (i - 1));
+      try {
+        const res = await buscar(URL_RESEND, {
+          method: 'POST', signal: AbortSignal.timeout(10000),
+          headers: { Authorization: `Bearer ${r.chave}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ from: r.remetente, to: [para], subject: assunto, text: texto, html }),
+        });
+        if (res.ok) { log(`bancada na rede: e-mail enviado para ${mascarar(para)}`); return true; }
+        let msg = '';
+        try { msg = String((await res.json()).message || ''); } catch (_) { /* corpo sem JSON */ }
+        ultimo = new Error(`o Resend recusou (${res.status})${msg ? `: ${msg.slice(0, 160)}` : ''}`);
+        if (res.status >= 400 && res.status < 500 && res.status !== 429) break;
+      } catch (e) { ultimo = new Error(`sem resposta do Resend (${e.name === 'TimeoutError' ? 'passou de 10 s' : e.message})`); }
+      log(`bancada na rede: envio de e-mail falhou (tentativa ${i + 1}): ${ultimo.message}`);
+    }
+    throw ultimo;
+  }
+
+  const textoCodigo = (u, codigo) => ({
+    assunto: 'Código para criar uma senha nova na bancada',
+    texto: `Olá, ${u.nome || u.usuario}.\n\nSeu código para criar uma senha nova na bancada de vídeo é: ${codigo}\n\n`
+      + 'Ele vale 15 minutos e só pode ser usado uma vez.\nSe não foi você que pediu, ignore este e-mail: a senha atual continua valendo.\n',
+    html: `<div style="font-family:Arial,sans-serif;font-size:15px;color:#111;line-height:1.5">`
+      + `<p>Olá, ${String(u.nome || u.usuario).replace(/[<>&"]/g, '')}.</p><p>Seu código para criar uma senha nova na bancada de vídeo é:</p>`
+      + `<p style="font-size:32px;font-weight:700;letter-spacing:6px;margin:16px 0">${codigo}</p>`
+      + '<p>Ele vale 15 minutos e só pode ser usado uma vez.</p>'
+      + '<p style="color:#555">Se não foi você que pediu, ignore este e-mail: a senha atual continua valendo.</p></div>',
+  });
+
+  // "Esqueci a senha": a resposta não diz se o usuário existe. Um pedido por minuto por usuário.
+  async function esqueci(b) {
+    if (!resend()) return { ok: true, semEmail: true, mensagem: 'Peça ao administrador para trocar a senha no painel do Mac.' };
+    const nomeU = String(b.usuario || '').toLowerCase().trim();
+    const u = usuario(nomeU);
+    const geral = { ok: true, mensagem: 'Se o usuário tiver e-mail cadastrado, enviamos um código. Ele vale 15 minutos.' };
+    if (!u || !u.ativo || !emailValido(u.email)) { log(`bancada na rede: pedido de código sem envio (${nomeU || 'vazio'})`); return geral; }
+    const antes = codigos.get(nomeU);
+    if (antes && agora() - antes.pedidoEm < 60000) return { ...geral, para: mascarar(u.email) };
+    const codigo = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    const t = textoCodigo(u, codigo);
+    await enviarEmail(u.email, t.assunto, t.texto, t.html);
+    codigos.set(nomeU, { ...gerarHash(codigo), expira: agora() + CODIGO_MS, erros: 0, pedidoEm: agora() });
+    log(`bancada na rede: código de senha nova enviado para ${nomeU}`);
+    return { ...geral, para: mascarar(u.email) };
+  }
+
+  function redefinir(b) {
+    const nomeU = String(b.usuario || '').toLowerCase().trim();
+    const cod = codigos.get(nomeU);
+    const u = usuario(nomeU);
+    if (!cod || !u || !u.ativo || cod.expira < agora()) { codigos.delete(nomeU); throw new Error('código vencido ou inválido; peça outro'); }
+    const senha = String(b.senha || '');
+    if (senha.length < 8) throw new Error('a senha precisa de pelo menos 8 caracteres');
+    if (!confere(String(b.codigo || '').replace(/\D/g, ''), cod)) {
+      cod.erros += 1;
+      if (cod.erros >= CODIGO_ERROS) { codigos.delete(nomeU); log(`bancada na rede: código de ${nomeU} anulado por erros`); throw new Error('código errado muitas vezes; peça outro'); }
+      throw new Error(`código errado; faltam ${CODIGO_ERROS - cod.erros} tentativas`);
+    }
+    Object.assign(u, gerarHash(senha));
+    codigos.delete(nomeU);
+    derrubar(nomeU);
+    salvar();
+    log(`bancada na rede: senha de ${nomeU} trocada pelo código do e-mail`);
+    return { ok: true };
+  }
+
   const sessao = (req) => {
     const m = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization || '');
     const s = m && sessoes.get(m[1]);
@@ -162,6 +260,15 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
         vistos[u.usuario] = { quando: agora(), ip: quem, bancada: String(b.bancada || '').slice(0, 60) };
         log(`bancada na rede: ${u.usuario} entrou (${quem})`);
         return resp(res, 200, { token, usuario: u.usuario, nome: u.nome || u.usuario, expira: agora() + SESSAO_MS });
+      }
+      if (req.method === 'POST' && (rota === '/bancada/esqueci' || rota === '/bancada/redefinir')) {
+        if (!podeTentar(quem)) { log(`bancada na rede: muitas tentativas de ${quem}`); return resp(res, 429, { erro: 'muitas tentativas; espere 1 minuto' }); }
+        const b = await lerCorpo(req);
+        if (rota === '/bancada/redefinir') return resp(res, 200, redefinir(b));
+        try { return resp(res, 200, await esqueci(b)); } catch (e) {
+          log(`ERRO na bancada na rede: ${e.message}`);
+          return resp(res, 502, { erro: 'não consegui enviar o e-mail agora; tente de novo em alguns minutos ou peça ao administrador' });
+        }
       }
       const s = sessao(req);
       if (!s && req.method === 'GET' && rota === '/bancada/saude') return resp(res, 401, { erro: 'entre de novo', ponte: 'etiqueta', nome: nome() });
@@ -224,7 +331,8 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
     return {
       ligado: c.ligado, porta: c.porta, endereco: escutando, ipRede: c.ip || ip(), erro, modo: c.modo, nome: nome(),
       google: (() => { const g = google(); return g ? { final: g.client_id.split('.')[0].slice(-6) } : null; })(),
-      usuarios: c.usuarios.map((u) => ({ usuario: u.usuario, nome: u.nome || '', ativo: !!u.ativo, criadoEm: u.criadoEm || 0, visto: vistos[u.usuario] || null })),
+      resend: (() => { const r = resend(); return r ? { final: String(r.chave).slice(-4), remetente: r.remetente } : null; })(),
+      usuarios: c.usuarios.map((u) => ({ usuario: u.usuario, nome: u.nome || '', email: u.email || '', ativo: !!u.ativo, criadoEm: u.criadoEm || 0, visto: vistos[u.usuario] || null })),
     };
   }
 
@@ -240,21 +348,47 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
         const novo = !u;
         if (novo) { u = { usuario: nome, ativo: true, criadoEm: agora() }; c.usuarios.push(u); }
         Object.assign(u, gerarHash(senha));
-        for (const [t, s] of sessoes) if (s.usuario === nome) sessoes.delete(t); // trocou a senha: entra de novo
+        derrubar(nome); // trocou a senha: entra de novo
+        codigos.delete(nome);
         log(`bancada na rede: senha de ${nome} ${novo ? 'cadastrada' : 'trocada'}`);
       }
       if (!u) throw new Error('usuário não encontrado');
       if (typeof b.nome === 'string') u.nome = b.nome.slice(0, 60);
+      if (typeof b.email === 'string') {
+        const email = b.email.trim().toLowerCase();
+        if (email && !emailValido(email)) throw new Error('e-mail inválido');
+        u.email = email;
+      }
       if (typeof b.ativo === 'boolean') {
         u.ativo = b.ativo;
-        if (!b.ativo) for (const [t, s] of sessoes) if (s.usuario === nome) sessoes.delete(t);
+        if (!b.ativo) derrubar(nome);
         log(`bancada na rede: ${nome} ${b.ativo ? 'ativado' : 'desativado'}`);
       }
       if (b.remover === true) {
         c.usuarios = c.usuarios.filter((x) => x.usuario !== nome);
-        for (const [t, s] of sessoes) if (s.usuario === nome) sessoes.delete(t);
+        derrubar(nome);
         log(`bancada na rede: ${nome} removido`);
       }
+    }
+    if (b.resend !== undefined) {
+      if (!arqResend) throw new Error('sem pasta de dados');
+      if (b.resend === null) { fs.rmSync(arqResend, { force: true }); log('bancada na rede: Resend removido'); }
+      else {
+        const atual = resend() || {};
+        const chave = String(b.resend.chave || '').trim() || atual.chave || '';
+        const remetente = String(b.resend.remetente || '').trim();
+        if (!/^re_[A-Za-z0-9_]{8,}$/.test(chave)) throw new Error('chave do Resend: começa com re_ (Resend → API Keys)');
+        if (!remetenteValido(remetente)) throw new Error('remetente: e-mail de um domínio verificado no Resend, ex.: Bancada <nao-responda@seudominio.com.br>');
+        const tmp = `${arqResend}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify({ chave, remetente }), { mode: 0o600 }); fs.renameSync(tmp, arqResend);
+        log('bancada na rede: Resend guardado');
+      }
+    }
+    if (b.resendTeste !== undefined) {
+      const para = String(b.resendTeste || '').trim();
+      if (!emailValido(para)) throw new Error('e-mail do teste inválido');
+      await enviarEmail(para, 'Teste da bancada de vídeo', 'Este é um teste do e-mail de recuperação de senha da bancada. Chegou: está tudo certo.\n',
+        '<p style="font-family:Arial,sans-serif">Este é um teste do e-mail de recuperação de senha da bancada. Chegou: está tudo certo.</p>');
     }
     if (b.googleCliente !== undefined) {
       if (!arqGoogle) throw new Error('sem pasta de dados');
@@ -285,4 +419,4 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
   return { aplicar, parar, configurar, estado: estadoPainel };
 }
 
-module.exports = { chaveProduto, criar, ipPrivado, ipDaRede, montarLote, gerarHash, confere, lerCredencial, PORTA_PADRAO };
+module.exports = { chaveProduto, criar, ipPrivado, ipDaRede, montarLote, gerarHash, confere, lerCredencial, mascarar, emailValido, remetenteValido, PORTA_PADRAO };

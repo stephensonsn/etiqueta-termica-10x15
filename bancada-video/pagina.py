@@ -246,6 +246,16 @@ def criar_handler(bancada, log, login_drive=None, criar_canal=None):
                     except Exception as e:
                         log.warning("lote não veio logo depois do login: %s", e)
                     return self._json({"ok": True, "nome": s.get("nome", "")})
+                if u.path in ("/api/senha/esqueci", "/api/senha/redefinir"):
+                    if not bancada.mac or not bancada.mac.endereco:
+                        return self._json({"erro": "o Mac ainda não foi encontrado na rede"}, 400)
+                    if u.path.endswith("esqueci"):
+                        return self._json(bancada.mac.esqueci(corpo.get("usuario", "")))
+                    if len(str(corpo.get("senha", ""))) < 8:
+                        return self._json({"erro": "a senha precisa de pelo menos 8 caracteres"}, 400)
+                    if str(corpo.get("senha", "")) != str(corpo.get("repetir", corpo.get("senha", ""))):
+                        return self._json({"erro": "as duas senhas não são iguais"}, 400)
+                    return self._json(bancada.mac.redefinir(corpo.get("usuario", ""), corpo.get("codigo", ""), corpo.get("senha", "")))
                 if u.path == "/api/sair":
                     if bancada.mac:
                         bancada.mac.sair()

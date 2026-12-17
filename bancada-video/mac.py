@@ -188,6 +188,18 @@ class ClienteMac:
         self._gravar(self.arq_sessao, {})
         self.situacao = "aguardando login"
 
+    # ---- esqueci a senha (0.5.10): a ponte manda um código de 6 dígitos ao e-mail do usuário pelo Resend
+    def esqueci(self, usuario):
+        r = self._pedir("POST", "/bancada/esqueci", {"usuario": str(usuario or "").strip().lower()}, autenticado=False, timeout=45)
+        self.log.info("pediu código de senha nova: %s", str(usuario or "").strip().lower())
+        return r
+
+    def redefinir(self, usuario, codigo, senha):
+        r = self._pedir("POST", "/bancada/redefinir", {"usuario": str(usuario or "").strip().lower(),
+                        "codigo": "".join(c for c in str(codigo or "") if c.isdigit()), "senha": str(senha or "")}, autenticado=False)
+        self.log.info("senha nova criada pelo código: %s", str(usuario or "").strip().lower())
+        return r
+
     # ---- achar o Mac (endereço "auto")
     def procurar_mac(self):
         """Varre e guarda o que achou; um só vira o endereço. Devolve a lista."""

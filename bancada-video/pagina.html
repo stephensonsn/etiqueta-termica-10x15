@@ -60,6 +60,7 @@
   .pac.cancelado { border-color: var(--vermelho); }
   .aviso.atencao { background: var(--laranja-claro); color: var(--laranja); }
   .aviso.ok { background: var(--verde-claro); color: var(--verde); }
+  .aviso.info { background: var(--azul-claro); color: var(--azul); }
   .acoes { display: flex; gap: 10px; flex-wrap: wrap; }
   /* armazenamento (17/12/2026): dois cartões iguais, recomendado primeiro */
   .arms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 1040px; }
@@ -92,6 +93,9 @@
   .macs { display: grid; gap: 8px; }
   .macs button[data-mac] { justify-content: space-between; display: flex; gap: 10px; text-align: left; }
   #camposEntrar { width: 100%; }
+  .bt-link { border: 0; background: transparent; color: var(--azul); min-height: 44px; padding: 0 4px; justify-self: center; text-decoration: underline; text-underline-offset: 3px; }
+  .bt-link:hover { color: var(--texto); }
+  #codigo { font-size: 22px; letter-spacing: 6px; font-variant-numeric: tabular-nums; }
   .macs small { color: var(--suave); font-variant-numeric: tabular-nums; }
 
   /* lote */
@@ -233,10 +237,28 @@
       <div id="camposEntrar" class="entrar">
         <label>Usuário<input id="usuario" autocomplete="username" autocapitalize="none" required></label>
         <label>Senha<span class="senha"><input id="senha" type="password" autocomplete="current-password" required><button type="button" id="olho" aria-label="Mostrar senha"><span data-ic="search"></span></button></span></label>
+        <div id="okEntrar" class="aviso ok oculto" role="status"></div>
         <div id="erroEntrar" class="aviso erro oculto"></div>
         <button class="primario" type="submit"><span data-ic="user"></span> Entrar</button>
+        <button type="button" id="btEsqueci" class="bt-link">Esqueci a senha</button>
       </div>
       <button type="button" id="btCamEntrar"><span data-ic="camera"></span> Configurar câmeras</button>
+    </form>
+    <!-- Esqueci a senha (0.5.10): código de 6 dígitos no e-mail cadastrado no painel -->
+    <form id="formSenha" class="cartao entrar oculto" novalidate>
+      <div><h1>Criar uma senha nova</h1><p class="sub" id="subSenha">Enviamos um código de 6 dígitos para o e-mail cadastrado no painel da ponte.</p></div>
+      <div id="passo1" class="entrar">
+        <label>Usuário<input id="usuarioSenha" autocomplete="username" autocapitalize="none" required></label>
+      </div>
+      <div id="passo2" class="entrar oculto">
+        <label>Código do e-mail<input id="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000"></label>
+        <label>Senha nova<span class="senha"><input id="senhaNova" type="password" autocomplete="new-password" minlength="8"><button type="button" data-olho="senhaNova" aria-label="Mostrar senha"></button></span><small class="sub">Pelo menos 8 caracteres.</small></label>
+        <label>Repetir a senha nova<span class="senha"><input id="senhaRepetir" type="password" autocomplete="new-password" minlength="8"><button type="button" data-olho="senhaRepetir" aria-label="Mostrar senha"></button></span></label>
+      </div>
+      <div id="avisoSenha" class="aviso oculto" role="status"></div>
+      <button class="primario" type="submit" id="btSenha"><span data-ic="mail"></span> Enviar código</button>
+      <button type="button" id="btOutroCodigo" class="oculto">Mandar outro código</button>
+      <button type="button" id="btVoltarEntrar" class="bt-link">Voltar para Entrar</button>
     </form>
   </section>
 
@@ -561,6 +583,66 @@ $('formEntrar').onsubmit = async (e) => {
   $('erroEntrar').innerHTML = r.erro ? ic('triangle-alert') + ' ' + esc(r.erro) : '';
   if (!r.erro) { tela = 'lote'; atualizar(); }
 };
+// ---------- Esqueci a senha (0.5.10)
+let passoSenha = 1;
+function avisoSenha(tipo, texto) {
+  const a = $('avisoSenha');
+  if (texto) texto = texto.charAt(0).toUpperCase() + texto.slice(1);
+  a.className = 'aviso ' + (tipo || '') + (texto ? '' : ' oculto');
+  a.innerHTML = texto ? ic(tipo === 'erro' ? 'triangle-alert' : tipo === 'ok' ? 'circle-check' : 'mail') + ' <span>' + esc(texto) + '</span>' : '';
+}
+function passo(n) {
+  passoSenha = n;
+  $('passo1').classList.toggle('oculto', n !== 1);
+  $('passo2').classList.toggle('oculto', n !== 2);
+  $('btOutroCodigo').classList.toggle('oculto', n !== 2);
+  $('btSenha').innerHTML = n === 1 ? ic('mail') + ' Enviar código' : ic('key-round') + ' Criar senha nova';
+}
+function telaSenha(abrir) {
+  $('formEntrar').classList.toggle('oculto', abrir);
+  $('formSenha').classList.toggle('oculto', !abrir);
+  if (abrir) { $('usuarioSenha').value = $('usuario').value; avisoSenha(); passo(1); $('usuarioSenha').focus(); }
+}
+for (const b of document.querySelectorAll('[data-olho]')) {
+  b.innerHTML = ic('eye');
+  b.onclick = () => { const s = $(b.dataset.olho); s.type = s.type === 'password' ? 'text' : 'password'; b.innerHTML = ic(s.type === 'password' ? 'eye' : 'eye-off'); b.setAttribute('aria-label', s.type === 'password' ? 'Mostrar senha' : 'Esconder senha'); };
+}
+async function pedirCodigo() {
+  const usuario = $('usuarioSenha').value.trim();
+  if (!usuario) { avisoSenha('erro', 'Digite o seu usuário.'); return $('usuarioSenha').focus(); }
+  $('btSenha').disabled = $('btOutroCodigo').disabled = true;
+  avisoSenha('info', 'Enviando o código...');
+  const r = await postar('/api/senha/esqueci', { usuario }).catch(() => ({ erro: 'a bancada não respondeu' }));
+  $('btSenha').disabled = $('btOutroCodigo').disabled = false;
+  if (r.erro) return avisoSenha('erro', r.erro + '.');
+  if (r.semEmail) return avisoSenha('atencao', r.mensagem);
+  passo(2);
+  avisoSenha('info', r.para ? 'Código enviado para ' + r.para + '. Ele vale 15 minutos.' : r.mensagem);
+  $('codigo').focus();
+}
+$('formSenha').onsubmit = async (e) => {
+  e.preventDefault();
+  if (passoSenha === 1) return pedirCodigo();
+  const codigo = $('codigo').value.replace(/\D/g, ''), senha = $('senhaNova').value, repetir = $('senhaRepetir').value;
+  if (codigo.length !== 6) { avisoSenha('erro', 'O código tem 6 dígitos.'); return $('codigo').focus(); }
+  if (senha.length < 8) { avisoSenha('erro', 'A senha nova precisa de pelo menos 8 caracteres.'); return $('senhaNova').focus(); }
+  if (senha !== repetir) { avisoSenha('erro', 'As duas senhas não são iguais.'); return $('senhaRepetir').focus(); }
+  $('btSenha').disabled = true;
+  const r = await postar('/api/senha/redefinir', { usuario: $('usuarioSenha').value.trim(), codigo, senha, repetir }).catch(() => ({ erro: 'a bancada não respondeu' }));
+  $('btSenha').disabled = false;
+  if (r.erro) { avisoSenha('erro', r.erro + '.'); if (/peça outro/.test(r.erro)) passo(2); return; }
+  $('codigo').value = $('senhaNova').value = $('senhaRepetir').value = '';
+  $('usuario').value = $('usuarioSenha').value.trim();
+  telaSenha(false);
+  $('erroEntrar').classList.add('oculto');
+  $('okEntrar').classList.remove('oculto');
+  $('okEntrar').innerHTML = ic('circle-check') + ' <span>Senha criada. Entre com a senha nova.</span>';
+  $('senha').focus();
+};
+$('btEsqueci').onclick = () => telaSenha(true);
+$('btVoltarEntrar').onclick = () => telaSenha(false);
+$('btOutroCodigo').onclick = () => pedirCodigo();
+$('codigo').addEventListener('input', () => { $('codigo').value = $('codigo').value.replace(/\D/g, '').slice(0, 6); });
 $('btCamEntrar').onclick = () => { tela = telaAntes = 'cameras'; render(); };
 $('btSair').onclick = async () => { await fetch('/api/sair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); atualizar(); };
 // ---------- Armazenamento (17/12/2026): Google Drive (recomendado) ou só neste computador

@@ -154,6 +154,104 @@ function pedir(porta, metodo, rota, corpo, cab = {}) {
     fs.rmSync(dados, { recursive: true, force: true });
   }
 
+  // 17/12/2026 (0.5.10): esqueci a senha. Código pelo Resend (falso aqui), resposta igual para qualquer usuário,
+  // código vale 15 min e 5 tentativas, troca derruba as sessões, chave nunca aparece no painel nem no log.
+  {
+    const fs = require('fs'); const os = require('os'); const path = require('path');
+    const { mascarar, remetenteValido } = require('../src/bancada-rede');
+    assert.equal(mascarar('joana@gmail.com'), 'j***@g***.com');
+    assert.ok(remetenteValido('Bancada <nao-responda@exemplo.test>') && remetenteValido('nao-responda@exemplo.test'));
+    assert.ok(!remetenteValido('Bancada') && !remetenteValido('<x>'));
+    const dados = fs.mkdtempSync(path.join(os.tmpdir(), 'bsenha-'));
+    let t = Date.parse('2026-12-17T10:00:00');
+    const logs = []; const enviados = []; let falhar = 0;
+    const CHAVE = 're_teste_' + require('crypto').randomBytes(6).toString('hex');
+    const buscar = async (url, op) => {
+      assert.equal(url, 'https://api.resend.com/emails');
+      if (falhar > 0) { falhar--; return { ok: false, status: 500, json: async () => ({ message: 'instável' }) }; }
+      enviados.push({ auth: op.headers.Authorization, ...JSON.parse(op.body) });
+      return { ok: true, status: 200, json: async () => ({ id: 'x' }) };
+    };
+    const cfg3 = { bancadaRede: { ligado: false, porta: 9186, usuarios: [], modo: 'local' } };
+    const b3 = criar({ cfg: cfg3, salvar: () => {}, log: (m) => logs.push(m), ip: () => '', dados, agora: () => t, buscar, esperar: async () => {}, lote: async () => [], marcarEmbalado: async () => ({}) });
+    await b3.configurar({ usuario: 'caio', senha: 'senha-antiga-1', email: 'caio@exemplo.test', nome: 'Caio' });
+    await b3.configurar({ usuario: 'duda', senha: 'senha-antiga-2' });
+    await assert.rejects(b3.configurar({ usuario: 'duda', email: 'sem-arroba' }), /e-mail inválido/);
+    await b3.configurar({ ligado: true });
+    const P3 = 9186;
+    // sem Resend: manda pedir ao administrador
+    let r = await pedir(P3, 'POST', '/bancada/esqueci', { usuario: 'caio' });
+    assert.equal(r.status, 200); assert.ok(r.json.semEmail); assert.match(r.json.mensagem, /administrador/);
+    await assert.rejects(b3.configurar({ resend: { chave: 'errada', remetente: 'a@exemplo.test' } }), /re_/);
+    await assert.rejects(b3.configurar({ resend: { chave: CHAVE, remetente: 'Bancada' } }), /remetente/);
+    let e = await b3.configurar({ resend: { chave: CHAVE, remetente: 'Bancada <nao-responda@exemplo.test>' } });
+    assert.equal(e.resend.final, CHAVE.slice(-4)); assert.ok(!JSON.stringify(e).includes(CHAVE), 'chave não vai ao painel');
+    assert.equal(e.usuarios.find((u) => u.usuario === 'caio').email, 'caio@exemplo.test');
+    e = await b3.configurar({ resend: { remetente: 'Outro <nao-responda@exemplo.test>' } });
+    assert.equal(e.resend.remetente, 'Outro <nao-responda@exemplo.test>', 'trocar o remetente mantém a chave');
+    await b3.configurar({ resendTeste: 'adm@exemplo.test' });
+    assert.equal(enviados.pop().to[0], 'adm@exemplo.test');
+    // resposta igual para quem não existe e quem não tem e-mail
+    const r1 = await pedir(P3, 'POST', '/bancada/esqueci', { usuario: 'ninguem' });
+    const r2 = await pedir(P3, 'POST', '/bancada/esqueci', { usuario: 'duda' });
+    assert.equal(r1.json.mensagem, r2.json.mensagem); assert.equal(enviados.length, 0, 'nada enviado sem e-mail');
+    // o Resend falha 2 vezes e passa na 3ª
+    falhar = 2;
+    r = await pedir(P3, 'POST', '/bancada/esqueci', { usuario: 'Caio' });
+    assert.equal(r.status, 200, r.txt); assert.equal(r.json.para, 'c***@e***.test'); assert.equal(r.json.mensagem, r1.json.mensagem);
+    assert.equal(enviados.length, 1); assert.equal(enviados[0].auth, `Bearer ${CHAVE}`);
+    const codigo = /(\d{6})/.exec(enviados[0].text)[1];
+    assert.ok(enviados[0].html.includes(codigo) && /15 minutos/.test(enviados[0].text));
+    // pedir de novo no mesmo minuto não manda outro
+    r = await pedir(P3, 'POST', '/bancada/esqueci', { usuario: 'caio' });
+    assert.equal(enviados.length, 1, 'um pedido por minuto por usuário');
+    // sessão aberta antes cai depois da troca
+    t += 61000;
+    r = await pedir(P3, 'POST', '/bancada/entrar', { usuario: 'caio', senha: 'senha-antiga-1' });
+    const antiga = { Authorization: `Bearer ${r.json.token}` };
+    t += 61000;
+    const errado = codigo === '000000' ? '111111' : '000000';
+    r = await pedir(P3, 'POST', '/bancada/redefinir', { usuario: 'caio', codigo: errado, senha: 'senha-nova-123' });
+    assert.equal(r.status, 400); assert.match(r.json.erro, /faltam 4/);
+    r = await pedir(P3, 'POST', '/bancada/redefinir', { usuario: 'caio', codigo, senha: 'curta' });
+    assert.match(r.json.erro, /8 caracteres/);
+    r = await pedir(P3, 'POST', '/bancada/redefinir', { usuario: 'caio', codigo, senha: 'senha-nova-123' });
+    assert.equal(r.status, 200, r.txt);
+    r = await pedir(P3, 'GET', '/bancada/saude', null, antiga);
+    assert.equal(r.status, 401, 'sessão antiga caiu');
+    t += 61000;
+    r = await pedir(P3, 'POST', '/bancada/entrar', { usuario: 'caio', senha: 'senha-nova-123' });
+    assert.equal(r.status, 200, 'entra com a senha nova');
+    r = await pedir(P3, 'POST', '/bancada/redefinir', { usuario: 'caio', codigo, senha: 'outra-senha-9' });
+    assert.match(r.json.erro, /vencido ou inválido/, 'código só vale uma vez');
+    // 5 erros anulam; código vencido não serve
+    t += 61000; enviados.length = 0;
+    await pedir(P3, 'POST', '/bancada/esqueci', { usuario: 'caio' });
+    const c2 = /(\d{6})/.exec(enviados[0].text)[1]; const e2 = c2 === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 4; i++) await pedir(P3, 'POST', '/bancada/redefinir', { usuario: 'caio', codigo: e2, senha: 'senha-nova-456' });
+    t += 61000;
+    r = await pedir(P3, 'POST', '/bancada/redefinir', { usuario: 'caio', codigo: e2, senha: 'senha-nova-456' });
+    assert.match(r.json.erro, /muitas vezes/);
+    r = await pedir(P3, 'POST', '/bancada/redefinir', { usuario: 'caio', codigo: c2, senha: 'senha-nova-456' });
+    assert.match(r.json.erro, /vencido ou inválido/, 'anulado depois de 5 erros');
+    t += 61000; enviados.length = 0;
+    await pedir(P3, 'POST', '/bancada/esqueci', { usuario: 'caio' });
+    const c3 = /(\d{6})/.exec(enviados[0].text)[1];
+    t += 16 * 60000;
+    r = await pedir(P3, 'POST', '/bancada/redefinir', { usuario: 'caio', codigo: c3, senha: 'senha-nova-789' });
+    assert.match(r.json.erro, /vencido/, 'vence em 15 minutos');
+    // o Resend fora do ar: erro claro, sem derrubar nada
+    t += 61000; falhar = 3;
+    r = await pedir(P3, 'POST', '/bancada/esqueci', { usuario: 'caio' });
+    assert.equal(r.status, 502); assert.match(r.json.erro, /tente de novo/);
+    assert.ok(!logs.join('\n').includes(CHAVE) && !logs.join('\n').includes(codigo), 'log sem chave e sem código');
+    assert.equal((fs.statSync(path.join(dados, 'resend.json')).mode & 0o777), 0o600);
+    e = await b3.configurar({ resend: null });
+    assert.equal(e.resend, null);
+    await b3.configurar({ ligado: false });
+    fs.rmSync(dados, { recursive: true, force: true });
+  }
+
   // na ponte: rota do painel existe e começa desligada
   const p = await subir();
   try {

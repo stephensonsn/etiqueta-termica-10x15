@@ -65,7 +65,7 @@ bash instalar.sh          (Windows: dar dois cliques em instalar.bat)
    .venv/bin/python bancada.py
    ```
 
-3. Abra a página em tela cheia no navegador do próprio computador: `http://127.0.0.1:8765` (no Chrome, `--kiosk`). Telas: Entrar, Conectar o Google Drive, Lote de hoje, Embalando e Vídeos e reclamações.
+3. Abra a página em tela cheia no navegador do próprio computador: `http://127.0.0.1:8765` (no Chrome, `--kiosk`). Telas: Entrar, Armazenamento, Lote de hoje, Embalando e Vídeos e reclamações.
 
 A página só abre no próprio computador da bancada. Nenhuma porta é aberta para a rede.
 
@@ -93,9 +93,12 @@ Sem rede, a bancada continua gravando com a última cópia do lote e avisa o Mac
 **Google Drive (recomendado).** Os vídeos vão para a pasta `Bancada - Embalagens/AAAA-MM` do Drive da loja. Só o app
 enxerga o que ele mesmo criou (permissão `drive.file`).
 
-1. Uma vez, no `console.cloud.google.com`, com a conta da loja: ative a **Google Drive API**; na **tela de consentimento**,
-   tipo Externo, escopo só `drive.file`, e **Publicar o app (Em produção)**, porque em Teste o login cai a cada 7 dias;
-   em **Credenciais → ID do cliente OAuth**, escolha **App para computador** e baixe o JSON.
+1. Uma vez, no `console.cloud.google.com`, com a conta dona do Drive:
+   - crie um projeto (ex.: "Bancada de vídeo") e ative a **Google Drive API**;
+   - em **Google Auth Platform → Público**: se a conta for de empresa (Google Workspace), tipo **Interno**, e pronto.
+     Se for Gmail, tipo **Externo**, escopo só `drive.file`, e **Publicar o app (Em produção)**, porque em Teste o
+     login cai a cada 7 dias. Com `drive.file` o Google não pede verificação;
+   - em **Clientes → Criar cliente**, escolha **App para computador** e baixe o JSON.
 2. No painel da ponte: **Configurações → Bancada na rede → Conta do Google → Enviar arquivo da credencial**. As
    bancadas recebem a credencial sozinhas, depois do login (fica em `logs/google-cliente.json`, fora do git).
 3. Na bancada, menu **Armazenamento → Fazer login com o Google**: o navegador abre a conta do Google e volta para a
@@ -108,56 +111,28 @@ estragar ou for formatado, os vídeos se perdem.
 
 A troca entre os dois vale na hora, sem reiniciar, e fica bloqueada enquanto um pacote está sendo gravado.
 
-**Espaço:** cada minuto de vídeo ocupa uns 0,6 MB. A cópia local é apagada 3 dias depois de chegar à nuvem.
-- **Câmera 1:** presa acima da bancada, vendo as três áreas.
-- **Câmera 2 (opcional):** de lado, perto da etiqueta e do produto. Aparece no canto do vídeo. Funciona com uma câmera só.
-
-## Instalar e rodar
-
-```
-bash instalar.sh          (Windows: dar dois cliques em instalar.bat)
-.venv/bin/python bancada.py cameras     mostra os números das webcams
-```
-
-1. Ponha os números das webcams em `"cameras"` no `config.json`. O primeiro número é a câmera de cima.
-2. Rode a bancada:
-
-   ```
-   .venv/bin/python bancada.py
-   ```
-
-3. Abra a página em tela cheia no navegador do próprio computador: `http://127.0.0.1:8765` (no Chrome, `--kiosk`). Telas: Entrar, Conectar o Google Drive, Lote de hoje, Embalando e Vídeos e reclamações.
-
-A página só abre no próprio computador da bancada. Nenhuma porta é aberta para a rede.
-
-## Ligar ao Mac (Bancada na rede)
-
-A bancada roda em outro computador da rede e busca o lote do dia no Mac a cada 30 s.
-
-1. No painel da ponte do Mac: **Configurações → Bancada na rede**.
-   - Cadastre um usuário por pessoa (a senha você digita ali; fica guardada só como hash).
-   - Ligue a chave. O painel mostra o endereço, ex.: `http://192.168.15.18:9180`.
-   - A porta escuta só no IP da rede local, só com login e fica desligada até você ligar.
-2. No `config.json` da bancada, em `"mac"`, ponha esse endereço em `"endereco"`.
-3. Na tela **Entrar** da bancada, cada pessoa entra com o usuário e a senha dela. O vídeo registra quem embalou.
-
-Sem rede, a bancada continua gravando com a última cópia do lote e avisa o Mac quando a rede voltar, sem duplicar.
-
-## Google Drive (login pelo QR, como na TV)
-
-Os vídeos vão para a pasta `Bancada - Embalagens/AAAA-MM` do Drive. Só o app enxerga o que ele mesmo criou (permissão `drive.file`).
-
-1. No `console.cloud.google.com`, com a conta do Drive: ative a **Google Drive API** e crie **Credenciais → ID do cliente OAuth → TVs e dispositivos de entrada limitada**. Baixe o JSON e salve como `client_secret_tv.json` nesta pasta.
-2. Na bancada, a tela **Conectar o Google Drive** mostra um QR e um código. Abra `google.com/device` no celular, digite o código e escolha a conta.
-3. O token fica só neste computador (`token-drive.json`, fora do git).
-
-**Espaço:** acima de 80% da conta a tela avisa; acima de 95% para de enviar e guarda no computador. Vídeo com mais de 90 dias é apagado, menos os da pasta **Protegidos**. Um minuto de vídeo ocupa uns 0,6 MB (960x540, 10 quadros por segundo).
+**Espaço:** cada minuto de vídeo ocupa uns 0,6 MB (960x540, 10 quadros por segundo). A cópia local é apagada 3 dias
+depois de chegar à nuvem. Acima de 80% da conta a tela avisa; acima de 95% para de enviar e guarda no computador.
 
 | Plano Google One (Brasil, 07/12/2026) | Espaço | Preço |
 |---|---|---|
 | Grátis | 15 GB (dividido com Gmail e Fotos) | R$ 0 |
 | Lite | 30 GB | R$ 4,50/mês |
 | Basic | 100 GB | R$ 9,99/mês |
+
+## Esqueci a senha (e-mail pelo Resend)
+
+Na tela **Entrar**, o link **Esqueci a senha** manda um código de 6 dígitos para o e-mail da pessoa. Ela digita o
+código e a senha nova ali mesmo, e as sessões abertas com a senha antiga caem.
+
+- O código vale **15 minutos**, só uma vez, e 5 erros o anulam. Um pedido por minuto por usuário.
+- A tela não diz se o usuário existe: a resposta é sempre a mesma.
+- Para funcionar, no painel da ponte (**Configurações → Bancada na rede**):
+  1. em **E-mail de recuperação de senha**, cole a chave da API do Resend (começa com `re_`, só permissão de envio) e o
+     remetente, de um domínio verificado no Resend; use **Enviar teste** para conferir;
+  2. em **Quem embala → Senha e e-mail**, cadastre o e-mail de cada pessoa.
+- Sem o Resend, ou sem e-mail cadastrado, a pessoa pede ao administrador, que troca a senha no painel.
+- A chave fica só no computador da ponte (`resend.json`, fora do git); o painel mostra só o final dela.
 
 ## Reclamação: vídeo, link e prova
 
