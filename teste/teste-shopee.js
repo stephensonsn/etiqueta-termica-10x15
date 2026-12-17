@@ -10,7 +10,7 @@ const codigo = fs.readFileSync(path.join(__dirname, '..', 'extensao-chrome', 'sh
 const ctx = { __TESTE__: true, location: { pathname: '/portal/sale/order' }, sessionStorage: { getItem: () => null, setItem() {} }, document: {}, chrome: { runtime: { onMessage: { addListener() {} } }, storage: { local: { get: async () => ({}), set: async () => {} } } } };
 ctx.window = ctx; ctx.top = ctx;
 vm.runInNewContext(codigo, ctx);
-const { pacotesDe, acharLink, triagemNfe, liberado } = ctx.__shopee;
+const { pacotesDe, acharLink, triagemNfe, liberado, aOrganizar } = ctx.__shopee;
 
 const cartao = (status, pacotes, pedido = 111) => ({ order_card: { card_header: { order_sn: 'SN' + pedido }, status_info: { status }, order_ext_info: { order_id: pedido }, package_ext_info_list: pacotes } });
 const pk = (n, extra = {}) => ({ package_number: n, fulfilment_channel_id: 90006, has_tracking: false, ...extra });
@@ -48,6 +48,17 @@ assert.strictEqual(liberado({ can_print_normal_waybill: true, can_print_pick_lis
 assert.strictEqual(liberado({ can_print_c2c_waybill: true }), true);
 assert.strictEqual(liberado({ primary_package_number: 'X' }), true, 'sem flags e sem erro: libera');
 assert.strictEqual(liberado({ fail_reason: 'sem rastreio' }), false);
+
+// organizar envio: só sem rastreio, com a nota emitida e sem trava
+const pacs = [
+  { pedido: '1', pacote: 'OFGTESTE01', rastreio: true },
+  { pedido: '2', pacote: 'OFGTESTE02', rastreio: false },
+  { pedido: '3', pacote: 'OFGTESTE03', rastreio: false },
+  { pedido: '4', pacote: 'OFGTESTE04', rastreio: false },
+];
+assert.deepStrictEqual(aOrganizar(pacs, new Set(['3']), { OFGTESTE04: 1 }).map((p) => p.pacote), ['OFGTESTE02']);
+assert.strictEqual(JSON.parse(JSON.stringify(pacotesDe([cartao('A enviar', [pk('OFGTESTE05', { is_pickup_only: true })], 5)])))[0].soColeta, true);
+assert.ok(!/Nunca organiza o envio/.test(codigo), 'a Shopee agora organiza o envio');
 
 // manifesto: Shopee carrega o robô só na lista de pedidos e o ícone em toda a Central do Vendedor
 const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'extensao-chrome', 'manifest.json'), 'utf8'));

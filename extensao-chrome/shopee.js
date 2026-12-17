@@ -11,7 +11,10 @@
 // NF-e (17/12/2026, a pedido do usuário): pedido com o botão "Emitir NF-e" tem a nota emitida pela mesma
 // chamada que o botão usa (issue_nfe_invoice). Antes pergunta à Shopee se pode (batch_can_issue_nfe_invoice):
 // produto com cadastro fiscal incompleto ou pré-venda não emite e vira aviso para a pessoa. Na rodada
-// seguinte, com a nota autorizada, a etiqueta sai sozinha. Nunca organiza o envio.
+// seguinte, com a nota autorizada, a etiqueta sai sozinha.
+// Envio (17/12/2026, a pedido do usuário): pacote com a nota já emitida e sem rastreio é organizado para
+// postagem na agência, pela mesma chamada do botão "Organizar Envio" (get_drop_off + init_order, modo
+// "dropoff"). Canal só de coleta não é organizado: vira aviso para a pessoa escolher o horário.
 (() => {
   'use strict';
   if (!globalThis.__TESTE__ && !/^\/portal\/sale\/order/.test(location.pathname)) return;
@@ -26,6 +29,7 @@
   const MAX_NFE = 10;                 // notas pedidas por rodada
   const TRAVA_NFE = 10 * 60 * 1000;   // nota pedida: espera a Shopee autorizar antes de pedir de novo
   const BOTAO_EMITIR = 3;             // tipo do botão "Emitir NF-e" (mapeado no código da página)
+  const TRAVA_ENVIO = 10 * 60 * 1000; // envio pedido: não pede de novo por 10 min
 
   const pedir = (msg) => new Promise((ok) => { try { chrome.runtime.sendMessage(msg, (r) => { void (chrome.runtime && chrome.runtime.lastError); ok(r); }); } catch (_) { ok(undefined); } });
   const esperar = async (ms) => { if ((await pedir({ tipo: 'dormir', ms })) === true) return; await new Promise((ok) => setTimeout(ok, ms)); };
@@ -83,7 +87,7 @@
       const sn = ((o.card_header || {}).order_sn) || '';
       const status = ((o.status_info || {}).status) || '';
       for (const p of o.package_ext_info_list || []) {
-        out.push({ pedido, sn, status, pacote: String(p.package_number || ''), grupo: Number(p.group_shipment_id) || 0, canal: Number(p.fulfilment_channel_id || p.shipping_method) || 0, rastreio: !!p.has_tracking });
+        out.push({ pedido, sn, status, pacote: String(p.package_number || ''), grupo: Number(p.group_shipment_id) || 0, canal: Number(p.fulfilment_channel_id || p.shipping_method) || 0, rastreio: !!p.has_tracking, soColeta: !!p.is_pickup_only });
       }
     }
     return out.filter((p) => p.pacote && !/cancel/i.test(p.status));
@@ -133,10 +137,11 @@
 
   // pedidos a enviar: emite a NF-e dos que estão com "Emitir NF-e". Devolve avisos para a pessoa.
   async function cuidarNfe(pedidos) {
-    const out = { pedidas: 0, avisos: [] };
+    const out = { pedidas: 0, avisos: [], semNota: new Set() };
     const travas = ler('nfe', {});
     const agora = Date.now();
     for (const k of Object.keys(travas)) if (agora - travas[k] > TRAVA_NFE) delete travas[k];
+    for (const id of Object.keys(travas)) out.semNota.add(id); // nota pedida há pouco: ainda autorizando
     const ids = pedidos.filter((id) => id && !travas[id]);
     if (!ids.length) return out;
     const semNota = [];
@@ -144,6 +149,7 @@
       const d = await api('POST', '/api/v4/invoice/seller/batch_get_nfe_invoice_button_type', { order_id_list: ids.slice(i, i + 20).map(Number) });
       for (const b of d.list || []) if (Number(b.btn_type) === BOTAO_EMITIR) semNota.push(String(b.order_id));
     }
+    for (const id of semNota) out.semNota.add(id);
     if (!semNota.length) return out;
     const lista = [];
     for (let i = 0; i < semNota.length; i += 20) {
@@ -166,6 +172,38 @@
       } catch (e) {
         delete travas[id]; gravar('nfe', travas); // falha de rede: tenta na próxima rodada
         await registrar(`NF-e do pedido ${fim(id)} não foi pedida: ${e.message}`, true);
+      }
+    }
+    return out;
+  }
+
+  // ---------- organizar envio ----------
+  // quem organiza: sem rastreio, nota já emitida (semNota = pedidos com "Emitir NF-e" ou nota autorizando) e sem trava
+  function aOrganizar(pacotes, semNota, travas) {
+    return pacotes.filter((p) => !p.rastreio && !semNota.has(p.pedido) && !travas[p.pacote]);
+  }
+
+  async function organizarEnvios(pacotes, semNota) {
+    const out = { feitos: 0, avisos: [] };
+    const travas = ler('envio', {});
+    const agora = Date.now();
+    for (const k of Object.keys(travas)) if (agora - travas[k] > TRAVA_ENVIO) delete travas[k];
+    for (const p of aOrganizar(pacotes, semNota, travas).slice(0, MAX_IMPRIMIR)) {
+      if (parado) break;
+      travas[p.pacote] = Date.now();
+      gravar('envio', travas);
+      if (p.soColeta) { out.avisos.push(`pedido ${fim(p.pedido)} é de coleta: organize o envio na Shopee escolhendo o horário`); continue; }
+      etapa(`organizando o envio do pedido ${fim(p.pedido)}`);
+      try {
+        const q = `order_id=${encodeURIComponent(p.pedido)}&package_number=${encodeURIComponent(p.pacote)}`;
+        const info = await api('GET', `/api/v3/shipment/get_drop_off?${q}`);
+        if (info.consignment_no) continue; // já organizado por outra tela: a etiqueta sai na impressão
+        await api('POST', '/api/v3/shipment/init_order', { order_id: Number(p.pedido), package_number: p.pacote, shipping_mode: 'dropoff', branch_id: Number(info.branch_id) || 0 });
+        out.feitos++;
+        await registrar(`envio organizado: pedido ${fim(p.pedido)}`);
+      } catch (e) {
+        out.avisos.push(`pedido ${fim(p.pedido)}: a Shopee não organizou o envio (${e.message.slice(0, 120)})`);
+        await registrar(`envio do pedido ${fim(p.pedido)} não organizado: ${e.message}`, true);
       }
     }
     return out;
@@ -218,16 +256,19 @@
     const travas = ler('travas', {});
     const agora = Date.now();
     for (const k of Object.keys(travas)) if (agora - travas[k] > TRAVA) delete travas[k];
+    let nfe = { pedidas: 0, avisos: [], semNota: new Set() };
+    // todos os pedidos a enviar, inclusive os de etiqueta já impressa: a Shopee pode liberar a etiqueta antes da nota
+    try { nfe = await cuidarNfe([...new Set(pacotes.map((p) => p.pedido))]); } catch (e) { await registrar(`não consegui ver as NF-e: ${e.message}`, true); }
+    let envio = { feitos: 0, avisos: [] };
+    try { envio = await organizarEnvios(pacotes, nfe.semNota); } catch (e) { await registrar(`não consegui organizar os envios: ${e.message}`, true); }
     const novos = pacotes.filter((p) => !impressos.has(p.pacote) && !travas[p.pacote]);
     const pode = await podeImprimir(novos, loja);
     const fila = novos.filter((p) => pode.has(p.pacote)).slice(0, MAX_IMPRIMIR);
     const esperando = novos.length - novos.filter((p) => pode.has(p.pacote)).length;
-    let nfe = { pedidas: 0, avisos: [] };
-    // todos os pedidos a enviar, inclusive os de etiqueta já impressa: a Shopee pode liberar a etiqueta antes da nota
-    try { nfe = await cuidarNfe([...new Set(pacotes.map((p) => p.pedido))]); } catch (e) { await registrar(`não consegui ver as NF-e: ${e.message}`, true); }
-    const avisoNfe = nfe.avisos.length ? `Shopee: ${nfe.avisos.join('; ')}.` : null;
+    const todos = [...nfe.avisos, ...envio.avisos];
+    const avisoNfe = todos.length ? `Shopee: ${todos.join('; ')}.` : null;
     const aviso = () => [ler('erroEtiqueta', null), avisoNfe].filter(Boolean).join(' ') || null;
-    const notas = nfe.pedidas ? `; ${nfe.pedidas} NF-e pedida(s), a etiqueta sai quando a Shopee autorizar` : '';
+    const notas = (nfe.pedidas ? `; ${nfe.pedidas} NF-e pedida(s), a etiqueta sai quando a Shopee autorizar` : '') + (envio.feitos ? `; ${envio.feitos} envio(s) organizado(s)` : '');
     if (!fila.length) { etapa(`${pacotes.length} pacote(s) a enviar; nenhum novo para imprimir${esperando ? ` (${esperando} esperando NF-e ou envio organizado na Shopee)` : ''}${notas}`); gravar('travas', travas); pedir({ tipo: 'pendencia', fonte: 'shopee', texto: aviso() }); return; }
     let falhou = false;
     // um documento por canal de envio
@@ -267,6 +308,6 @@
       if (!(ainda && ainda.sou)) { etapa('parou: esta aba não é mais a da automação'); return; }
     }
   }
-  if (globalThis.__TESTE__) globalThis.__shopee = { pacotesDe, acharLink, triagemNfe, liberado };
+  if (globalThis.__TESTE__) globalThis.__shopee = { pacotesDe, acharLink, triagemNfe, liberado, aOrganizar };
   else laco();
 })();
