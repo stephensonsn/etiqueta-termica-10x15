@@ -11,6 +11,8 @@ const EXT = 'chrome-extension://gnlbmakkaeblkpldbimblkgjoldhnjkl';
 const etiqueta = fs.readFileSync(path.join(RAIZ, 'exemplos', 'mercado-livre-exemplo.txt'), 'utf8');
 const nfe = '^XA^PW800^LL1200^FO40,40^GB720,900,120^FS^FO50,50^A0N,40,40^FDDANFE SIMPLIFICADO TESTE^FS^XZ';
 
+process.env.ETIQUETA_TT_ESPERA_NFE_MS = '3000'; // NF-e sem etiqueta espera 3 s em vez de 2 min
+
 (async () => {
   const p = await subir({ imprimir: 'direto' });
   try {
@@ -29,9 +31,22 @@ const nfe = '^XA^PW800^LL1200^FO40,40^GB720,900,120^FS^FO50,50^A0N,40,40^FDDANFE
     await new Promise((ok) => setTimeout(ok, 2000));
     assert.equal(p.impressos().length, 1, 'repetido não imprime de novo');
 
-    // NF-e sozinha (sem etiqueta no lote) sai sozinha
+    // 17/12/2026: a extensão mandou a NF-e numa chamada e a etiqueta do mesmo lote em outra; a NF-e
+    // saiu sozinha além da etiqueta casada. Agora a NF-e espera a etiqueta e vai junto.
+    const etq2 = etiqueta.replace(/"id":"(\d+)"/, (m, d) => `"id":"${d.slice(0, -1)}${(+d.slice(-1) + 1) % 10}"`);
+    await p.pedir('POST', '/api/tiktok/arquivos', { arquivos: [{ nome: '12-01_10-00-00_NF-e.txt', conteudo: nfe.replace('TESTE', 'SEPARADA') }] }, { origin: EXT });
+    await p.pedir('POST', '/api/tiktok/arquivos', { arquivos: [{ nome: '12-01_10-00-01_Shipping label.txt', conteudo: etq2 }] }, { origin: EXT });
+    assert(await p.esperar(async () => p.impressos().length >= 2, 30000), 'etiqueta da chamada separada impressa:\n' + await p.log());
+    await new Promise((ok) => setTimeout(ok, 4500));
+    assert.equal(p.impressos().length, 2, 'NF-e mandada antes, em outra chamada, não sai sozinha');
+    // e a NF-e que chega depois da etiqueta casada do lote também não sai
+    await p.pedir('POST', '/api/tiktok/arquivos', { arquivos: [{ nome: '12-01_10-00-02_NF-e.txt', conteudo: nfe.replace('TESTE', 'DEPOIS') }] }, { origin: EXT });
+    await new Promise((ok) => setTimeout(ok, 4500));
+    assert.equal(p.impressos().length, 2, 'NF-e que chega depois da etiqueta casada não sai sozinha');
+
+    // NF-e sozinha (sem etiqueta no lote) sai sozinha depois da espera
     await p.pedir('POST', '/api/tiktok/arquivos', { arquivos: [{ nome: '11-25_23-10-00_NF-e.txt', conteudo: nfe.replace('TESTE', 'OUTRA') }] }, { origin: EXT });
-    assert(await p.esperar(async () => p.impressos().length === 2, 30000), 'NF-e sozinha imprime:\n' + await p.log() + '\n' + p.impressos());
+    assert(await p.esperar(async () => p.impressos().length === 3, 30000), 'NF-e sozinha imprime:\n' + await p.log() + '\n' + p.impressos());
 
     // site qualquer não pode mandar; conteúdo sem ZPL é recusado
     assert.equal((await p.pedir('POST', '/api/tiktok/arquivos', { arquivos }, { origin: 'https://exemplo.com' })).status, 403);

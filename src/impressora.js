@@ -1321,7 +1321,18 @@ function estado() {
 // o conteúdo aqui (nada cai em Downloads). Mesma regra da vigia: a etiqueta de envio sai casada com a
 // DANFE do mesmo lote; NF-e sem etiqueta no lote, ou outro documento, sai sozinho.
 const LOTE_TT = /^(\d{2}-\d{2}_\d{2}-\d{2}-\d{2})_/;
-async function receberArquivosTikTok(arquivos) {
+// A extensão às vezes manda a NF-e e a etiqueta do mesmo lote em chamadas separadas (17/12/2026: a
+// DANFE do TikTok saiu sozinha e a etiqueta casada saiu logo depois). A NF-e sem etiqueta na chamada
+// espera a etiqueta do lote; se a etiqueta casada já veio (antes ou depois), a NF-e não sai sozinha.
+const ESPERA_NFE_TT = Math.max(1000, Number(process.env.ETIQUETA_TT_ESPERA_NFE_MS) || 2 * 60 * 1000); // o teste usa uma espera curta
+const lotesTtSite = new Map(); // lote -> { nfe: { nome, zpl, relogio }, casada: quando, quando }
+function loteTtSite(l) {
+  if (!l) return '';
+  for (const [k, v] of lotesTtSite) if (!v.nfe && Date.now() - v.quando > 30 * 60 * 1000) lotesTtSite.delete(k);
+  for (const k of lotesTtSite.keys()) if (Math.abs(segundosDoLote(k) - segundosDoLote(l)) <= 5) return k;
+  return l;
+}
+async function receberArquivosTikTok(arquivos, { esperaNfeMs = ESPERA_NFE_TT } = {}) {
   const lista = (Array.isArray(arquivos) ? arquivos : []).slice(0, 20)
     .map((a) => ({ nome: String((a && a.nome) || '').slice(0, 120), zpl: String((a && a.conteudo) || '') }))
     .filter((a) => /\^XA/i.test(a.zpl) && a.zpl.length <= 8 * 1024 * 1024);
@@ -1335,22 +1346,55 @@ async function receberArquivosTikTok(arquivos) {
   let n = 0;
   for (const e of etiquetas) {
     // NF-e do mesmo lote (nome igual ou até 5 s de diferença); com um só par no envio, casa direto
-    const par = nfes.find((x) => !usadas.has(x) && lote(x) && lote(e) && Math.abs(segundosDoLote(lote(x)) - segundosDoLote(lote(e))) <= 5)
+    let par = nfes.find((x) => !usadas.has(x) && lote(x) && lote(e) && Math.abs(segundosDoLote(lote(x)) - segundosDoLote(lote(e))) <= 5)
       || (etiquetas.length === 1 && nfes.length === 1 ? nfes[0] : null);
+    if (par) usadas.add(par);
+    // NF-e do mesmo lote que chegou numa chamada anterior e está esperando: vai junto e não sai sozinha
+    const k = loteTtSite(lote(e));
+    const reg = k && lotesTtSite.get(k);
+    if (!par && reg && reg.nfe) { clearTimeout(reg.nfe.relogio); par = reg.nfe; reg.nfe = null; }
     let danfesTikTok = null;
     if (par) {
-      usadas.add(par);
       try { danfesTikTok = []; for (const pg of sep(par.zpl)) danfesTikTok.push((await montar(pg, 'cheio'))[0].img); }
       catch (err) { log(`TikTok: não li as páginas de ${par.nome} (${err.message}); sai a faixa simples`); danfesTikTok = null; }
     }
     log(`TikTok (sem baixar): ${e.nome}${par ? ' + ' + par.nome : ''}`);
-    n += (await receberZpl(e.zpl, { origem: 'TikTok', danfesTikTok, esperarImpressao: false })).length;
+    const feitos = await receberZpl(e.zpl, { origem: 'TikTok', danfesTikTok, esperarImpressao: false });
+    n += feitos.length;
+    // etiqueta que saiu casada (com a DANFE): a NF-e deste lote que chegar depois não sai sozinha
+    if (k && feitos.some((p) => /^envio\b.*\+/i.test(p.tipo || ''))) {
+      const r = lotesTtSite.get(k) || { quando: Date.now() };
+      r.casada = Date.now(); r.quando = Date.now(); lotesTtSite.set(k, r);
+    }
   }
-  for (const a of nfes.filter((x) => !usadas.has(x)).concat(outros)) {
+  let aguardando = 0;
+  for (const a of nfes.filter((x) => !usadas.has(x))) {
+    const k = loteTtSite(lote(a));
+    if (k) {
+      const r = lotesTtSite.get(k) || { quando: Date.now() };
+      lotesTtSite.set(k, r);
+      if (r.casada) { log(`TikTok (sem baixar): ${a.nome} não sai sozinha; a DANFE já saiu junto com a etiqueta do lote`); continue; }
+      if (r.nfe) { log(`TikTok (sem baixar): ${a.nome} é cópia de ${r.nfe.nome}; ignorada`); continue; }
+      const nfe = { nome: a.nome, zpl: a.zpl };
+      nfe.relogio = setTimeout(() => {
+        if (r.nfe !== nfe) return;
+        r.nfe = null;
+        log(`TikTok (sem baixar): a etiqueta do lote de ${a.nome} não chegou em ${Math.round(esperaNfeMs / 1000)} s; a NF-e sai sozinha`);
+        receberZpl(a.zpl, { origem: 'TikTok', esperarImpressao: false }).catch((err) => log(`ERRO ao imprimir ${a.nome}: ${err.message}`));
+      }, esperaNfeMs);
+      if (nfe.relogio.unref) nfe.relogio.unref();
+      r.nfe = nfe; r.quando = Date.now(); aguardando++;
+      log(`TikTok (sem baixar): ${a.nome} guardada; a DANFE sai junto com a etiqueta de envio do mesmo lote`);
+      continue;
+    }
     log(`TikTok (sem baixar): ${a.nome}`);
     n += (await receberZpl(a.zpl, { origem: 'TikTok', esperarImpressao: false })).length;
   }
-  return { arquivos: lista.length, etiquetas: n };
+  for (const a of outros) {
+    log(`TikTok (sem baixar): ${a.nome}`);
+    n += (await receberZpl(a.zpl, { origem: 'TikTok', esperarImpressao: false })).length;
+  }
+  return { arquivos: lista.length, etiquetas: n, aguardando };
 }
 
 // fila sem montar o estado inteiro (o ícone da extensão consulta a cada 5 s)
