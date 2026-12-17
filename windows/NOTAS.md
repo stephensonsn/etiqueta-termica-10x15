@@ -10,6 +10,9 @@ Instaladores para **macOS 12+** (`EtiquetaTermica-<versão>.dmg`) e **Windows 10
   - A configuração, o histórico e os dados da bancada (ambiente, vídeos, login do Drive) ficam.
   - A versão anterior vai para backup e volta sozinha se a nova não responder.
 
+## Novidade da 0.5.12
+- **Etiqueta da Shopee com espaço para escrever.** Recebedor, Assinatura e Documento ganharam linhas mais altas para o entregador preencher, e o DESTINATÁRIO desce um pouco (no máximo 11 mm), sem apertar o rodapé. Vale para a etiqueta com letra grande e para a que sai no tamanho original.
+
 ## Novidade da 0.5.11
 - **Bancada de vídeo: "Esqueci a senha".** Na tela Entrar, a pessoa recebe no e-mail um código de 6 dígitos (vale 15 minutos) e cria a senha nova ali mesmo. O envio é pelo Resend: no painel, em Configurações → Bancada na rede, cole a chave e o remetente em **E-mail de recuperação de senha** e cadastre o e-mail de cada pessoa em **Senha e e-mail**. Sem isso, continua como antes: o administrador troca a senha no painel.
 - **Passo a passo do Google atualizado:** conta de empresa (Google Workspace) usa a tela de consentimento Interna, sem publicar.
