@@ -218,8 +218,13 @@ try {
   $gatilho = New-ScheduledTaskTrigger -Daily -At '08:00' -RandomDelay (New-TimeSpan -Minutes 30)
   $quem = New-ScheduledTaskPrincipal -UserId ('{0}\{1}' -f $env:USERDOMAIN, $env:USERNAME) -LogonType Interactive -RunLevel Limited
   $ajustes = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 5) -MultipleInstances IgnoreNew
-  Register-ScheduledTask -TaskName "$Tarefa - atualizar" -Action $acao -Trigger $gatilho -Principal $quem -Settings $ajustes -Description 'Procura versão nova da Etiqueta Térmica uma vez por dia' -Force | Out-Null
-  Passo 'atualização automática registrada (uma vez por dia)'
+  # 17/12/2026: quem instala pode ser a própria tarefa (botão Atualizar do painel); registrar por cima dela no meio
+  # da instalação pode encerrá-la. Rodando, fica como está (a definição é a mesma).
+  $ja = Get-ScheduledTask -TaskName "$Tarefa - atualizar" -ErrorAction SilentlyContinue
+  if ($ja -and $ja.State -eq 'Running') { Passo 'atualização automática já registrada (rodando agora)' } else {
+    Register-ScheduledTask -TaskName "$Tarefa - atualizar" -Action $acao -Trigger $gatilho -Principal $quem -Settings $ajustes -Description 'Procura versão nova da Etiqueta Térmica uma vez por dia' -Force | Out-Null
+    Passo 'atualização automática registrada (uma vez por dia)'
+  }
 } catch { Passo ('[aviso] atualização automática não registrada: {0}' -f $_.Exception.Message) }
 
 # limpeza: tira a cópia temporária e guarda só os 3 backups mais novos

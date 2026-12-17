@@ -46,7 +46,7 @@ export type Config = {
   guardarHistorico: boolean
   historicoDias?: number
   configurado?: boolean
-  atualizarSozinho?: boolean // só no Windows; ausente = ligado
+  atualizarSozinho?: boolean // Mac e Windows (17/12/2026); ausente = ligado
   calib: Calib
   conexao: Conexao
   ml?: { appId?: string; conectado?: boolean }
@@ -236,3 +236,25 @@ export type ProdutoFiscal = { id: string; nome: string; variacao?: string; image
 export type PendenciaFiscal = { loja: 'TikTok' | 'Mercado Livre'; produto: ProdutoFiscal; pedidos: string[]; motivo: string; desde?: number }
 export const usePendenciasFiscais = () =>
   useQuery({ queryKey: ['pendencias-fiscais'], queryFn: () => api<{ itens: PendenciaFiscal[]; tiktokConectado: boolean }>('/api/pendencias-fiscais'), refetchInterval: 30000 })
+
+// ---------- atualização do programa (17/12/2026) ----------
+export type PassoAtualizacao = 'pedido' | 'procurando' | 'baixando' | 'conferindo' | 'esperando' | 'instalando' | 'pronto' | 'erro' | 'nada' | 'adiado'
+export type EstadoAtualizacao = {
+  instalada: string; ultima: string; disponivel: boolean
+  novidades: { versao: string; itens: string[] }[]
+  procuradoEm: string; erro: string; semPublicacao: boolean; sozinho: boolean; sistema: 'mac' | 'windows'
+  pedido: { em: string; versao: string } | null
+  andamento: { passo: PassoAtualizacao; versao: string; em: string; erro: string } | null
+}
+// em andamento: consulta a cada 3 s (a ponte reinicia no meio da instalação e a consulta falha por alguns segundos)
+export const useAtualizacao = () =>
+  useQuery({
+    queryKey: ['atualizacao'], queryFn: () => api<EstadoAtualizacao>('/api/atualizacao'), retry: false,
+    refetchInterval: (q) => {
+      const d = q.state.data
+      const ativo = q.state.status === 'error' || !!d?.pedido || ['pedido', 'procurando', 'baixando', 'conferindo', 'esperando', 'instalando'].includes(d?.andamento?.passo || '')
+      return ativo ? 3000 : 60000
+    },
+  })
+export const procurarAtualizacao = () => api<EstadoAtualizacao>('/api/atualizacao/procurar', {})
+export const instalarAtualizacao = () => api<EstadoAtualizacao>('/api/atualizacao/instalar', {})

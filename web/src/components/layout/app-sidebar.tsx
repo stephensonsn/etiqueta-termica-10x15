@@ -15,6 +15,7 @@ import {
 import { sidebarData } from './data/sidebar-data'
 import { NavGroup } from './nav-group'
 import { SituacaoImpressora } from './situacao-impressora'
+import { VersaoPrograma } from './versao-programa'
 
 export function AppSidebar() {
   const { collapsible, variant } = useLayout()
@@ -45,6 +46,7 @@ export function AppSidebar() {
       </SidebarContent>
       <SidebarFooter>
         <SituacaoImpressora />
+        <VersaoPrograma />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

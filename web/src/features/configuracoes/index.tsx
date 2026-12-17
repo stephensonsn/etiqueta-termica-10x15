@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
-import { ChevronDown, Eye, EyeOff, History, MonitorSmartphone, Package, Printer, Ruler, Store } from 'lucide-react'
+import { ChevronDown, Download, Eye, EyeOff, History, MonitorSmartphone, Package, Printer, Ruler, Store } from 'lucide-react'
 import { toast } from 'sonner'
 import { dataHora, plural } from '@/lib/formato'
 import { api, type Automacao, type Config, type Loja, type MlApp, salvarConfig, useEstado, useMlApp, useMlEtiquetas } from '@/lib/ponte'
@@ -20,10 +20,11 @@ import { Pagina } from '@/components/layout/pagina'
 import { PreviaEtiqueta } from '@/features/fila/detalhe'
 import { SecaoEmbalagens } from './embalagens'
 import { SecaoBancadaRede } from './bancada-rede'
+import { SecaoAtualizacao } from './atualizacao'
 import { CAMPOS_AVANCADOS, CAMPOS_CALIB, type ChaveCalib, conferirCampo, paraNumero } from './calibracao'
 
 const rota = getRouteApi('/_authenticated/configuracoes')
-export type Secao = 'impressao' | 'calibracao' | 'historico' | 'mercado-livre' | 'embalagens' | 'bancada-rede'
+export type Secao = 'impressao' | 'calibracao' | 'historico' | 'mercado-livre' | 'embalagens' | 'bancada-rede' | 'atualizacao'
 const SECOES: { valor: Secao; rotulo: string; icone: React.ElementType }[] = [
   { valor: 'impressao', rotulo: 'Impressão', icone: Printer },
   { valor: 'calibracao', rotulo: 'Calibração', icone: Ruler },
@@ -31,6 +32,7 @@ const SECOES: { valor: Secao; rotulo: string; icone: React.ElementType }[] = [
   { valor: 'mercado-livre', rotulo: 'Impressão automática', icone: Store },
   { valor: 'embalagens', rotulo: 'Embalagens', icone: Package },
   { valor: 'bancada-rede', rotulo: 'Bancada na rede', icone: MonitorSmartphone },
+  { valor: 'atualizacao', rotulo: 'Atualização', icone: Download },
 ]
 
 function useSalvar() {
@@ -62,11 +64,12 @@ export function Configuracoes() {
         </nav>
         <div className='min-w-0'>
           {!data ? <Skeleton className='h-64 w-full' />
-            : secao === 'impressao' ? <SecaoImpressao c={data.config} windows={data.sistema === 'windows'} />
+            : secao === 'impressao' ? <SecaoImpressao c={data.config} />
               : secao === 'calibracao' ? <SecaoCalibracao c={data.config} limites={data.limites} ultima={data.pedidos[0]?.jid} />
                 : secao === 'historico' ? <SecaoHistorico c={data.config} total={data.pedidos.length} maisAntiga={data.pedidos[data.pedidos.length - 1]?.hora} key={data.config.historicoDias} />
                   : secao === 'embalagens' ? <SecaoEmbalagens />
                   : secao === 'bancada-rede' ? <SecaoBancadaRede />
+                  : secao === 'atualizacao' ? <SecaoAtualizacao />
                     : <SecaoMercadoLivre automacao={data.config.automacao} />}
         </div>
       </div>
@@ -87,7 +90,7 @@ function Linha({ titulo, detalhe, children, id }: { titulo: string; detalhe: str
   )
 }
 
-function SecaoImpressao({ c, windows }: { c: Config; windows: boolean }) {
+function SecaoImpressao({ c }: { c: Config }) {
   const salvar = useSalvar()
   return (
     <div className='flex flex-col gap-6'>
@@ -127,13 +130,6 @@ function SecaoImpressao({ c, windows }: { c: Config; windows: boolean }) {
           <Switch id='limpar' checked={c.limparDownloads} onCheckedChange={(v) => salvar.mutate({ limparDownloads: v })} />
         </Linha>
       </Card>
-      {windows && (
-        <Card className='gap-0 py-0'>
-          <Linha id='atualizar' titulo='Atualizar o programa sozinho' detalhe='Procura versão nova uma vez por dia e instala quando a impressora está parada'>
-            <Switch id='atualizar' checked={c.atualizarSozinho !== false} onCheckedChange={(v) => salvar.mutate({ atualizarSozinho: v })} />
-          </Linha>
-        </Card>
-      )}
     </div>
   )
 }

@@ -61,7 +61,8 @@ if [ -f "$AQUI/python/python-$ARQ.tar.gz" ]; then
 fi
 NODE="$DEST/runtime/node" bash "$DEST/instalar.sh"
 # opcionais (11/12/2026): Sim já escolhido; Enter ou 30 s sem resposta = sim. Falha aqui não desfaz a instalação.
-sim() { local r=""; read -r -t 30 -p "$1 [S/n] " r </dev/tty 2>/dev/null || echo; case "$r" in [nN]*) return 1;; *) return 0;; esac; }
+# SEM_PERGUNTAS=1 (17/12/2026): atualização pelo painel ou automática; não instala opcionais nem abre o Chrome
+sim() { [ "${SEM_PERGUNTAS:-}" = 1 ] && return 1; local r=""; read -r -t 30 -p "$1 [S/n] " r </dev/tty 2>/dev/null || echo; case "$r" in [nN]*) return 1;; *) return 0;; esac; }
 echo
 if [ "$TEM_BANCADA" = 0 ] && sim "Instalar a bancada de vídeo da embalagem (câmera, baixa cerca de 300 MB)?"; then
   bash "$DEST/scripts/instalar-bancada.sh" "$DEST" \
@@ -74,7 +75,7 @@ if [ "$TEM_DRIVER" = 0 ] && sim "Instalar o driver do fabricante da impressora (
 fi
 # extensão do Chrome: automação do TikTok e do Mercado Livre (emite a NF-e e imprime sozinho)
 EXT="$DEST/extensao-chrome"
-if [ -d "/Applications/Google Chrome.app" ] && [ -f "$EXT/manifest.json" ]; then
+if [ "${SEM_PERGUNTAS:-}" != 1 ] && [ -d "/Applications/Google Chrome.app" ] && [ -f "$EXT/manifest.json" ]; then
   echo
   echo "Falta um passo no Chrome (uma vez só), para a impressão automática do TikTok e do Mercado Livre:"
   echo "  1. Na página que abriu, ligue 'Modo do desenvolvedor' (canto superior direito)."

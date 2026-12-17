@@ -48,6 +48,9 @@ const bancadaRede = require('./bancada-rede').criar({
   lote: async () => { const r = await separacao.repassar('GET', 'state', null); if (r.status !== 200) throw new Error('a separação não respondeu'); const j = JSON.parse(r.corpo); return { items: j.items || [], embalagens: j.embalagens || {}, modalidades: j.modalidades || {}, cancelados: cancelados.todos() }; },
   marcarEmbalado: async (b) => { const r = await separacao.repassar('POST', 'embalado', JSON.stringify(b)); const j = JSON.parse(r.corpo); if (r.status !== 200) throw new Error(j.erro || 'não marquei'); return j; },
 });
+// 17/12/2026: versão instalada, versão nova e o botão Atualizar do painel (src/atualizacao.js)
+const atualizacao = require('./atualizacao').criar({ raiz: RAIZ, dados: DADOS, cfg, log });
+atualizacao.iniciar();
 const mlEtiquetas = require('./mlEtiquetas');
 mlEtiquetas.iniciar({ cfg, log, RAIZ: DADOS, receberZpl, salvarConfig: () => salvarConfig({}) });
 // o Mercado Livre segue a chave geral + a caixa da loja (Configurações > Impressão automática). A caixa liga a
@@ -373,6 +376,14 @@ const servidor = http.createServer(async (req, res) => {
         catch (e) { return json({ erro: e.message }, 400); }
       }
       if (req.method === 'GET' && rota === '/api/estado') return json({ ...estado(), siteVisto });
+      if (rota === '/api/atualizacao' && req.method === 'GET') return json(atualizacao.estado());
+      if (req.method === 'POST' && (rota === '/api/atualizacao/procurar' || rota === '/api/atualizacao/instalar')) {
+        await corpo(req, 4 * 1024);
+        // instalar troca o programa: só do próprio computador e só do painel (que manda X-Ponte)
+        const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+        if (!local || req.headers['x-ponte'] !== '1') return json({ erro: 'só o painel deste computador pode atualizar' }, 403);
+        return json(rota.endsWith('/procurar') ? await atualizacao.procurar() : await atualizacao.instalar());
+      }
       if (req.method === 'GET' && rota === '/api/loja') return json(loja.estadoLoja());
       // volta do login do Mercado Livre (a página de retorno HTTPS repassa ?code e ?state para cá)
       if (req.method === 'GET' && rota === '/ml/retorno') {

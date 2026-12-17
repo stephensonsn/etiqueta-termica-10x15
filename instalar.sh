@@ -107,6 +107,31 @@ else
   echo "  Use o cabo USB, ou rode de novo com internet, ou instale o compilador: xcode-select --install"
   echo ""
 fi
+# atualização (17/12/2026): procura versão nova todo dia às 8h e quando o painel pede ("Atualizar agora").
+# Quem chama este instalar.sh de dentro do próprio serviço (ATUALIZANDO=1) não o derruba: a troca vale no próximo login.
+PAT="$HOME/Library/LaunchAgents/$ROTULO.atualizar.plist"
+if [ -f "$RAIZ/scripts/atualizar-mac.sh" ]; then
+  cat > "$PAT.novo" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$ROTULO.atualizar</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>$RAIZ/scripts/atualizar-mac.sh</string><string>--automatico</string></array>
+  <key>WorkingDirectory</key><string>$RAIZ</string>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
+  <key>RunAtLoad</key><false/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>$RAIZ/logs/atualizar-servico.log</string>
+  <key>StandardErrorPath</key><string>$RAIZ/logs/atualizar-servico.log</string>
+</dict></plist>
+PL
+  if launchctl print "gui/$(id -u)/$ROTULO.atualizar" >/dev/null 2>&1 && { cmp -s "$PAT" "$PAT.novo" || [ -n "${ATUALIZANDO:-}" ]; }; then
+    mv -f "$PAT.novo" "$PAT"
+  else
+    mv -f "$PAT.novo" "$PAT"
+    subir "$ROTULO.atualizar" "$PAT" || echo "aviso: a atualização automática não foi registrada; o painel avisa de versão nova mesmo assim"
+  fi
+fi
 # conferência de saúde: até 10 tentativas com espera crescente
 for i in 1 2 3 4 5 6 7 8 9 10; do
   if curl -fsS -m 2 http://127.0.0.1:$PORTA/saude >/dev/null 2>&1; then

@@ -103,7 +103,7 @@ function salvarConfig(novo) {
   }
   if (typeof novo.impressoraFolha === 'string') cfg.impressoraFolha = novo.impressoraFolha.slice(0, 120);
   if (typeof novo.configurado === 'boolean') cfg.configurado = novo.configurado;
-  if (typeof novo.atualizarSozinho === 'boolean') cfg.atualizarSozinho = novo.atualizarSozinho; // Windows: windows/atualizar.ps1 -Automatico
+  if (typeof novo.atualizarSozinho === 'boolean') cfg.atualizarSozinho = novo.atualizarSozinho; // windows/atualizar.ps1 -Automatico e scripts/atualizar-mac.sh --automatico
   if (typeof novo.limparDownloads === 'boolean') cfg.limparDownloads = novo.limparDownloads;
   if (novo.pausa && typeof novo.pausa === 'object') {
     const atual = pausa();
