@@ -252,6 +252,27 @@ def incluir_etiquetas_soltas():
     return mudou
 
 
+def codigos_shopee():
+    # 17/12/2026: planilha da Shopee baixada antes de organizar o envio vem sem rastreio. A ponte lê o "ID pedido"
+    # na etiqueta impressa e guarda com o rastreio; aqui o pedido do lote ganha o código (e o final grande).
+    rastreios = {}
+    for p in fila_da_ponte():  # da mais velha para a mais nova: a última impressão vale
+        ped, cod = str(p.get('pedido') or ''), str(p.get('rastreio') or '')
+        if p.get('canal') == 'shopee' and ped and re.fullmatch(r'[A-Z]{2}\d{9}[A-Z]{2}', cod):
+            rastreios[ped] = cod
+    mudou = False
+    for i in STATE['items'] + PENDENTES:
+        cod = rastreios.get(str(i.get('order') or ''))
+        if i.get('channel') == 'Shopee' and cod and not i.get('code'):
+            i['code'] = cod
+            i['tracking'] = i.get('tracking') or cod
+            completar(i)
+            mudou = True
+    if mudou:
+        guardar_lote()
+    return mudou
+
+
 def dia_local(t):
     return datetime.fromtimestamp(t, ZoneInfo('America/Sao_Paulo')).date()
 
@@ -378,6 +399,7 @@ class Handler(BaseHTTPRequestHandler):
                 atualizar_pendentes()
                 limpar_enviados()
                 incluir_etiquetas_soltas()
+                codigos_shopee()
                 return self.send(com_embalagens(STATE))
         self.send({'error': 'Página não encontrada.'}, 404)
 
@@ -508,6 +530,7 @@ class Handler(BaseHTTPRequestHandler):
             guardar_lote()
             return {'ok': True}
         if self.path == '/api/pdf':
+            codigos_shopee()
             ids = data.get('ids')
             if not isinstance(ids, list) or not ids or not all(isinstance(x, str) for x in ids):
                 raise ErroImportacao('Selecione pelo menos um produto.')

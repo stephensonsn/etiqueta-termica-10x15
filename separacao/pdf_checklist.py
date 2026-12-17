@@ -270,7 +270,8 @@ def gerar_pdf(itens, parciais=(), nomes=None, embalagens=None, marcados=(), moda
             # o código inteiro, com o mesmo destaque da etiqueta impressa
             codigo = item['code'] or 'SEM CÓDIGO'
             final = item.get('final') or ''
-            marcado = (f'{seguro(codigo[:-len(final)])}<b>{final}</b>' if final and codigo.endswith(final) else f'<b>{seguro(codigo)}</b>')
+            k = codigo.rfind(final) if final else -1  # Shopee: o final fica antes das letras (AP...56789BR)
+            marcado = (f'{seguro(codigo[:k])}<b>{final}</b>{seguro(codigo[k + len(final):])}' if k >= 0 else f'<b>{seguro(codigo)}</b>')
             extra = f' · <b>{grupos[chave]} produtos</b>' if grupos[chave] > 1 else ''
             if chave in parciais:
                 extra += '<br/><b>PACOTE INCOMPLETO</b>'

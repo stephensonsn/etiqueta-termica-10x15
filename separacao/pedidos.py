@@ -263,9 +263,10 @@ def chave_pacote(item):
 
 def final_visivel(item):
     # A parte do código que a etiqueta imprime em letra grande (mesma regra de web/src/features/fila/agrupar.ts):
-    # Mercado Livre = 5 últimos do envio; TikTok = 4 últimos do rastreio.
+    # Mercado Livre = 5 últimos do envio; TikTok = 4 últimos do rastreio; Shopee (Correios, AP123456789BR) = 5 últimos
+    # números, os mesmos que a etiqueta destaca.
     digitos = re.sub(r'\D', '', item.get('code') or '')
-    return '' if len(digitos) < 8 else digitos[-5:] if item['channel'] == 'Mercado Livre' else digitos[-4:]
+    return '' if len(digitos) < 8 else digitos[-5:] if item['channel'] in ('Mercado Livre', 'Shopee') else digitos[-4:]
 
 
 def finais_unicos(itens):

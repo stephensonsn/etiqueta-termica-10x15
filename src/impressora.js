@@ -904,6 +904,7 @@ async function receberZpl(zpl, { origem = 'manual', imprimir = cfg.imprimir === 
       if (e.rastreio) p.rastreio = e.rastreio;
       if (e.despachar) p.despachar = e.despachar; // prazo escrito na etiqueta: a Separação usa quando a planilha ainda não traz
       if (e.nome) p.nome = e.nome; // a fila mostra o mesmo nome do checklist
+      if (e.pedido) p.pedido = e.pedido; // Shopee: número do pedido lido na etiqueta (a Separação liga ao rastreio)
       const rem = remetenteDe(envio);
       if (rem) p.remetente = rem;
       feitos.push(p);

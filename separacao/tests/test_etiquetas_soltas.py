@@ -99,5 +99,39 @@ class TestEtiquetasSoltas(unittest.TestCase):
         self.assertFalse(self.rodar([etq('48700014509', 'Cliente B', '2026-12-10T13:14:00Z')]))
 
 
+
+class TestCodigoShopee(unittest.TestCase):
+    # 17/12/2026: planilha da Shopee sem rastreio ganha o código pelo "ID pedido" lido na etiqueta impressa
+    def setUp(self):
+        self.item = app.completar({'channel': 'Shopee', 'order': '261201ABCD1234', 'package': '', 'buyer': 'Cliente S', 'code': '',
+                                   'tracking': '', 'title': 'Produto', 'sku': 'X1', 'product_id': '', 'variation': '', 'quantity': 1})
+        app.STATE.update(items=[self.item], files=['shopee.xlsx'], warnings=[])
+        app.PENDENTES.clear()
+        self.p = mock.patch.object(app, 'guardar_lote', lambda: None)
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+        app.STATE.update(items=[], files=[], warnings=[])
+
+    def rodar(self, fila):
+        with mock.patch.object(app, 'fila_da_ponte', lambda: list(fila)):
+            return app.codigos_shopee()
+
+    def test_liga_pelo_pedido(self):
+        ident = self.item['id']
+        fila = [{'canal': 'shopee', 'pedido': '261201ABCD1234', 'rastreio': 'AA123456789BR'},
+                {'canal': 'shopee', 'pedido': '261201ZZZZ9999', 'rastreio': 'AA999999999BR'},
+                {'canal': 'shopee', 'pedido': '261201ABCD1234', 'rastreio': '0641'}]  # rastreio mal lido: ignorado
+        self.assertTrue(self.rodar(fila))
+        i = app.STATE['items'][0]
+        self.assertEqual((i['code'], i['final'], i['id'], i['group']), ('AA123456789BR', '56789', ident, 'Shopee:AA123456789BR'))
+        self.assertFalse(self.rodar(fila))  # idempotente
+
+    def test_sem_pedido_lido_fica_como_esta(self):
+        self.assertFalse(self.rodar([{'canal': 'shopee', 'rastreio': 'AA123456789BR'}]))
+        self.assertEqual(app.STATE['items'][0]['code'], '')
+
+
 if __name__ == '__main__':
     unittest.main()
