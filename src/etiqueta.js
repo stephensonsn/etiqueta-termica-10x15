@@ -717,7 +717,8 @@ async function encaixarShopee(pagina) {
   let y1 = img.a - 1; while (y1 > y0 && !linhaTemPreto(img, y1)) y1--;
   if (c0 < 0 || c1 - c0 + 1 > L - 2 * FOLGA || y1 - y0 + 1 > LINHAS_MAX - 2 * MY) return null;
   // rastreio dos Correios no código de barras de cima, e a linha do número logo acima dele
-  const cod = require('./code128').lerCodigos(img).find((c) => /^[A-Z]{2}\d{9}[A-Z]{2}$/.test(c.texto));
+  const codigos = require('./code128').lerCodigos(img);
+  const cod = codigos.find((c) => /^[A-Z]{2}\d{9}[A-Z]{2}$/.test(c.texto));
   let troca = null;
   if (cod) {
     const tinta = (y) => { let n = 0; for (let x = cod.x0; x <= cod.x1; x++) n += img.bits[y * img.l + x]; return n; };
@@ -751,6 +752,15 @@ async function encaixarShopee(pagina) {
       if (imgs.length === 4 && imgs[2].a <= alt) troca = { imgs, apagar: [sIni, tFim], base, x0: cod.x0, x1: cod.x1 };
     }
   }
+  // 17/12/2026: letra maior (textos lidos e reescritos; códigos copiados ponto a ponto). Não deu: segue igual.
+  if (troca) try {
+    const alt = Math.max(...troca.imgs.map((im) => im.a)), esps = [28, 8, 8];
+    const larg = troca.imgs.reduce((n, im) => n + im.l, 0) + esps.reduce((n, e) => n + e, 0);
+    const linhaR = { l: larg, a: alt, bits: new Uint8Array(larg * alt) };
+    let x = 0; troca.imgs.forEach((im, k) => { colar(linhaR, im, x, alt - im.a, im.l, im.a); x += im.l + (esps[k] || 0); });
+    const novo = await redesenharShopee(img, cod, linhaR, { codigos });
+    if (novo) return { img: novo.img, rastreio: cod.texto, pedido: novo.pedido, letraGrande: true };
+  } catch (_) { /* sai no tamanho original */ }
   const dx = Math.round((L - (c1 - c0 + 1)) / 2) - c0;
   const dy = Math.round((LINHAS_MAX - (y1 - y0 + 1)) / 2) - y0; // centraliza na altura também
   const folha = { l: L, a: A, bits: new Uint8Array(L * A) };
@@ -769,7 +779,22 @@ async function encaixarShopee(pagina) {
     const base = troca.base + dy;
     troca.imgs.forEach((im, k) => { colar(folha, im, x, base - im.a + 1, im.l, im.a); x += im.l + (esps[k] || 0); });
   }
-  return { img: folha, rastreio: cod ? cod.texto : '' };
+  // 17/12/2026: número do pedido ("ID pedido", acima do rastreio), para a Separação ligar o pedido da planilha
+  // ao rastreio da etiqueta. Lido no computador; sem leitor ou sem 3 leituras iguais, fica vazio.
+  let pedido = '';
+  if (cod) try {
+    const y0p = Math.max(0, cod.y0 - 130), y1p = Math.max(y0p + 1, cod.y0 - 50), x1p = Math.min(img.l, 320);
+    const r = { l: x1p, a: y1p - y0p, bits: new Uint8Array(x1p * (y1p - y0p)) };
+    for (let y = 0; y < r.a; y++) r.bits.set(img.bits.subarray((y0p + y) * img.l, (y0p + y) * img.l + x1p), y * r.l);
+    pedido = pedidoShopee(await require('./endereco/leitor').lerLeituras(r));
+  } catch (_) { pedido = ''; }
+  return { img: folha, rastreio: cod ? cod.texto : '', pedido };
+}
+
+// Número do pedido da Shopee (6 dígitos da data + 8 letras ou dígitos), aceito só se 3 das 4 leituras concordam
+function pedidoShopee(leituras) {
+  const achados = (leituras || []).map((ls) => ((ls || []).map((l) => l.t).join(' ').toUpperCase().match(/\b(\d{6}[0-9A-Z]{8})\b/) || [])[1]).filter(Boolean);
+  return achados.find((x) => achados.filter((y) => y === x).length >= 3) || '';
 }
 
 // TikTok Shop no padrão "etiqueta casada" do Mercado Livre: a etiqueta da iMile já traz a chave da
@@ -802,6 +827,7 @@ async function casarTikTok(folha) {
 
 // Endereço do TikTok no padrão do Mercado Livre: src/endereco/ (padrao.js, leitor.js e tiktok.js)
 const { linhasEndereco: textoEndereco } = require('./endereco/padrao');
+const { redesenharShopee } = require('./endereco/shopee')({ bloco, ultimaLinha, limites, colar, codificarFH, L, A, LINHAS_MAX, MY });
 const { registrarEnderecosTikTok, caixaEnderecoTikTok, reescreverEnderecoTikTok, destacarFinalTikTok } = require('./endereco/tiktok')({ bloco, ultimaLinha, recortar, limites, colar, codificarFH, linhasLongas, chaveValida });
 
 // Faixas de linhas com tinta, separadas por linhas em branco: [[y0, y1], ...]
@@ -924,9 +950,9 @@ async function montar(zpl, modo = 'junto', opcoes = {}) {
           : { id: 'TikTok ' + h, tipo: 'TikTok Shop', img, aviso, rastreio: end.rastreio, nome: end.nome, semExtensao: end.fonte !== 'extensão' });
       } else {
         // 15/12/2026: Shopee no tamanho original (letra, QR e códigos sem reduzir) e final do rastreio grande
-        let img = null, rastreio = '';
-        try { const r = await encaixarShopee(p); if (r) ({ img, rastreio } = r); } catch (_) { img = null; }
-        saidaImg.push({ id: 'Shopee ' + h, tipo: 'envio + DACE (Shopee)', img: img || await encaixarImagem(p), ...(rastreio ? { rastreio } : {}) });
+        let img = null, rastreio = '', pedido = '';
+        try { const r = await encaixarShopee(p); if (r) ({ img, rastreio, pedido } = r); } catch (_) { img = null; }
+        saidaImg.push({ id: 'Shopee ' + h, tipo: 'envio + DACE (Shopee)', img: img || await encaixarImagem(p), ...(rastreio ? { rastreio } : {}), ...(pedido ? { pedido } : {}) });
       }
     }
     return saidaImg;
@@ -1161,4 +1187,4 @@ function paraTsplSku(etiquetas, opts = {}) {
   return Buffer.from(cmds.join('\r\n') + '\r\n', 'latin1');
 }
 
-module.exports = { renderizar, protegerMargem, faixasDeBarras, MARGEM_SEGURA_MM, textoEnderecoTikTok: textoEndereco, registrarEnderecosTikTok, reescreverEnderecoTikTok, _destacarFinalTikTok: destacarFinalTikTok, caixaEnderecoTikTok, casarTikTok, casarTikTokCompleto, ehTikTok, ehImagemPronta, paraTsplZlib, LAYOUT_SKU, LAYOUT_FULL, LAYOUT_FULL_G, LAYOUT_FULL_M, gradeFolha, chaveValida, acharChave, montar, separarEnvios, separarPaginas, paraPng, paraTspl, paraTsplCompacto, paraTsplSku, lerFiscal, etiquetaRegua, PREAMBULO };
+module.exports = { pedidoShopee, renderizar, protegerMargem, faixasDeBarras, MARGEM_SEGURA_MM, textoEnderecoTikTok: textoEndereco, registrarEnderecosTikTok, reescreverEnderecoTikTok, _destacarFinalTikTok: destacarFinalTikTok, caixaEnderecoTikTok, casarTikTok, casarTikTokCompleto, ehTikTok, ehImagemPronta, paraTsplZlib, LAYOUT_SKU, LAYOUT_FULL, LAYOUT_FULL_G, LAYOUT_FULL_M, gradeFolha, chaveValida, acharChave, montar, separarEnvios, separarPaginas, paraPng, paraTspl, paraTsplCompacto, paraTsplSku, lerFiscal, etiquetaRegua, PREAMBULO };

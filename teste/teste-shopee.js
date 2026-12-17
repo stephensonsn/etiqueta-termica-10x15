@@ -68,3 +68,30 @@ assert.deepStrictEqual(scripts('painel-shopee.js'), ['https://seller.shopee.com.
 assert.ok(scripts('aviso-automacao.js').includes('https://seller.shopee.com.br/portal/sale/order*'));
 assert.ok(m.host_permissions.includes('https://seller.shopee.com.br/*'));
 console.log('ok: shopee (cartões, link, NF-e e manifesto)');
+
+// número do pedido lido na etiqueta (17/12/2026): só com 3 das 4 leituras iguais
+{
+  const { pedidoShopee } = require('../src/etiqueta');
+  const l = (t) => [{ t: 'ID pedido:' }, { t }];
+  assert.strictEqual(pedidoShopee([l('261201ABCD1234 Contrato: 1'), l('261201ABCD1234'), l('261201ABCD1234'), l('261201ABCDI234')]), '261201ABCD1234');
+  assert.strictEqual(pedidoShopee([l('261201ABCD1234'), l('261201ABCD1Z34'), l('261201ABCDI234'), []]), '');
+  assert.strictEqual(pedidoShopee([]), '');
+  console.log('ok: shopee (pedido lido na etiqueta)');
+}
+
+// letra maior na etiqueta da Shopee (17/12/2026): leitura dos blocos, com as travas (dados inventados)
+{
+  const m = require('../src/endereco/shopee')({});
+  const L = (a) => a.map((t) => ({ t }));
+  assert.deepStrictEqual(m.lerTopo(L(['ID pedido:', '261201ABCD1234 Contrato: 1234567'])), { pedido: '261201ABCD1234', contrato: '1234567' });
+  assert.strictEqual(m.lerTopo(L(['ID pedido:', 'ilegível'])), null);
+  const d = m.lerDestinatario(L(['Fulana Teste', 'Rua Exemplo, 10', 'Centro', 'Cidade', 'Estado', '01000-000']), '01000000');
+  assert.deepStrictEqual([d.nome, d.endereco, d.bairro, d.cep], ['Fulana Teste', ['Rua Exemplo, 10'], 'Centro', '01000-000']);
+  assert.strictEqual(m.lerDestinatario(L(['Fulana Teste', 'Rua Exemplo, 10', 'Centro', 'Cidade', 'Estado', '01000-000']), '09999999'), null, 'CEP lido diferente do código de barras');
+  const r = m.lerRemetente(L(['Remetente: LOJA TESTE', 'R Exemplo, 1', 'Cidade', 'Estado 01000000']));
+  assert.deepStrictEqual([r.nome, r.linhas, r.cep], ['LOJA TESTE', ['R Exemplo, 1', 'Cidade', 'Estado'], '01000000']);
+  const ch = '1'.repeat(44);
+  assert.strictEqual(m.lerFiscal(L(['DANFE SIMPLIFICADO - ETIQUETA', '1 - Saída NF: 9 Série: 1', ch]), ch).info, '1 - Saída | NF: 9 | Série: 1');
+  assert.strictEqual(m.lerFiscal(L(['DANFE SIMPLIFICADO - ETIQUETA', '1 - Saída NF: 9', ch]), '2'.repeat(44)), null, 'chave diferente');
+  console.log('ok: shopee (letra maior: leitura e travas)');
+}
