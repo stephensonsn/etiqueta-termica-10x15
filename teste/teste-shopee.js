@@ -95,3 +95,25 @@ console.log('ok: shopee (cartões, link, NF-e e manifesto)');
   assert.strictEqual(m.lerFiscal(L(['DANFE SIMPLIFICADO - ETIQUETA', '1 - Saída NF: 9', ch]), '2'.repeat(44)), null, 'chave diferente');
   console.log('ok: shopee (letra maior: leitura e travas)');
 }
+
+// 17/12/2026: Shopee no tamanho original abre espaço para escrever no Recebedor e na Assinatura (imagem inventada)
+{
+  const { abrirAssinaturaShopee } = require('../src/etiqueta');
+  const l = 800, a = 400, bits = new Uint8Array(l * a);
+  const faixa = (y0, y1, x0, x1) => { for (let y = y0; y <= y1; y++) bits.fill(1, y * l + x0, y * l + x1); };
+  faixa(100, 200, 100, 700); // barras do rastreio
+  faixa(210, 225, 20, 120); faixa(226, 227, 130, 780); // "Recebedor:" e a linha
+  faixa(236, 250, 20, 120); faixa(251, 252, 130, 380); // "Assinatura:" e a linha
+  faixa(262, 265, 0, 800); // linha do DESTINATÁRIO
+  const img = { l, a, bits }, cod = { y0: 100, y1: 200 };
+  const r = abrirAssinaturaShopee(img, cod, 200);
+  assert.strictEqual(r.a, a + 90, 'abre no máximo 90 pontos (~11 mm)');
+  const linhaToda = (im, y) => im.bits.subarray(y * im.l, (y + 1) * im.l).every(Boolean);
+  assert.ok(linhaToda(r, 262 + 90) && !linhaToda(r, 262), 'DESTINATÁRIO desceu tudo');
+  assert.ok(r.bits.subarray(201 * l, 245 * l).every((b) => !b), 'espaço em branco acima do Recebedor');
+  assert.strictEqual(abrirAssinaturaShopee(img, cod, 10), null, 'sem sobra: não mexe');
+  faixa(240, 240, 400, 410); // terceira coisa no meio: fora do desenho esperado
+  bits.fill(0, 236 * l, 253 * l);
+  assert.strictEqual(abrirAssinaturaShopee(img, cod, 200), null, 'sem as duas linhas: não mexe');
+  console.log('ok: Shopee com espaço para escrever no Recebedor e na Assinatura');
+}

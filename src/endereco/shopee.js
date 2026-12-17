@@ -101,14 +101,31 @@ const pilha = (partes, vao) => { // empilha à esquerda
   return out;
 };
 
+// Recebedor, Assinatura e Documento (17/12/2026, a pedido do usuário: "dar mais espaço para escreverem").
+// Desenhados de novo, com a linha de escrever embaixo e `alt` pontos de altura em cada linha (8 = 1 mm).
+async function blocoAssinatura(h, larg, alt) {
+  const rotulo = async (t) => texto(t, h, larg);
+  const [rec, ass, doc] = [await rotulo('Recebedor:'), await rotulo('Assinatura:'), await rotulo('Documento:')];
+  if (!rec || !ass || !doc) return null;
+  const out = { l: larg, a: 2 * alt, bits: new Uint8Array(larg * 2 * alt) };
+  const traco = (x0, x1, yBase) => { for (let y = yBase - 1; y <= yBase; y++) out.bits.fill(1, y * larg + x0, y * larg + x1); };
+  const meio = Math.round(larg * 0.56);
+  const linha = (r, x, x1, yBase) => { colar(out, r, x, yBase - r.a - 1, r.l, r.a); traco(x + r.l + 6, x1, yBase); };
+  linha(rec, 0, larg, alt - 1);
+  linha(ass, 0, meio - 16, 2 * alt - 1);
+  linha(doc, meio, larg, 2 * alt - 1);
+  return out;
+}
+
 // Tamanhos de letra (203 dpi = 8 pontos/mm), do maior para o menor; usa o primeiro em que tudo cabe.
+// assin: altura de cada linha de escrever do Recebedor/Assinatura (60 = 7,5 mm), cai junto com a letra.
 const ESCALA = [
-  { nome: 46, end: 36, cep: 50, rot: 30, rem: 29, fis: 32, info: 26 },
-  { nome: 43, end: 35, cep: 47, rot: 29, rem: 28, fis: 31, info: 25 },
-  { nome: 40, end: 33, cep: 44, rot: 28, rem: 27, fis: 30, info: 24 },
-  { nome: 38, end: 31, cep: 42, rot: 27, rem: 26, fis: 28, info: 23 },
-  { nome: 36, end: 29, cep: 40, rot: 26, rem: 25, fis: 28, info: 22 },
-  { nome: 33, end: 27, cep: 36, rot: 25, rem: 24, fis: 26, info: 22 },
+  { nome: 46, end: 36, cep: 50, rot: 30, rem: 29, fis: 32, info: 26, assin: 60 },
+  { nome: 43, end: 35, cep: 47, rot: 29, rem: 28, fis: 31, info: 25, assin: 58 },
+  { nome: 40, end: 33, cep: 44, rot: 28, rem: 27, fis: 30, info: 24, assin: 56 },
+  { nome: 38, end: 31, cep: 42, rot: 27, rem: 26, fis: 28, info: 23, assin: 54 },
+  { nome: 36, end: 29, cep: 40, rot: 26, rem: 25, fis: 28, info: 22, assin: 52 },
+  { nome: 33, end: 27, cep: 36, rot: 25, rem: 24, fis: 26, info: 22, assin: 50 },
 ];
 
 // img: a etiqueta da Shopee como veio (816 x 1218); cod: o código de barras do rastreio já lido;
@@ -153,10 +170,9 @@ async function redesenharShopee(img, cod, linhaRastreio, { ler = lerTexto, codig
   for (let y = Math.max(0, yId - yTopo); y < cab.a; y++) { cab.bits.fill(0, y * cab.l, y * cab.l + meio0 - 10); cab.bits.fill(0, y * cab.l + meio1 + 10, (y + 1) * cab.l); }
   const cabJ = justo(cab);
   const barras = pedaco(img, cod.x0 - 4, cod.x1 + 5, cod.y0, cod.y1 + 1);
-  const assina = justo(pedaco(img, 0, img.l, cod.y1 + 2, lDest.y0 - 1));
   const cepImg = pedaco(img, cepB.x0 - 4, cepB.x1 + 5, cepB.y0, cepB.y1 + 1);
   const chaveImg = pedaco(img, chaveB.x0 - 4, chaveB.x1 + 5, chaveB.y0, chaveB.y1 + 1);
-  if (!cabJ || !assina || barras.l > L || chaveImg.l > L) return null;
+  if (!cabJ || barras.l > L || chaveImg.l > L) return null;
   const U = L - 2 * MX;
 
   for (const e of ESCALA) {
@@ -176,7 +192,8 @@ async function redesenharShopee(img, cod, linhaRastreio, { ler = lerTexto, codig
     const fTit = await texto(/DACE/i.test(f.titulo) ? 'DACE RESUMIDA' : 'DANFE SIMPLIFICADO - ETIQUETA', e.fis, U, { centro: true });
     const fInfo = await texto(f.info, e.info, U, { centro: true });
     const fChave = await texto(f.chave.replace(/(\d{4})(?=\d)/g, '$1 '), e.info, U, { centro: true });
-    const tudo = [idImg, tituloDest, nome, ...ends, ...colImgs.filter((x, i) => col[i]), cep, remNome, ...remLs, ult, remCep, fTit, fInfo, fChave];
+    const assina = await blocoAssinatura(e.info, U, e.assin);
+    const tudo = [assina, idImg, tituloDest, nome, ...ends, ...colImgs.filter((x, i) => col[i]), cep, remNome, ...remLs, ult, remCep, fTit, fInfo, fChave];
     if (tudo.some((x) => !x) || (t.contrato && !ctImg)) continue;
 
     // blocos, de cima para baixo (largura útil U, a partir de MX); cada um { img, x }
@@ -192,7 +209,7 @@ async function redesenharShopee(img, cod, linhaRastreio, { ler = lerTexto, codig
       { img: ctImg ? lado(idImg, ctImg, U) : idImg, x: MX, vao: 1 },
       { img: linhaR, x: Math.round((L - linhaR.l) / 2), vao: 1 },
       { img: barras, x: Math.round((L - barras.l) / 2), vao: 0 },
-      { img: assina, x: Math.round((L - assina.l) / 2), vao: 1 },
+      { img: assina, x: MX, vao: 1.5 }, // folga maior antes do DESTINATÁRIO
       { img: pilha([regua(U), caixaPreta(tituloDest, 6)], 4), x: MX, vao: 1 },
       { img: pilha([nome, ...ends], 10), x: MX, vao: 0.5 },
       { img: destBaixo, x: MX, vao: 1 },

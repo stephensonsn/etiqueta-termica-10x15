@@ -697,7 +697,7 @@ async function encaixarShopee(pagina) {
   const larg = Number((pagina.match(/~DG[^,]*,\d+,(\d+),/) || [])[1] || 0) * 8;
   const total = Number((pagina.match(/~DG[^,]*,(\d+),\d+,/) || [])[1] || 0);
   if (!larg || !total) return null;
-  const img = await renderizar(pagina, larg, Math.ceil(total / (larg / 8)));
+  let img = await renderizar(pagina, larg, Math.ceil(total / (larg / 8)));
   let FOLGA = 16;
   // colunas de conteúdo: tinta fora das linhas horizontais longas (trechos de mais de 300 pontos seguidos)
   const conteudo = new Uint8Array(img.l);
@@ -761,6 +761,8 @@ async function encaixarShopee(pagina) {
     const novo = await redesenharShopee(img, cod, linhaR, { codigos });
     if (novo) return { img: novo.img, rastreio: cod.texto, pedido: novo.pedido, letraGrande: true };
   } catch (_) { /* sai no tamanho original */ }
+  // 17/12/2026: mais espaço para escrever no Recebedor e na Assinatura, e o DESTINATÁRIO mais para baixo
+  if (cod) { const ab = abrirAssinaturaShopee(img, cod, LINHAS_MAX - 2 * MY - (y1 - y0 + 1)); if (ab) { img = ab; y1 = img.a - 1; while (y1 > y0 && !linhaTemPreto(img, y1)) y1--; } }
   const dx = Math.round((L - (c1 - c0 + 1)) / 2) - c0;
   const dy = Math.round((LINHAS_MAX - (y1 - y0 + 1)) / 2) - y0; // centraliza na altura também
   const folha = { l: L, a: A, bits: new Uint8Array(L * A) };
@@ -789,6 +791,35 @@ async function encaixarShopee(pagina) {
     pedido = pedidoShopee(await require('./endereco/leitor').lerLeituras(r));
   } catch (_) { pedido = ''; }
   return { img: folha, rastreio: cod ? cod.texto : '', pedido };
+}
+
+// Shopee no tamanho original: entre o código de barras do rastreio e a linha do DESTINATÁRIO ficam duas
+// linhas de texto (Recebedor; Assinatura e Documento), coladas. Abre `sobra` pontos em branco (até 90, ~11 mm):
+// acima de cada uma (é onde se escreve, sobre a linha) e antes do DESTINATÁRIO. Pura; fora do desenho
+// esperado (sem as duas linhas), devolve null e nada muda. Só mexe abaixo do código de barras.
+function abrirAssinaturaShopee(img, cod, sobra) {
+  const extra = Math.min(90, Math.floor(sobra));
+  if (extra < 24) return null;
+  const preto = (y) => img.bits.subarray(y * img.l, (y + 1) * img.l).some(Boolean);
+  let yDest = -1; // primeira linha que vai de borda a borda (mais de 700 pontos seguidos) abaixo do código
+  for (let y = cod.y1 + 1; y < img.a && yDest < 0; y++) {
+    let run = 0; for (let x = 0; x < img.l; x++) { if (img.bits[y * img.l + x]) { if (++run > 700) { yDest = y; break; } } else run = 0; }
+  }
+  if (yDest < 0 || yDest - cod.y1 > 120) return null;
+  let yIni = cod.y1 + 1; while (yIni < yDest && preto(yIni)) yIni++; // pé das barras
+  const faixas = []; // linhas de texto entre o código e a linha do destinatário (rótulo + linha de escrever)
+  for (let y = yIni; y < yDest; y++) {
+    if (!preto(y)) continue;
+    if (faixas.length && y - faixas[faixas.length - 1].y1 <= 6) faixas[faixas.length - 1].y1 = y; else faixas.push({ y0: y, y1: y });
+  }
+  if (faixas.length !== 2) return null;
+  const a = Math.round(extra * 0.4), b = Math.round(extra * 0.4), c = extra - a - b;
+  const cortes = [[faixas[0].y0, a], [faixas[1].y0, b], [yDest - 1, c]];
+  const out = { l: img.l, a: img.a + extra, bits: new Uint8Array(img.l * (img.a + extra)) };
+  let de = 0, para = 0;
+  for (const [y, n] of cortes) { out.bits.set(img.bits.subarray(de * img.l, y * img.l), para * img.l); para += y - de + n; de = y; }
+  out.bits.set(img.bits.subarray(de * img.l), para * img.l);
+  return out;
 }
 
 // Número do pedido da Shopee (6 dígitos da data + 8 letras ou dígitos), aceito só se 3 das 4 leituras concordam
@@ -1187,4 +1218,4 @@ function paraTsplSku(etiquetas, opts = {}) {
   return Buffer.from(cmds.join('\r\n') + '\r\n', 'latin1');
 }
 
-module.exports = { pedidoShopee, renderizar, protegerMargem, faixasDeBarras, MARGEM_SEGURA_MM, textoEnderecoTikTok: textoEndereco, registrarEnderecosTikTok, reescreverEnderecoTikTok, _destacarFinalTikTok: destacarFinalTikTok, caixaEnderecoTikTok, casarTikTok, casarTikTokCompleto, ehTikTok, ehImagemPronta, paraTsplZlib, LAYOUT_SKU, LAYOUT_FULL, LAYOUT_FULL_G, LAYOUT_FULL_M, gradeFolha, chaveValida, acharChave, montar, separarEnvios, separarPaginas, paraPng, paraTspl, paraTsplCompacto, paraTsplSku, lerFiscal, etiquetaRegua, PREAMBULO };
+module.exports = { pedidoShopee, abrirAssinaturaShopee, renderizar, protegerMargem, faixasDeBarras, MARGEM_SEGURA_MM, textoEnderecoTikTok: textoEndereco, registrarEnderecosTikTok, reescreverEnderecoTikTok, _destacarFinalTikTok: destacarFinalTikTok, caixaEnderecoTikTok, casarTikTok, casarTikTokCompleto, ehTikTok, ehImagemPronta, paraTsplZlib, LAYOUT_SKU, LAYOUT_FULL, LAYOUT_FULL_G, LAYOUT_FULL_M, gradeFolha, chaveValida, acharChave, montar, separarEnvios, separarPaginas, paraPng, paraTspl, paraTsplCompacto, paraTsplSku, lerFiscal, etiquetaRegua, PREAMBULO };
