@@ -117,7 +117,7 @@ jobs:
         working-directory: windows
         run: |
           $setup = (Resolve-Path "saida/EtiquetaTermica-Setup-${{ steps.v.outputs.versao }}.exe").Path
-          $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:RUNNER_TEMP\setup.log" -Wait -PassThru
+          $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:RUNNER_TEMP\setup.log" -PassThru; $null = $p.Handle; if (-not $p.WaitForExit(900000)) { throw 'o instalador passou de 15 minutos' }
           $inst = Join-Path $env:LOCALAPPDATA 'EtiquetaTermica'
           Get-Content "$inst\logs\instalar.log" -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 40; throw "instalador saiu com $($p.ExitCode)" }
@@ -152,7 +152,8 @@ jobs:
           & "$inst\nativo\etiqueta-nativo.exe" impressoras | Out-Host
           & "$inst\nativo\etiqueta-nativo.exe" usb --listar | Out-Host
           # reinstalar por cima (atualização) mantém a configuração e sobe de novo
-          $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          # WaitForExit e não -Wait: no PowerShell 5.1 o -Wait espera também a bancada que o instalador religa
+          $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $null = $p.Handle; if (-not $p.WaitForExit(900000)) { throw 'o instalador passou de 15 minutos' }
           if ($p.ExitCode -ne 0) { throw "reinstalação saiu com $($p.ExitCode)" }
           if (-not (Get-ChildItem -Directory $inst -Filter 'backup-*')) { throw "a reinstalação não guardou backup" }
           Get-Content "$inst\logs\instalar.log" -Tail 15
@@ -164,7 +165,7 @@ jobs:
           (Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:9100/saude).StatusCode
           Get-Content "$inst\logs\supervisor.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
           $u = Get-ChildItem $inst -Filter 'unins*.exe' | Select-Object -First 1
-          $p = Start-Process -FilePath $u.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          $p = Start-Process -FilePath $u.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru; $null = $p.Handle; if (-not $p.WaitForExit(900000)) { throw 'o instalador passou de 15 minutos' }
           Start-Sleep -Seconds 3
           try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:9100/saude | Out-Null; throw "a ponte continuou no ar depois de desinstalar" } catch { if ($_.Exception.Message -match 'continuou') { throw } }
           if (Get-ScheduledTask -TaskName 'Etiqueta Termica 10x15' -ErrorAction SilentlyContinue) { throw "a tarefa ficou depois de desinstalar" }
