@@ -42,7 +42,7 @@ const arquivos = require('./arquivos').iniciar({ dados: DADOS, log, folha, pedid
   contasMl: () => ((cfg.mlEtiquetas && cfg.mlEtiquetas.contas) || []).map((c) => c.apelido) });
 // bancada de vídeo em outro computador da rede (07/12/2026): desligada até ligar no painel; só com login
 const bancadaRede = require('./bancada-rede').criar({
-  cfg, log, salvar: () => salvarConfig({}),
+  cfg, log, salvar: () => salvarConfig({}), dados: DADOS,
   permitirLocal: !!process.env.ETIQUETA_SAIDA_TESTE,
   lote: async () => { const r = await separacao.repassar('GET', 'state', null); if (r.status !== 200) throw new Error('a separação não respondeu'); const j = JSON.parse(r.corpo); return { items: j.items || [], embalagens: j.embalagens || {}, modalidades: j.modalidades || {}, cancelados: cancelados.todos() }; },
   marcarEmbalado: async (b) => { const r = await separacao.repassar('POST', 'embalado', JSON.stringify(b)); const j = JSON.parse(r.corpo); if (r.status !== 200) throw new Error(j.erro || 'não marquei'); return j; },

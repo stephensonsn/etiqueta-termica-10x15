@@ -95,9 +95,9 @@ def test_login_lote_procura_e_embalado(tmp_path):
 
 
 def test_sem_endereco_funciona_sem_lote(tmp_path):
-    m = ClienteMac("", str(tmp_path), logging.getLogger("t"))
+    m = ClienteMac("", str(tmp_path), logging.getLogger("t"), procurar=lambda: [])
     assert m.procurar("BR2600000000001") is None
-    assert m.resumo()["situacao"] == "sem endereço do Mac"
+    assert m.resumo()["situacao"] == "procurando o Mac na rede" and m.resumo()["auto"]
 
 
 def test_gravar_ao_mesmo_tempo_nao_quebra(tmp_path):

@@ -197,6 +197,9 @@ class Envio:
         self.por_dia = yt["envios_por_dia"]
         self.guardar_dias = yt["guardar_dias"]
         self.local_dias = cfg["local_dias_apos_envio"]
+        # 17/12/2026: "só neste computador" (nuvem = nenhuma): o vídeo fica aqui e sai sozinho depois de N dias
+        self.so_local = cfg.get("nuvem") == "nenhuma"
+        self.guardar_local_dias = cfg.get("local_guardar_dias", 30)
         self.pausa_ate = 0.0
         self.nuvem = getattr(canal, "nome", "youtube") if canal else "nenhuma"
         if self.nuvem != "youtube":
@@ -243,8 +246,10 @@ class Envio:
         self.log.error("envio %s desistiu depois de %d tentativas; volta na próxima rodada", item["final"], self.tentativas)
         return False
 
-    def trocar_canal(self, canal):
-        """Login da nuvem feito agora (QR): passa a enviar sem reiniciar a bancada."""
+    def trocar_canal(self, canal, so_local=None):
+        """Login da nuvem feito agora, ou troca de destino na página: passa a valer sem reiniciar a bancada."""
+        if so_local is not None:
+            self.so_local = so_local
         self.canal = canal
         self.nuvem = getattr(canal, "nome", "youtube") if canal else "nenhuma"
         self.acordar()
@@ -304,9 +309,22 @@ class Envio:
         return feitos
 
     def limpar(self, agora=None):
-        """Apaga a cópia local já enviada (depois de N dias) e o vídeo do YouTube com mais de 90 dias."""
+        """Apaga a cópia local já enviada (depois de N dias) e o vídeo do YouTube com mais de 90 dias.
+        Só neste computador: apaga o vídeo com mais de local_guardar_dias (30), nunca o protegido (reclamação)."""
         agora = agora or time.time()
         locais = remotos = 0
+        if self.so_local:
+            for v in self.indice.todos():
+                if (not v.get("local_apagado") and not v.get("protegido") and v.get("inicio")
+                        and agora - v["inicio"] > self.guardar_local_dias * 86400):
+                    arq = v.get("arquivo")
+                    if arq and os.path.exists(arq):
+                        os.remove(arq)
+                    self.indice.atualizar(v["id"], local_apagado=True, apagado_por_prazo=True)
+                    locais += 1
+            if locais:
+                self.log.info("limpeza (só neste computador): %d vídeos com mais de %d dias apagados", locais, self.guardar_local_dias)
+            return locais, 0
         for v in self.indice.todos():
             arq = v.get("arquivo")
             if (v.get("estado") == "enviado" and not v.get("local_apagado") and v.get("enviado_em")

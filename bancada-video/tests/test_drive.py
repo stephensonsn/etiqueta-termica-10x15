@@ -114,27 +114,3 @@ class _Resp:
         return False
 
 
-def test_login_tv_mostra_codigo_e_grava_token(tmp_path):
-    import json
-    import urllib.parse
-    from nuvem_drive import ESCOPO, LoginTV
-    (tmp_path / "client_secret_tv.json").write_text(json.dumps({"installed": {"client_id": "cid", "client_secret": "seg"}}))
-    respostas = [{"error": "authorization_pending"}, {"access_token": "AT", "refresh_token": "RT", "expires_in": 3600}]
-    pedidos = []
-
-    def abrir(req, timeout=None):
-        corpo = dict(urllib.parse.parse_qsl(req.data.decode()))
-        pedidos.append(corpo)
-        if req.full_url.endswith("/device/code"):
-            assert corpo["scope"] == ESCOPO
-            return _Resp({"device_code": "DC", "user_code": "ABCD-EFGH", "verification_url": "https://www.google.com/device", "interval": 1})
-        return _Resp(respostas.pop(0))
-
-    login = LoginTV(str(tmp_path / "client_secret_tv.json"), str(tmp_path / "token-drive.json"), logging.getLogger("t"),
-                    abrir=abrir, esperar=lambda s: None)
-    p = login.iniciar()
-    assert p["codigo"] == "ABCD-EFGH" and "google.com/device" in p["endereco"]
-    login._fio.join(5)
-    assert login.conectado and login.situacao == "conectado"
-    tok = json.loads((tmp_path / "token-drive.json").read_text())
-    assert tok["refresh_token"] == "RT" and tok["scopes"] == [ESCOPO]

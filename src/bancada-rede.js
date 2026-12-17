@@ -5,10 +5,15 @@
 //  - toda rota pede login (usuário e senha cadastrados pelo administrador, guardados como hash scrypt);
 //  - sessão com token aleatório de 12 h; no máximo 5 tentativas de login por minuto por IP;
 //  - pedido com cabeçalho Origin (página de navegador) é recusado: só o programa da bancada fala aqui.
+// 17/12/2026: modo "local" (bancada no mesmo computador): escuta só em 127.0.0.1. No modo "rede" a bancada acha a
+// ponte varrendo a própria rede no 9180: /bancada/saude sem login responde 401 com o nome do computador, e só isso.
+// A credencial do Google (App para computador) fica em <dados>/google-cliente.json e só sai com login.
 'use strict';
 const http = require('http');
 const os = require('os');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
 const PORTA_PADRAO = 9180;
 const SESSAO_MS = 12 * 3600 * 1000;
@@ -94,12 +99,26 @@ function montarLote(entrada, hoje) {
   return [...grupos.values()];
 }
 
-function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = Date.now, permitirLocal = false }) {
+// Credencial OAuth "App para computador" baixada do Google Cloud: só o tipo installed, com client_id do Google
+function lerCredencial(texto) {
+  let j;
+  try { j = JSON.parse(String(texto || '')); } catch (_) { throw new Error('o arquivo não é um JSON'); }
+  const d = j && j.installed;
+  if (!d) throw new Error('credencial de outro tipo: crie um ID do cliente OAuth do tipo "App para computador"');
+  if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(String(d.client_id || ''))) throw new Error('client_id do Google não reconhecido');
+  return { client_id: d.client_id, client_secret: String(d.client_secret || '') };
+}
+const nomeDoComputador = () => String(os.hostname() || '').replace(/\.local$/i, '').slice(0, 60);
+
+function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = Date.now, permitirLocal = false, dados = '', nome = nomeDoComputador }) {
   if (!cfg.bancadaRede || typeof cfg.bancadaRede !== 'object') cfg.bancadaRede = {};
   const c = cfg.bancadaRede;
   if (typeof c.ligado !== 'boolean') c.ligado = false;
   if (!Number.isInteger(c.porta)) c.porta = PORTA_PADRAO;
   if (!Array.isArray(c.usuarios)) c.usuarios = [];
+  if (c.modo !== 'local' && c.modo !== 'rede') c.modo = 'rede';
+  const arqGoogle = dados ? path.join(dados, 'google-cliente.json') : '';
+  const google = () => { try { return arqGoogle ? JSON.parse(fs.readFileSync(arqGoogle, 'utf8')) : null; } catch (_) { return null; } };
   const sessoes = new Map(); // token -> { usuario, expira }
   const tentativas = new Map(); // ip -> [instantes]
   const vistos = {}; // usuario -> { quando, ip } (memória; o painel mostra)
@@ -145,9 +164,14 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
         return resp(res, 200, { token, usuario: u.usuario, nome: u.nome || u.usuario, expira: agora() + SESSAO_MS });
       }
       const s = sessao(req);
+      if (!s && req.method === 'GET' && rota === '/bancada/saude') return resp(res, 401, { erro: 'entre de novo', ponte: 'etiqueta', nome: nome() });
       if (!s) return resp(res, 401, { erro: 'entre de novo' });
       vistos[s.usuario] = { ...(vistos[s.usuario] || {}), quando: agora(), ip: quem };
       if (req.method === 'GET' && rota === '/bancada/saude') return resp(res, 200, { ok: true, usuario: s.usuario, expira: s.expira });
+      if (req.method === 'GET' && rota === '/bancada/google-cliente') {
+        const g = google();
+        return g ? resp(res, 200, g) : resp(res, 404, { erro: 'a credencial do Google ainda não foi enviada no painel' });
+      }
       if (req.method === 'GET' && rota === '/bancada/lote') {
         const d = new Date(agora());
         const hoje = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -181,8 +205,8 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
     await parar();
     erro = '';
     if (!c.ligado) return estadoPainel();
-    const endereco = c.ip || ip();
-    if (!endereco || !(ipPrivado(endereco) || (permitirLocal && endereco === '127.0.0.1'))) {
+    const endereco = c.modo === 'local' ? '127.0.0.1' : (c.ip || ip());
+    if (!endereco || !(ipPrivado(endereco) || ((permitirLocal || c.modo === 'local') && endereco === '127.0.0.1'))) {
       erro = 'o Mac não está numa rede local (Wi-Fi ou cabo)';
       log(`bancada na rede: não liguei, ${erro}`);
       return estadoPainel();
@@ -198,7 +222,8 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
 
   function estadoPainel() {
     return {
-      ligado: c.ligado, porta: c.porta, endereco: escutando, ipRede: c.ip || ip(), erro,
+      ligado: c.ligado, porta: c.porta, endereco: escutando, ipRede: c.ip || ip(), erro, modo: c.modo, nome: nome(),
+      google: (() => { const g = google(); return g ? { final: g.client_id.split('.')[0].slice(-6) } : null; })(),
       usuarios: c.usuarios.map((u) => ({ usuario: u.usuario, nome: u.nome || '', ativo: !!u.ativo, criadoEm: u.criadoEm || 0, visto: vistos[u.usuario] || null })),
     };
   }
@@ -231,7 +256,21 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
         log(`bancada na rede: ${nome} removido`);
       }
     }
+    if (b.googleCliente !== undefined) {
+      if (!arqGoogle) throw new Error('sem pasta de dados');
+      if (b.googleCliente === null) { fs.rmSync(arqGoogle, { force: true }); log('bancada na rede: credencial do Google removida'); }
+      else {
+        const g = lerCredencial(b.googleCliente);
+        const tmp = `${arqGoogle}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(g), { mode: 0o600 }); fs.renameSync(tmp, arqGoogle);
+        log('bancada na rede: credencial do Google guardada');
+      }
+    }
     let religar = false;
+    if (b.modo !== undefined) {
+      if (b.modo !== 'local' && b.modo !== 'rede') throw new Error('modo: local ou rede');
+      if (b.modo !== c.modo) { c.modo = b.modo; religar = true; }
+    }
     if (typeof b.ligado === 'boolean' && b.ligado !== c.ligado) { c.ligado = b.ligado; religar = true; }
     if (b.porta !== undefined) {
       const p = Number(b.porta);
@@ -246,4 +285,4 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
   return { aplicar, parar, configurar, estado: estadoPainel };
 }
 
-module.exports = { chaveProduto, criar, ipPrivado, ipDaRede, montarLote, gerarHash, confere, PORTA_PADRAO };
+module.exports = { chaveProduto, criar, ipPrivado, ipDaRede, montarLote, gerarHash, confere, lerCredencial, PORTA_PADRAO };

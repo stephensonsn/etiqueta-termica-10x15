@@ -20,7 +20,7 @@ function Falhar([string]$m) { Passo "ERRO: $m"; if (Test-Path $Novo) { Remove-It
 
 $ModeloUrl = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'
 $ModeloSha = 'FBC2A30080C3C557093B5DDFC334698132EB341044CCEE322CCF8BCF3607CDE1'
-$Teste = 'import cv2, numpy, mediapipe, zxingcpp, PIL, imageio_ffmpeg, qrcode'
+$Teste = 'import cv2, numpy, mediapipe, zxingcpp, PIL, imageio_ffmpeg'
 
 # roda um programa com tempo máximo; saída no log
 function ComTempo([int]$seg, [string]$exe, [string[]]$argumentos) {

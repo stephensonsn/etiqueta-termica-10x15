@@ -71,6 +71,67 @@ A página só abre no próprio computador da bancada. Nenhuma porta é aberta pa
 
 ## Ligar ao Mac (Bancada na rede)
 
+Dois jeitos, escolhidos no painel da ponte em **Configurações → Bancada na rede**:
+
+- **Neste computador:** ponte e bancada no mesmo computador. A porta 9180 escuta só em `127.0.0.1`; nada fica aberto na rede.
+- **Em outro computador da rede:** a porta escuta só no IP da rede local. A bancada acha a ponte sozinha: procura em
+  `127.0.0.1` e depois na própria rede (/24) na porta 9180, e reconhece a ponte pela resposta de `/bancada/saude`.
+  Se achar mais de uma, a tela **Entrar** lista as encontradas para escolher. O endereço escolhido fica em
+  `logs/mac-endereco.json`; se o Mac trocar de IP, a bancada procura de novo.
+
+Passos:
+1. No painel: cadastre um usuário por pessoa (a senha fica guardada só como hash) e ligue a chave
+   "Deixar a bancada buscar o lote". Desligada, nenhuma porta fica aberta.
+2. Na bancada, o `config.json` já vem com `"mac": {"endereco": "auto"}`. Para fixar um endereço, ponha-o ali;
+   `"nenhum"` desliga o Mac.
+3. Na tela **Entrar**, cada pessoa entra com o usuário e a senha dela. O vídeo registra quem embalou.
+
+Sem rede, a bancada continua gravando com a última cópia do lote e avisa o Mac quando a rede voltar, sem duplicar.
+
+## Onde guardar os vídeos (menu Armazenamento)
+
+**Google Drive (recomendado).** Os vídeos vão para a pasta `Bancada - Embalagens/AAAA-MM` do Drive da loja. Só o app
+enxerga o que ele mesmo criou (permissão `drive.file`).
+
+1. Uma vez, no `console.cloud.google.com`, com a conta da loja: ative a **Google Drive API**; na **tela de consentimento**,
+   tipo Externo, escopo só `drive.file`, e **Publicar o app (Em produção)**, porque em Teste o login cai a cada 7 dias;
+   em **Credenciais → ID do cliente OAuth**, escolha **App para computador** e baixe o JSON.
+2. No painel da ponte: **Configurações → Bancada na rede → Conta do Google → Enviar arquivo da credencial**. As
+   bancadas recebem a credencial sozinhas, depois do login (fica em `logs/google-cliente.json`, fora do git).
+3. Na bancada, menu **Armazenamento → Fazer login com o Google**: o navegador abre a conta do Google e volta para a
+   bancada (`http://127.0.0.1:8765/`). O token fica só neste computador (`token-drive.json`, fora do git).
+   **Desconectar** apaga o token; os vídeos já enviados continuam no Drive.
+
+**Só neste computador (não recomendado).** Os vídeos não saem do computador e são apagados sozinhos depois de
+**30 dias** (`local_guardar_dias` no `config.json`). Vídeo protegido (reclamação) nunca é apagado. Se o computador
+estragar ou for formatado, os vídeos se perdem.
+
+A troca entre os dois vale na hora, sem reiniciar, e fica bloqueada enquanto um pacote está sendo gravado.
+
+**Espaço:** cada minuto de vídeo ocupa uns 0,6 MB. A cópia local é apagada 3 dias depois de chegar à nuvem.
+- **Câmera 1:** presa acima da bancada, vendo as três áreas.
+- **Câmera 2 (opcional):** de lado, perto da etiqueta e do produto. Aparece no canto do vídeo. Funciona com uma câmera só.
+
+## Instalar e rodar
+
+```
+bash instalar.sh          (Windows: dar dois cliques em instalar.bat)
+.venv/bin/python bancada.py cameras     mostra os números das webcams
+```
+
+1. Ponha os números das webcams em `"cameras"` no `config.json`. O primeiro número é a câmera de cima.
+2. Rode a bancada:
+
+   ```
+   .venv/bin/python bancada.py
+   ```
+
+3. Abra a página em tela cheia no navegador do próprio computador: `http://127.0.0.1:8765` (no Chrome, `--kiosk`). Telas: Entrar, Conectar o Google Drive, Lote de hoje, Embalando e Vídeos e reclamações.
+
+A página só abre no próprio computador da bancada. Nenhuma porta é aberta para a rede.
+
+## Ligar ao Mac (Bancada na rede)
+
 A bancada roda em outro computador da rede e busca o lote do dia no Mac a cada 30 s.
 
 1. No painel da ponte do Mac: **Configurações → Bancada na rede**.

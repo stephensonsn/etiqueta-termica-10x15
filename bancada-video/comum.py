@@ -28,15 +28,18 @@ PADRAO = {
         {"canal": "Correios", "padrao": "^[A-Z]{2}\\d{9}BR$"},   # padrão internacional S10 dos Correios
     ],
     # Shopee e qualquer outro canal: reconhecidos pelo lote do dia vindo do Mac (rastreio da planilha)
-    "mac": {"endereco": "", "intervalo_seg": 30},   # ex.: "http://192.168.15.18:9180" (painel da ponte > Bancada na rede)
+    # "auto" acha a ponte sozinho (neste computador ou na rede local); ou fixo, ex.: "http://192.168.15.18:9180";
+    # "nenhum" desliga (sem lote e sem login)
+    "mac": {"endereco": "auto", "intervalo_seg": 30},
     "digitos_final": 5,
     "fim_automatico_seg": 8,      # caixa foi para a direita e as mãos saíram por esse tempo: salva sozinho
     "duracao_maxima_seg": 600,
     "zona_limiar": 0.06,          # fração da zona com movimento para contar como "ocupada"
     "pagina_porta": 8765,
-    # onde guardar: "drive" (Google Drive grátis, login por QR), "youtube" (v1) ou "nenhuma" (só no computador)
+    # onde guardar: "drive" (Google Drive, login pelo botão do Google; recomendado), "youtube" (v1) ou
+    # "nenhuma" (só neste computador, apaga depois de local_guardar_dias); a tela Armazenamento troca
     "nuvem": "drive",
-    "drive": {"cliente": "client_secret_tv.json", "token": "token-drive.json"},
+    "drive": {"token": "token-drive.json"},
     "youtube": {
         "ligado": False,          # False = modo de teste: grava o que mandaria em simulado.jsonl
         "segredo_cliente": "client_secret.json",
@@ -47,6 +50,7 @@ PADRAO = {
         "tentativas": 5,
     },
     "local_dias_apos_envio": 3,
+    "local_guardar_dias": 30,     # só neste computador (nuvem "nenhuma"): apaga depois disso; reclamação nunca
     # reconhecer os produtos (visao.py). Sem os modelos em modelos/, fica desligada sozinha.
     # Os avisos só ligam depois de medir nos vídeos reais (contagem >= 95%, produto certo >= 90%).
     "visao": {
@@ -82,7 +86,7 @@ def carregar_config(caminho=None):
     for chave in ("pasta_videos", "pasta_logs"):
         if not os.path.isabs(cfg[chave]):
             cfg[chave] = os.path.join(PASTA, cfg[chave])
-    for secao, chaves in (("youtube", ("segredo_cliente", "token")), ("drive", ("cliente", "token"))):
+    for secao, chaves in (("youtube", ("segredo_cliente", "token")), ("drive", ("token",))):
         for chave in chaves:
             if not os.path.isabs(cfg[secao][chave]):
                 cfg[secao][chave] = os.path.join(PASTA, cfg[secao][chave])

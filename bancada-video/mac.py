@@ -5,10 +5,17 @@
   (sem rede, a bancada continua gravando e reconhecendo as etiquetas do lote guardado).
 - "Embalado" entra numa fila em disco e é reenviado até o Mac confirmar; o mesmo vídeo nunca vai duas vezes.
 - A senha nunca é guardada: só o token da sessão (12 h), em sessao-mac.json (fora do git).
+- 17/12/2026: endereço "auto" acha a ponte sozinho: primeiro neste computador (127.0.0.1), depois varrendo a
+  rede /24 do computador no mesmo 9180 (GET /bancada/saude sem login responde 401 com {"ponte": "etiqueta"}).
+  Nenhuma porta nova. O endereço achado fica em mac-endereco.json; se o Mac sumir, procura de novo.
+- 17/12/2026: a credencial do Google (App para computador) vem do Mac depois do login (google-cliente.json).
 """
+import concurrent.futures
+import ipaddress
 import json
 import os
 import re
+import socket
 import threading
 import time
 import urllib.error
@@ -19,13 +26,79 @@ class ErroMac(Exception):
     pass
 
 
+PORTA_PONTE = 9180
+
+
+def ips_locais():
+    """IPv4 privados deste computador (sem biblioteca: o socket UDP só escolhe a rota, não manda nada)."""
+    achados = set()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))
+            achados.add(s.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        achados.update(socket.gethostbyname_ex(socket.gethostname())[2])
+    except OSError:
+        pass
+    return sorted(ip for ip in achados if ipaddress.ip_address(ip).is_private and not ip.startswith("127."))
+
+
+def candidatos(ips=None):
+    """127.0.0.1 primeiro; depois os vizinhos de cada /24 (sem o próprio IP repetido)."""
+    lista = ["127.0.0.1"]
+    for ip in (ips if ips is not None else ips_locais()):
+        rede = ipaddress.ip_network(f"{ip}/24", strict=False)
+        lista += [str(h) for h in rede.hosts() if str(h) not in lista]
+    return lista
+
+
+def eh_ponte(endereco, abrir=urllib.request.urlopen, timeout=0.4):
+    """{"endereco", "nome"} se a ponte responde ali; None se não."""
+    try:
+        with abrir(urllib.request.Request(endereco + "/bancada/saude"), timeout=timeout) as r:
+            j = json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            j = json.loads(e.read() or b"{}")
+        except ValueError:
+            return None
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    if j.get("ponte") != "etiqueta":
+        return None
+    return {"endereco": endereco, "nome": str(j.get("nome") or "")[:60]}
+
+
+def procurar_pontes(porta=PORTA_PONTE, ips=None, abrir=urllib.request.urlopen, timeout=0.4, paralelo=64):
+    """Pontes que respondem: a deste computador primeiro; achou aqui, não varre a rede."""
+    local = eh_ponte(f"http://127.0.0.1:{porta}", abrir, timeout)
+    if local:
+        return [local]
+    alvos = [f"http://{ip}:{porta}" for ip in candidatos(ips)[1:]]
+    with concurrent.futures.ThreadPoolExecutor(paralelo) as ex:
+        achadas = [r for r in ex.map(lambda e: eh_ponte(e, abrir, timeout), alvos) if r]
+    return achadas
+
+
 def _so_digitos_letras(s):
     return re.sub(r"[^0-9A-Za-z]", "", str(s or "")).upper()
 
 
 class ClienteMac:
-    def __init__(self, endereco, pasta, log, intervalo=30, abrir=urllib.request.urlopen, relogio=time.time):
-        self.endereco = (endereco or "").rstrip("/")
+    def __init__(self, endereco, pasta, log, intervalo=30, abrir=urllib.request.urlopen, relogio=time.time, procurar=procurar_pontes):
+        endereco = (endereco or "").strip().rstrip("/")
+        self.auto = endereco in ("", "auto")
+        self._procurar = procurar
+        self.arq_endereco = os.path.join(pasta, "mac-endereco.json")
+        self.arq_google = os.path.join(pasta, "google-cliente.json")
+        self.encontrados = []
+        self.procurando = False
+        self.falhas_seguidas = 0
+        if self.auto:
+            endereco = self._ler(self.arq_endereco, {}).get("endereco", "")
+        self.endereco = endereco
         self.pasta, self.log, self.intervalo, self._abrir, self.relogio = pasta, log, intervalo, abrir, relogio
         self.arq_sessao = os.path.join(pasta, "sessao-mac.json")
         self.arq_lote = os.path.join(pasta, "lote-cache.json")
@@ -33,7 +106,7 @@ class ClienteMac:
         self.sessao = self._ler(self.arq_sessao, {})
         self.lote = self._ler(self.arq_lote, {"pacotes": [], "quando": 0})
         self.fila = self._ler(self.arq_fila, [])
-        self.situacao = "sem endereço do Mac" if not self.endereco else "aguardando login"
+        self.situacao = ("procurando o Mac na rede" if self.auto else "sem endereço do Mac") if not self.endereco else "aguardando login"
         self._trava = threading.Lock()
         self._parar = threading.Event()
         self._acordar = threading.Event()
@@ -115,6 +188,55 @@ class ClienteMac:
         self._gravar(self.arq_sessao, {})
         self.situacao = "aguardando login"
 
+    # ---- achar o Mac (endereço "auto")
+    def procurar_mac(self):
+        """Varre e guarda o que achou; um só vira o endereço. Devolve a lista."""
+        if self.procurando:
+            return self.encontrados
+        self.procurando = True
+        try:
+            achadas = self._procurar()
+        finally:
+            self.procurando = False
+        self.encontrados = achadas
+        self.log.info("procura do Mac: %d ponte(s) %s", len(achadas), ", ".join(a["endereco"] for a in achadas))
+        if len(achadas) == 1:
+            self.usar(achadas[0]["endereco"])
+        elif not achadas:
+            self.situacao = "Mac não encontrado na rede: ligue Configurações > Bancada na rede no painel"
+        else:
+            self.situacao = "mais de um Mac na rede: escolha qual usar"
+        return achadas
+
+    def usar(self, endereco):
+        endereco = str(endereco or "").rstrip("/")
+        if self.auto and self.encontrados and endereco not in [a["endereco"] for a in self.encontrados]:
+            raise ErroMac("escolha um dos computadores encontrados")
+        if endereco != self.endereco and self.sessao:
+            self.sessao = {}                     # o token é de outra ponte
+            self._gravar(self.arq_sessao, {})
+        self.endereco = endereco
+        self.falhas_seguidas = 0
+        if self.auto:
+            self._gravar(self.arq_endereco, {"endereco": endereco})
+        self.situacao = "conectado" if self.logado else "aguardando login"
+        self._acordar.set()
+
+    # ---- credencial do Google, do Mac
+    def google_cliente(self, novo=False):
+        """Baixa do Mac (com login, no máximo a cada 5 min) e guarda; sem login ou sem rede, usa a última guardada."""
+        if self.endereco and self.logado and (novo or self.relogio() - getattr(self, "_google_quando", 0) > 300):
+            self._google_quando = self.relogio()
+            try:
+                g = self._pedir("GET", "/bancada/google-cliente")
+                if g.get("client_id"):
+                    self._gravar(self.arq_google, g)
+                    return g
+            except ErroMac as e:
+                self.log.info("credencial do Google: %s", e)
+        g = self._ler(self.arq_google, {})
+        return g if g.get("client_id") else None
+
     # ---- lote
     def _indexar(self):
         idx = {}
@@ -177,15 +299,21 @@ class ClienteMac:
     def _laco(self):
         espera = self.intervalo
         while not self._parar.is_set():
-            if self.endereco and self.logado:
+            if self.auto and (not self.endereco or self.falhas_seguidas >= 3):
+                self.procurar_mac()              # sem endereço, ou o Mac sumiu (trocou de IP): procura de novo
+                espera = self.intervalo if self.endereco else 60
+            elif self.endereco and self.logado:
                 try:
                     self.enviar_fila()
                     self.atualizar_lote()
                     espera = self.intervalo
+                    self.falhas_seguidas = 0
                 except ErroMac as e:
                     self.situacao = f"sem conexão com o Mac: {e}"
                     self.log.warning("Mac: %s (nova tentativa em %d s)", e, espera)
                     espera = min(espera * 2, 300)
+                    if "não respondeu" in str(e):
+                        self.falhas_seguidas += 1
             self._acordar.wait(espera)
             self._acordar.clear()
 
@@ -200,5 +328,6 @@ class ClienteMac:
         pacotes = self.lote.get("pacotes", [])
         return {"situacao": self.situacao, "logado": self.logado, "operador": self.operador,
                 "nome": self.sessao.get("nome", "") if self.logado else "", "endereco": self.endereco,
+                "auto": self.auto, "procurando": self.procurando, "encontrados": self.encontrados,
                 "lote_quando": self.lote.get("quando", 0), "total": len(pacotes),
                 "embalados": sum(1 for p in pacotes if p.get("embalado")), "pendentes_envio": len(self.fila)}

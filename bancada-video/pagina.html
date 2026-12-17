@@ -43,7 +43,6 @@
   main { max-width: 1440px; margin: 0 auto; padding: 20px; }
   @media (max-width: 1180px) { .barra { grid-template-columns: auto 1fr; grid-template-areas: "marca sit" "nav nav"; } nav { justify-content: flex-start; overflow-x: auto; flex-wrap: nowrap; } }
   @media (max-width: 640px) { .barra { grid-template-columns: 1fr; grid-template-areas: "marca" "sit" "nav"; } .situacoes { justify-content: flex-start; } }
-  .so-drive nav { display: none; }
 
   /* entrar e drive */
   .centro { min-height: calc(100vh - 140px); display: grid; place-items: center; }
@@ -60,13 +59,40 @@
   .selo.cancelado { background: var(--vermelho-claro); color: var(--vermelho); font-weight: 800; }
   .pac.cancelado { border-color: var(--vermelho); }
   .aviso.atencao { background: var(--laranja-claro); color: var(--laranja); }
-  .drive { width: min(860px, 100%); display: grid; grid-template-columns: 280px 1fr; gap: 28px; align-items: center; }
-  .qr { width: 280px; height: 280px; border: 1px solid var(--borda); border-radius: 12px; display: grid; place-items: center; background: #fff; color: var(--leve); }
-  .qr svg { width: 260px; height: 260px; }
-  .passos { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
-  .codigo { font-size: 40px; font-weight: 800; letter-spacing: 4px; font-variant-numeric: tabular-nums; }
+  .aviso.ok { background: var(--verde-claro); color: var(--verde); }
   .acoes { display: flex; gap: 10px; flex-wrap: wrap; }
-  @media (max-width: 760px) { .drive { grid-template-columns: 1fr; justify-items: center; } }
+  /* armazenamento (17/12/2026): dois cartões iguais, recomendado primeiro */
+  .arms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 1040px; }
+  @media (max-width: 820px) { .arms { grid-template-columns: 1fr; } }
+  .arm { display: grid; grid-template-rows: auto 1fr auto auto; gap: 16px; min-width: 0; }
+  .arm.em-uso { border-color: var(--texto); box-shadow: 0 0 0 1px var(--texto); }
+  .arm-topo { display: grid; grid-template-columns: 48px 1fr; gap: 14px; align-items: center; }
+  .arm-ic { width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; background: var(--fundo); }
+  .arm-ic svg.ic { width: 26px; height: 26px; }
+  .arm h2 { margin: 0 0 4px; font-size: 20px; }
+  .arm-selos { display: flex; gap: 6px; flex-wrap: wrap; }
+  .arm-lista { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; align-content: start; }
+  .arm-lista li { display: grid; grid-template-columns: 20px 1fr; gap: 10px; font-size: 15px; color: var(--suave); }
+  .arm-lista li svg.ic { width: 18px; height: 18px; margin-top: 2px; }
+  .arm-lista li.bom svg.ic { color: var(--verde); }
+  .arm-lista li.ruim svg.ic { color: var(--laranja); }
+  .arm-conta { display: grid; gap: 2px; padding: 12px 14px; border-radius: 10px; background: var(--fundo); font-size: 14px; color: var(--suave); min-height: 46px; align-content: center; }
+  .arm-conta b { color: var(--texto); font-size: 15px; overflow-wrap: anywhere; }
+  .arm-acoes { display: flex; gap: 10px; flex-wrap: wrap; }
+  .arm-acoes > button { flex: 1 1 200px; }
+  .selo.recomendado { background: var(--verde-claro); color: var(--verde); }
+  .selo.nao-rec { background: var(--laranja-claro); color: var(--laranja); }
+  .selo.uso { background: var(--texto); color: #fff; }
+  /* botão do Google: branco, borda #747775, "G" de 4 cores (padrão de marca do Google) */
+  .bt-google { display: inline-flex; align-items: center; justify-content: center; gap: 12px; background: #fff; color: #1f1f1f;
+    border: 1px solid #747775; border-radius: 10px; font-weight: 600; min-height: 48px; padding: 0 18px; }
+  .bt-google:hover { background: #f8f9fa; }
+  .bt-google svg { width: 20px; height: 20px; flex: none; }
+  .bt-google:disabled { opacity: .5; cursor: not-allowed; }
+  .macs { display: grid; gap: 8px; }
+  .macs button[data-mac] { justify-content: space-between; display: flex; gap: 10px; text-align: left; }
+  #camposEntrar { width: 100%; }
+  .macs small { color: var(--suave); font-variant-numeric: tabular-nums; }
 
   /* lote */
   .resumo { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: end; margin-bottom: 16px; }
@@ -185,6 +211,7 @@
       <button data-tela="embalando"><span data-ic="video"></span> Embalando</button>
       <button data-tela="videos"><span data-ic="search"></span> Vídeos e reclamações</button>
       <button data-tela="cameras"><span data-ic="camera"></span> Câmeras</button>
+      <button data-tela="armazenamento"><span data-ic="hard-drive"></span> Armazenamento</button>
     </nav>
     <div class="situacoes">
       <span id="chipMac" class="chip"></span>
@@ -201,33 +228,51 @@
   <section id="telaEntrar" class="centro oculto">
     <form id="formEntrar" class="cartao entrar">
       <div><h1>Entrar na bancada</h1><p class="sub">Use o usuário e a senha que o administrador cadastrou no painel da ponte.</p></div>
-      <label>Usuário<input id="usuario" autocomplete="username" autocapitalize="none" required></label>
-      <label>Senha<span class="senha"><input id="senha" type="password" autocomplete="current-password" required><button type="button" id="olho" aria-label="Mostrar senha"><span data-ic="search"></span></button></span></label>
-      <div id="erroEntrar" class="aviso erro oculto"></div>
-      <button class="primario" type="submit"><span data-ic="user"></span> Entrar</button>
       <div id="macEntrar" class="aviso atencao oculto"></div>
+      <div id="macsEntrar" class="macs oculto"></div>
+      <div id="camposEntrar" class="entrar">
+        <label>Usuário<input id="usuario" autocomplete="username" autocapitalize="none" required></label>
+        <label>Senha<span class="senha"><input id="senha" type="password" autocomplete="current-password" required><button type="button" id="olho" aria-label="Mostrar senha"><span data-ic="search"></span></button></span></label>
+        <div id="erroEntrar" class="aviso erro oculto"></div>
+        <button class="primario" type="submit"><span data-ic="user"></span> Entrar</button>
+      </div>
       <button type="button" id="btCamEntrar"><span data-ic="camera"></span> Configurar câmeras</button>
     </form>
   </section>
 
-  <!-- Conectar o Google Drive -->
-  <section id="telaDrive" class="centro oculto">
-    <div class="cartao drive">
-      <div class="qr" id="qr">Clique em Gerar código</div>
-      <div style="display:grid; gap:16px">
-        <div><h1>Conectar o Google Drive</h1><p class="sub">Os vídeos vão para o Drive da loja. Faça isto uma vez, pelo celular.</p></div>
-        <ol class="passos">
-          <li>No celular, leia o QR code ou abra <b id="endDrive">google.com/device</b>.</li>
-          <li>Digite este código: <span class="codigo" id="codDrive">----</span></li>
-          <li>Escolha a conta da loja e toque em Permitir.</li>
-        </ol>
-        <div id="sitDrive" class="aviso atencao oculto"></div>
-        <div class="acoes">
-          <button class="primario" id="btGerar"><span data-ic="qr-code"></span> Gerar código</button>
-          <button id="btPular"><span data-ic="arrow-right"></span> Pular por agora</button>
+  <!-- Onde guardar os vídeos (17/12/2026) -->
+  <section id="telaArmazenamento" class="oculto">
+    <div class="cams-topo">
+      <div><h1>Onde guardar os vídeos</h1><p class="sub">Dá para trocar depois, fora de um pacote. Vídeo de reclamação nunca é apagado.</p></div>
+    </div>
+    <div id="avisoArm" class="aviso oculto" role="status"></div>
+    <div class="arms">
+      <article class="cartao arm" id="armDrive">
+        <div class="arm-topo">
+          <span class="arm-ic"><span data-ic="cloud"></span></span>
+          <div><h2>Google Drive</h2><div class="arm-selos" id="selosDrive"></div></div>
         </div>
-        <p class="sub" style="font-size:14px">Sem conectar, a bancada grava normalmente e guarda os vídeos neste computador até você conectar.</p>
-      </div>
+        <ul class="arm-lista">
+          <li class="bom"><span data-ic="circle-check"></span><span>Os vídeos ficam na conta Google da loja, fora deste computador</span></li>
+          <li class="bom"><span data-ic="circle-check"></span><span>Copiar link do vídeo para mandar na reclamação</span></li>
+          <li class="bom"><span data-ic="circle-check"></span><span>Neste computador, a cópia sai 3 dias depois de enviada</span></li>
+        </ul>
+        <div class="arm-conta" id="contaDrive"></div>
+        <div class="arm-acoes" id="acoesDrive"></div>
+      </article>
+      <article class="cartao arm" id="armLocal">
+        <div class="arm-topo">
+          <span class="arm-ic"><span data-ic="hard-drive"></span></span>
+          <div><h2>Só neste computador</h2><div class="arm-selos" id="selosLocal"></div></div>
+        </div>
+        <ul class="arm-lista">
+          <li class="ruim"><span data-ic="clock"></span><span id="txtPrazoLocal">Apaga sozinho depois de 30 dias</span></li>
+          <li class="bom"><span data-ic="shield-check"></span><span>Vídeo de reclamação nunca é apagado</span></li>
+          <li class="ruim"><span data-ic="triangle-alert"></span><span>Se o computador estragar ou for formatado, os vídeos se perdem</span></li>
+        </ul>
+        <div class="arm-conta" id="contaLocal"></div>
+        <div class="arm-acoes" id="acoesLocal"></div>
+      </article>
     </div>
   </section>
 
@@ -289,7 +334,7 @@
     </div>
   </section>
 </main>
-<footer id="rodapeGeral" class="oculto">Os vídeos ficam guardados por 90 dias. Protegido = pedido com reclamação, nunca é apagado. Copiar link libera o vídeo só para quem tiver o link.</footer>
+<footer id="rodapeGeral" class="oculto"></footer>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -337,15 +382,17 @@ $('btSom').onclick = () => { if (audio) audio.resume(); $('btSom').classList.add
 document.addEventListener('click', () => { if (audio && audio.state === 'suspended') audio.resume(); }, { capture: true });
 
 // ---------- estado
-let E = null, tela = 'lote', telaAntes = 'lote', pulouDrive = sessionStorage.getItem('pulouDrive') === '1';
+let E = null, tela = 'lote', telaAntes = 'lote', armVisto = localStorage.getItem('armazenamentoVisto') === '1';
 let ultimoEvento = 0, filtro = 'todos', lote = [], voltarEm = 0, gravacaoVista = '';
 
 function mostrar(id) {
-  for (const t of ['telaEntrar', 'telaDrive', 'telaLote', 'telaEmbalando', 'telaVideos', 'telaCameras']) $(t).classList.toggle('oculto', t !== id);
-  const app = ['telaLote', 'telaEmbalando', 'telaVideos', 'telaCameras'].includes(id);
-  $('topo').classList.toggle('oculto', !app && id !== 'telaDrive');
-  $('topo').classList.toggle('so-drive', id === 'telaDrive');
+  for (const t of ['telaEntrar', 'telaArmazenamento', 'telaLote', 'telaEmbalando', 'telaVideos', 'telaCameras']) $(t).classList.toggle('oculto', t !== id);
+  const app = ['telaLote', 'telaEmbalando', 'telaVideos', 'telaCameras', 'telaArmazenamento'].includes(id);
+  $('topo').classList.toggle('oculto', !app);
   $('rodapeGeral').classList.toggle('oculto', !app);
+  if (E && E.drive) $('rodapeGeral').textContent = (E.drive.destino === 'nenhuma'
+    ? `Só neste computador: os vídeos saem sozinhos depois de ${E.drive.guardar_local_dias || 30} dias.`
+    : 'Google Drive: os vídeos ficam na conta da loja. Copiar link libera o vídeo só para quem tiver o link.') + ' Protegido = pedido com reclamação, nunca é apagado.';
   document.querySelectorAll('nav button').forEach((b) => b.setAttribute('aria-current', `tela${b.dataset.tela[0].toUpperCase()}${b.dataset.tela.slice(1)}` === id ? 'page' : 'false'));
   if (id === 'telaEmbalando' && !$('aoVivo').src) $('aoVivo').src = '/ao-vivo.mjpg';
 }
@@ -353,11 +400,12 @@ document.querySelectorAll('nav button').forEach((b) => b.onclick = () => { tela 
 
 function chips() {
   const m = E.mac, d = E.drive, a = E.agora;
-  const mac = !m.endereco ? ['', 'wifi-off', 'Sem Mac (só padrões)'] : m.situacao === 'conectado' ? ['ok', 'wifi', 'Mac conectado'] : ['atencao', 'wifi-off', 'Mac sem resposta'];
+  const mac = !m.endereco ? (m.auto ? ['atencao', 'wifi-off', 'Procurando o Mac'] : ['', 'wifi-off', 'Sem Mac (só padrões)']) : m.situacao === 'conectado' ? ['ok', 'wifi', 'Mac conectado'] : ['atencao', 'wifi-off', 'Mac sem resposta'];
   $('chipMac').className = 'chip ' + mac[0]; $('chipMac').innerHTML = ic(mac[1]) + ' ' + mac[2];
   $('chipMac').title = m.situacao || '';
   let nv;
-  if (!a.nuvem_ligada) nv = ['atencao', 'cloud-off', d.usa ? 'Drive não conectado' : 'Só neste computador'];
+  if (d.destino === 'nenhuma') nv = ['atencao', 'hard-drive', 'Só neste computador'];
+  else if (!a.nuvem_ligada) nv = ['atencao', 'cloud-off', d.usa ? 'Drive não conectado' : 'Só neste computador'];
   else if (a.aviso_espaco === 'cheio') nv = ['erro', 'cloud-off', 'Drive cheio'];
   else if (a.aviso_espaco === 'quase') nv = ['atencao', 'cloud', 'Drive quase cheio'];
   else nv = ['ok', 'cloud', a.nuvem === 'drive' ? 'Google Drive' : 'YouTube'];
@@ -515,20 +563,90 @@ $('formEntrar').onsubmit = async (e) => {
 };
 $('btCamEntrar').onclick = () => { tela = telaAntes = 'cameras'; render(); };
 $('btSair').onclick = async () => { await fetch('/api/sair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); atualizar(); };
-$('btGerar').onclick = async () => {
-  const r = await (await fetch('/api/drive/conectar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json();
-  if (r.erro) { $('sitDrive').classList.remove('oculto'); $('sitDrive').innerHTML = ic('triangle-alert') + ' ' + esc(r.erro); return; }
+// ---------- Armazenamento (17/12/2026): Google Drive (recomendado) ou só neste computador
+const G_LOGO = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+const gb = (n) => (n / 1e9).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' GB';
+async function postar(rota, corpo = {}) {
+  return (await fetch(rota, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })).json();
+}
+function avisoArm(tipo, texto) {
+  const a = $('avisoArm');
+  a.className = 'aviso ' + (tipo || '') + (texto ? '' : ' oculto');
+  a.innerHTML = texto ? ic(tipo === 'erro' ? 'triangle-alert' : tipo === 'ok' ? 'circle-check' : 'clock') + ' <span>' + esc(texto) + '</span>' : '';
+}
+function renderArmazenamento() {
+  const d = E.drive, emDrive = d.destino === 'drive', local = d.destino === 'nenhuma', gravando = E.agora.gravando;
+  $('armDrive').classList.toggle('em-uso', emDrive);
+  $('armLocal').classList.toggle('em-uso', local);
+  $('selosDrive').innerHTML = '<span class="selo recomendado">Recomendado</span>' + (emDrive ? (d.conectado ? ' <span class="selo uso">Em uso</span>' : ' <span class="selo nao-rec">Falta entrar na conta</span>') : '');
+  $('selosLocal').innerHTML = '<span class="selo nao-rec">Não recomendado</span>' + (local ? ' <span class="selo uso">Em uso</span>' : '');
+  $('txtPrazoLocal').textContent = `Apaga sozinho depois de ${d.guardar_local_dias || 30} dias`;
+  const c = d.conta;
+  $('contaDrive').innerHTML = d.conectado
+    ? (c ? `<span>Conta conectada</span><b>${esc(c.email || 'conta do Google')}</b>${c.limite ? `<span>${gb(c.usado)} usados de ${gb(c.limite)}</span>` : ''}` : '<span>Conta conectada</span><b>lendo a conta...</b>')
+    : d.credencial ? '<span>Nenhuma conta conectada</span><b>Entre com a conta Google da loja</b>'
+    : E.mac.endereco && !E.mac.logado ? '<span>A credencial do Google vem do Mac</span><b>Entre na bancada para receber</b>'
+    : '<span>Falta a credencial do Google</span><b>No painel do Mac: Configurações &gt; Bancada na rede &gt; Conta do Google</b>';
+  let ad = '';
+  if (!d.conectado) ad = `<button class="bt-google" id="btGoogle" ${d.credencial ? '' : 'disabled'}>${G_LOGO}<span>Fazer login com o Google</span></button>`;
+  else {
+    if (!emDrive) ad += `<button class="primario" id="btUsarDrive" ${gravando ? 'disabled' : ''}>${ic('cloud')} Usar o Google Drive</button>`;
+    ad += `<button id="btDesconectar">${ic('unplug')} Desconectar</button>`;
+  }
+  $('acoesDrive').innerHTML = ad;
+  $('contaLocal').innerHTML = d.disco_livre != null ? `<span>Espaço livre neste computador</span><b>${gb(d.disco_livre)}</b>` : '<span>Espaço livre</span><b>-</b>';
+  $('acoesLocal').innerHTML = local ? '' : `<button id="btUsarLocal" ${gravando ? 'disabled' : ''}>${ic('hard-drive')} Usar só este computador</button>`;
+  if (gravando) avisoArm('atencao', 'Gravando um pacote: a troca fica liberada quando ele terminar.');
+  else if ($('avisoArm').textContent.includes('Gravando um pacote')) avisoArm('', '');
+  const bg = $('btGoogle');
+  if (bg) bg.onclick = async () => {
+    bg.disabled = true;
+    const r = await postar('/api/drive/login');
+    if (r.erro) { bg.disabled = false; return avisoArm('erro', r.erro); }
+    localStorage.setItem('armazenamentoVisto', '1');
+    location.href = r.url;                                  // vai ao Google nesta aba e volta para cá
+  };
+  if ($('btUsarDrive')) $('btUsarDrive').onclick = () => trocarDestino('drive');
+  if ($('btUsarLocal')) $('btUsarLocal').onclick = () => {
+    if (!confirm(`Guardar só neste computador?\n\nOs vídeos novos não vão para o Google Drive e saem sozinhos depois de ${d.guardar_local_dias || 30} dias. Vídeo de reclamação nunca é apagado.`)) return;
+    trocarDestino('nenhuma');
+  };
+  if ($('btDesconectar')) $('btDesconectar').onclick = async () => {
+    if (!confirm('Desconectar a conta do Google desta bancada?\n\nOs vídeos já enviados continuam no Drive. Os novos ficam neste computador até entrar de novo.')) return;
+    const r = await postar('/api/drive/desconectar');
+    if (r.erro) return avisoArm('erro', r.erro);
+    avisoArm('', ''); toast('Conta do Google desconectada'); atualizar();
+  };
+}
+async function trocarDestino(destino) {
+  const r = await postar('/api/armazenamento', { destino });
+  if (r.erro) return avisoArm('erro', r.erro);
+  localStorage.setItem('armazenamentoVisto', '1'); armVisto = true;
+  avisoArm('', ''); toast(destino === 'drive' ? 'Os vídeos vão para o Google Drive' : 'Os vídeos ficam só neste computador');
   atualizar();
-};
-$('btPular').onclick = () => { pulouDrive = true; sessionStorage.setItem('pulouDrive', '1'); render(); };
-function renderDrive() {
-  const d = E.drive;
-  $('codDrive').textContent = d.codigo || '----';
-  $('endDrive').textContent = (d.endereco || 'https://www.google.com/device').replace(/^https?:\/\/(www\.)?/, '');
-  $('qr').innerHTML = d.qr || 'Clique em Gerar código';
-  const txt = d.situacao === 'aguardando' ? 'Aguardando você confirmar no celular...' : d.situacao === 'recusado' ? 'O acesso foi recusado no celular. Gere outro código.'
-    : d.situacao === 'código venceu' ? 'O código venceu. Gere outro.' : String(d.situacao || '').startsWith('erro') ? d.situacao : '';
-  $('sitDrive').classList.toggle('oculto', !txt); $('sitDrive').innerHTML = txt ? ic('clock') + ' ' + esc(txt) : '';
+}
+// volta do login do Google: /#armazenamento=ok ou /#armazenamento=<motivo>
+if (location.hash.startsWith('#armazenamento=')) {
+  const r = decodeURIComponent(location.hash.slice('#armazenamento='.length));
+  history.replaceState(null, '', '/');
+  tela = telaAntes = 'armazenamento';
+  armVisto = true; localStorage.setItem('armazenamentoVisto', '1');
+  setTimeout(() => r === 'ok' ? (toast('Google Drive conectado'), avisoArm('ok', 'Conta conectada. Os vídeos passam a ir para o Google Drive.')) : avisoArm('erro', r), 50);
+}
+
+// ---------- achar o Mac na rede (endereço "auto")
+function renderProcura() {
+  const m = E.mac, lista = m.encontrados || [];
+  const txt = m.procurando ? 'Procurando o Mac na rede...'
+    : lista.length > 1 ? 'Mais de um Mac na rede. Escolha qual usar:'
+    : 'Mac não encontrado. No painel do Mac, ligue Configurações > Bancada na rede (na mesma rede Wi-Fi ou cabo).';
+  $('macEntrar').classList.remove('oculto');
+  $('macEntrar').innerHTML = ic(m.procurando ? 'clock' : 'wifi-off') + ' <span>' + esc(txt) + '</span>';
+  const bts = lista.length > 1 ? lista.map((a) => `<button type="button" data-mac="${esc(a.endereco)}"><span>${ic('monitor')} ${esc(a.nome || 'Computador')}</span><small>${esc(a.endereco.replace(/^https?:\/\//, ''))}</small></button>`).join('') : '';
+  $('macsEntrar').innerHTML = bts + (m.procurando ? '' : `<button type="button" id="btProcurar"${lista.length > 1 ? '' : ' class="primario"'}>${ic('refresh-cw')} Procurar de novo</button>`);
+  $('macsEntrar').classList.remove('oculto');
+  $('macsEntrar').querySelectorAll('[data-mac]').forEach((b) => b.onclick = async () => { const r = await postar('/api/mac/usar', { endereco: b.dataset.mac }); if (r.erro) toast(r.erro); atualizar(); });
+  if ($('btProcurar')) $('btProcurar').onclick = async () => { await postar('/api/mac/procurar'); setTimeout(atualizar, 300); };
 }
 
 // ---------- ciclo
@@ -536,13 +654,18 @@ function render() {
   if (!E) return;
   chips();
   // 17/12/2026: a tela Câmeras abre sem login (a câmera se configura antes de o Mac estar pronto)
-  if (E.mac.endereco && !E.mac.logado && tela !== 'cameras') {
+  const semEndereco = E.mac.auto && !E.mac.endereco;
+  $('camposEntrar').classList.toggle('oculto', semEndereco);
+  if (semEndereco && !['cameras', 'armazenamento'].includes(tela)) { renderProcura(); return mostrar('telaEntrar'); }
+  $('macsEntrar').classList.add('oculto');
+  if (E.mac.endereco && !E.mac.logado && !['cameras', 'armazenamento'].includes(tela)) {
     const semMac = String(E.mac.situacao || '').startsWith('sem conexão');
     $('macEntrar').classList.toggle('oculto', !semMac);
     $('macEntrar').innerHTML = semMac ? `${ic('wifi-off')} <span>O Mac (${esc(E.mac.endereco.replace(/^https?:\/\//, ''))}) não respondeu. No painel do Mac, ligue Configurações &gt; Bancada na rede.</span>` : '';
     return mostrar('telaEntrar');
   }
-  if (E.drive.usa && !E.drive.conectado && !pulouDrive) { renderDrive(); return mostrar('telaDrive'); }
+  // primeira vez: mostra onde guardar os vídeos (uma vez; depois fica no menu Armazenamento)
+  if (E.drive.usa && E.drive.destino === 'drive' && !E.drive.conectado && !armVisto) { armVisto = true; localStorage.setItem('armazenamentoVisto', '1'); tela = telaAntes = 'armazenamento'; }
   const atual = E.agora.gravando ? E.agora.rastreio : '';
   if (atual && atual !== gravacaoVista) { if (tela !== 'embalando') telaAntes = tela; tela = 'embalando'; voltarEm = 0; }  // etiqueta nova: abre Embalando
   gravacaoVista = atual;
@@ -557,6 +680,7 @@ function render() {
   if (tela === 'embalando') renderEmbalando();
   if (tela === 'videos' && !$('q').value.trim()) buscar();
   if (tela === 'cameras') renderCameras(); else pararFotos();
+  if (tela === 'armazenamento') renderArmazenamento();
 }
 
 // ---------- Câmeras

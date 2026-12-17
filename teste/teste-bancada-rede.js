@@ -120,6 +120,40 @@ function pedir(porta, metodo, rota, corpo, cab = {}) {
   await b.configurar({ ligado: false });
   await assert.rejects(pedir(P, 'GET', '/bancada/saude'), (x) => ['ECONNREFUSED', 'ECONNRESET'].includes(x.code), 'desligada: porta fechada');
 
+  // 17/12/2026: saúde sem login só diz que é a ponte e o nome (a bancada acha a ponte na rede por isso);
+  // modo local escuta só em 127.0.0.1; credencial do Google só com login e só do tipo App para computador
+  {
+    const fs = require('fs'); const os = require('os'); const path = require('path');
+    const { lerCredencial } = require('../src/bancada-rede');
+    const dados = fs.mkdtempSync(path.join(os.tmpdir(), 'brede-'));
+    const cfg2 = { bancadaRede: { ligado: false, porta: 9185, usuarios: [] } };
+    const b2 = criar({ cfg: cfg2, salvar: () => {}, log: () => {}, ip: () => '', dados, nome: () => 'computador-teste', lote: async () => [], marcarEmbalado: async () => ({}) });
+    await b2.configurar({ usuario: 'bia', senha: 'senha-de-teste-1' });
+    let e = await b2.configurar({ ligado: true });
+    assert.ok(e.erro && !e.endereco, 'modo rede sem IP de rede não liga');
+    e = await b2.configurar({ modo: 'local' });
+    assert.equal(e.endereco, 'http://127.0.0.1:9185', 'modo local escuta só em 127.0.0.1');
+    let r = await pedir(9185, 'GET', '/bancada/saude');
+    assert.equal(r.status, 401); assert.equal(r.json.ponte, 'etiqueta'); assert.equal(r.json.nome, 'computador-teste');
+    assert.equal(r.json.lote, undefined);
+    r = await pedir(9185, 'GET', '/bancada/google-cliente');
+    assert.equal(r.status, 401, 'credencial pede login');
+    assert.throws(() => lerCredencial('{"web":{"client_id":"1-a.apps.googleusercontent.com"}}'), /App para computador/);
+    assert.throws(() => lerCredencial('{"installed":{"client_id":"qualquer"}}'), /client_id/);
+    assert.throws(() => lerCredencial('não é json'), /JSON/);
+    e = await b2.configurar({ googleCliente: JSON.stringify({ installed: { client_id: '123-abcdef123456.apps.googleusercontent.com', client_secret: 'segredo-de-teste' } }) });
+    assert.equal(e.google.final, '123456', 'o painel mostra só o final');
+    assert.ok(!JSON.stringify(e).includes('segredo-de-teste'), 'o segredo não aparece no painel');
+    r = await pedir(9185, 'POST', '/bancada/entrar', { usuario: 'bia', senha: 'senha-de-teste-1' });
+    r = await pedir(9185, 'GET', '/bancada/google-cliente', null, { Authorization: `Bearer ${r.json.token}` });
+    assert.equal(r.status, 200); assert.equal(r.json.client_secret, 'segredo-de-teste');
+    e = await b2.configurar({ googleCliente: null });
+    assert.equal(e.google, null);
+    await assert.rejects(b2.configurar({ modo: 'outro' }), /modo/);
+    await b2.configurar({ ligado: false });
+    fs.rmSync(dados, { recursive: true, force: true });
+  }
+
   // na ponte: rota do painel existe e começa desligada
   const p = await subir();
   try {

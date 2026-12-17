@@ -10,6 +10,13 @@ Instaladores para **macOS 12+** (`EtiquetaTermica-<versão>.dmg`) e **Windows 10
   - A configuração, o histórico e os dados da bancada (ambiente, vídeos, login do Drive) ficam.
   - A versão anterior vai para backup e volta sozinha se a nova não responder.
 
+## Novidade da 0.5.9
+- **Bancada de vídeo: onde guardar os vídeos.** Novo menu **Armazenamento** com dois cartões:
+  - **Google Drive (recomendado):** botão "Fazer login com o Google", que abre a conta e volta para a bancada. Mostra o e-mail e o espaço usado. Não precisa mais de QR nem de copiar arquivo para cada computador: a credencial do Google é enviada uma vez no painel (Configurações → Bancada na rede → Conta do Google).
+  - **Só neste computador (não recomendado):** os vídeos ficam no computador e são apagados sozinhos depois de 30 dias, menos os de reclamação.
+- **A bancada acha o Mac sozinha.** Não precisa digitar o IP. Se houver mais de um computador com a ponte na rede, a tela Entrar mostra a lista para escolher.
+- **Bancada no mesmo computador da ponte.** Em Configurações → Bancada na rede, escolha "Neste computador": nada fica aberto na rede.
+
 ## Novidade da 0.5.8
 - **Bancada de vídeo: escolha da câmera na tela.** Nova tela **Câmeras**, com um cartão por câmera do computador: prévia ao vivo, nome (ex.: "Webcam Integrada" e a webcam USB) e os botões De cima, De lado e Não usar. A troca vale na hora e fica guardada. Dá para abrir antes do login, pelo botão "Configurar câmeras" da tela Entrar.
 - **A bancada liga sozinha com o Windows** e ganha o atalho "Bancada de video" na área de trabalho, que abre a página. A atualização diária fecha a bancada salvando o vídeo, troca a versão e liga de novo; se estiver gravando um pacote, espera.

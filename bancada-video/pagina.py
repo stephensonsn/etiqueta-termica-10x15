@@ -1,6 +1,7 @@
 """Página local da bancada (só 127.0.0.1), aberta em tela cheia no navegador do computador da bancada.
 
-Telas (pagina.html): Entrar, Conectar o Google Drive (QR), Lote de hoje, Embalando, Vídeos e reclamações e Câmeras.
+Telas (pagina.html): Entrar, Armazenamento (Google Drive ou só neste computador), Lote de hoje, Embalando,
+Vídeos e reclamações e Câmeras. O login do Google volta em "/" (?code=&state=): GET de navegação, sem Origin.
 Esta parte só serve dados: estado, lote, busca, câmera ao vivo (MJPEG), vídeo, kit de prova, Copiar link e Proteger.
 """
 import json
@@ -42,16 +43,9 @@ def _resumo(v):
     }
 
 
-def _qr_svg(texto):
-    try:
-        import qrcode
-        import qrcode.image.svg
-        return qrcode.make(texto, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=2).to_string(encoding="unicode")
-    except Exception:
-        return ""
-
-
 def criar_handler(bancada, log, login_drive=None, criar_canal=None):
+    _conta_lida = [0.0]
+
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -112,14 +106,26 @@ def criar_handler(bancada, log, login_drive=None, criar_canal=None):
                     falta -= len(parte)
 
         def _drive(self):
+            """Armazenamento: destino escolhido, conta do Google (lida em segundo plano) e espaço do disco."""
+            destino = bancada.cfg.get("nuvem", "drive")
+            livre = None
+            try:
+                livre = __import__("shutil").disk_usage(bancada.cfg["pasta_videos"]).free
+            except OSError:
+                pass
+            base = {"usa": destino in ("drive", "nenhuma"), "destino": destino, "disco_livre": livre,
+                    "guardar_local_dias": bancada.cfg.get("local_guardar_dias", 30)}
             if not login_drive:
-                return {"usa": False}
-            if login_drive.conectado and bancada.envio.canal is None and criar_canal:
-                bancada.envio.trocar_canal(criar_canal())       # acabou de logar pelo QR: começa a enviar
-            p = login_drive.pedido
-            return {"usa": True, "conectado": login_drive.conectado, "situacao": login_drive.situacao,
-                    "codigo": p["codigo"] if p else "", "endereco": p["endereco"] if p else "",
-                    "qr": _qr_svg(p["endereco"]) if p else ""}
+                return {**base, "conectado": False, "situacao": "", "conta": None, "credencial": False}
+            if login_drive.conectado and destino == "drive" and bancada.envio.canal is None and criar_canal:
+                bancada.envio.trocar_canal(criar_canal(), so_local=False)     # acabou de logar: começa a enviar
+            conta = login_drive._conta
+            if login_drive.conectado and conta is None and time.time() - _conta_lida[0] > 60:
+                _conta_lida[0] = time.time()
+                threading.Thread(target=login_drive.conta, daemon=True).start()
+            credencial = bool(login_drive.cliente())
+            return {**base, "conectado": login_drive.conectado, "situacao": login_drive.situacao, "conta": conta,
+                    "credencial": credencial}
 
         def _mjpeg(self):
             self.send_response(200)
@@ -145,6 +151,24 @@ def criar_handler(bancada, log, login_drive=None, criar_canal=None):
                 return self.send_error(403)
             u = urlparse(self.path)
             q = parse_qs(u.query)
+            if u.path == "/" and ("state" in q) and login_drive:
+                # volta do Google: troca o código pelo token e leva para a tela Armazenamento
+                try:
+                    login_drive.retorno(q)
+                    if bancada.cfg.get("nuvem") != "drive":
+                        bancada.trocar_nuvem("drive")
+                    elif criar_canal:
+                        bancada.envio.trocar_canal(criar_canal(), so_local=False)
+                    destino = "/#armazenamento=ok"
+                except Exception as e:
+                    log.warning("login do Google: %s", e)
+                    from urllib.parse import quote
+                    destino = "/#armazenamento=" + quote(str(e)[:200])
+                self.send_response(303)
+                self.send_header("Location", destino)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
             if u.path == "/":
                 with open(HTML, "rb") as f:
                     return self._bytes(f.read(), "text/html; charset=utf-8")
@@ -214,8 +238,8 @@ def criar_handler(bancada, log, login_drive=None, criar_canal=None):
                 return self._json({"erro": "JSON inválido"}, 400)
             try:
                 if u.path == "/api/entrar":
-                    if not bancada.mac:
-                        return self._json({"erro": "a bancada não tem o endereço do Mac no config.json"}, 400)
+                    if not bancada.mac or not bancada.mac.endereco:
+                        return self._json({"erro": "o Mac ainda não foi encontrado na rede: ligue Configurações > Bancada na rede no painel"}, 400)
                     s = bancada.mac.entrar(str(corpo.get("usuario", "")).strip().lower(), str(corpo.get("senha", "")), socket.gethostname())
                     try:
                         bancada.mac.atualizar_lote()
@@ -228,11 +252,28 @@ def criar_handler(bancada, log, login_drive=None, criar_canal=None):
                     return self._json({"ok": True})
                 if u.path == "/api/lote/atualizar":
                     return self._json({"pacotes": bancada.mac.atualizar_lote().get("pacotes", [])} if bancada.mac else {"pacotes": []})
-                if u.path == "/api/drive/conectar":
+                if u.path == "/api/drive/login":
                     if not login_drive:
-                        return self._json({"erro": "a nuvem desta bancada não é o Drive"}, 400)
-                    login_drive.iniciar()
+                        return self._json({"erro": "login do Google indisponível"}, 400)
+                    return self._json({"url": login_drive.url_login()})
+                if u.path == "/api/drive/desconectar":
+                    if login_drive:
+                        login_drive.desconectar()
+                        bancada.envio.trocar_canal(None)
                     return self._json(self._drive())
+                if u.path == "/api/armazenamento":
+                    bancada.trocar_nuvem(str(corpo.get("destino", "")))
+                    return self._json(self._drive())
+                if u.path == "/api/mac/procurar":
+                    if not bancada.mac or not bancada.mac.auto:
+                        return self._json({"erro": "o endereço do Mac está fixo no config.json"}, 400)
+                    threading.Thread(target=bancada.mac.procurar_mac, daemon=True).start()
+                    return self._json({"ok": True})
+                if u.path == "/api/mac/usar":
+                    if not bancada.mac:
+                        return self._json({"erro": "sem Mac"}, 400)
+                    bancada.mac.usar(str(corpo.get("endereco", "")))
+                    return self._json(bancada.mac.resumo())
                 if u.path == "/api/cameras":
                     lado = corpo.get("lado")
                     novos = bancada.trocar_cameras(corpo.get("principal"), lado if lado not in ("", None) else None)

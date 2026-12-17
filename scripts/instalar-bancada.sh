@@ -18,7 +18,7 @@ falhar() { passo "ERRO: $*"; rm -rf "$BV/.venv.novo"; exit 1; }
 
 MODELO_URL="https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
 MODELO_SHA="fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"
-TESTE='import cv2, numpy, mediapipe, zxingcpp, PIL, imageio_ffmpeg, qrcode'
+TESTE='import cv2, numpy, mediapipe, zxingcpp, PIL, imageio_ffmpeg'
 
 [ -f "$BV/requirements.txt" ] || falhar "não achei $BV/requirements.txt"
 passo "bancada de vídeo em $BV"

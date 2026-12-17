@@ -53,7 +53,7 @@ def apito():
 
 
 def criar_canal(cfg, log):
-    """Drive: só envia depois do login por QR (antes disso o vídeo fica na fila, no computador).
+    """Drive: só envia depois do login pelo botão do Google (antes disso o vídeo fica na fila, no computador).
     YouTube (v1): desligado = modo de teste simulado. Nenhuma: só no computador."""
     if cfg.get("nuvem") == "drive":
         if os.path.exists(cfg["drive"]["token"]):
@@ -134,6 +134,24 @@ class Bancada:
     # ---- escolha da câmera pela página (16/12/2026)
     def em_uso(self):
         return {f.fonte: f for f in self.fontes if isinstance(getattr(f, "fonte", None), int) and getattr(f, "ok", True)}
+
+    def trocar_nuvem(self, destino):
+        """Armazenamento (17/12/2026): "drive" (recomendado) ou "nenhuma" (só neste computador, apaga em 30 dias).
+        Vale na hora e fica no config.json. Recusa no meio de um pacote."""
+        if destino not in ("drive", "nenhuma"):
+            raise ValueError("destino: drive ou nenhuma")
+        if self.maquina.atual:
+            raise ValueError("termine o pacote antes de trocar onde guardar")
+        if self.cfg.get("nuvem") == destino:
+            return destino
+        self.cfg["nuvem"] = destino
+        arq = self.cfg.get("_arquivo")
+        if arq:
+            gravar_no_config(arq, "nuvem", destino)
+        criar = getattr(self, "criar_canal", None)
+        self.envio.trocar_canal(criar() if (criar and destino == "drive") else None, so_local=destino == "nenhuma")
+        self.log.info("armazenamento: %s", "Google Drive" if destino == "drive" else "só neste computador")
+        return destino
 
     def trocar_cameras(self, principal, lado=None):
         """Troca a câmera de cima (principal) e a de lado (opcional) com a bancada rodando.
@@ -411,9 +429,10 @@ def autoteste(cfg, log, fontes):
     log.info("ffmpeg: %s | codificador: %s", ffmpeg_exe(), codificador()[0])
     if cfg.get("nuvem") == "drive":
         if not os.path.exists(cfg["drive"]["token"]):
-            log.warning("Google Drive sem login: os vídeos ficam no computador até conectar pela página (QR)")
+            log.warning("Google Drive sem login: os vídeos ficam no computador até conectar pela página (Armazenamento)")
     elif cfg.get("nuvem") == "nenhuma":
-        log.warning("nuvem desligada: os vídeos ficam só neste computador")
+        log.warning("só neste computador: os vídeos ficam aqui e saem sozinhos depois de %d dias (reclamação nunca)",
+                    cfg.get("local_guardar_dias", 30))
     elif not cfg["youtube"]["ligado"]:
         log.warning("YouTube DESLIGADO (modo de teste): os envios vão para logs/simulado.jsonl")
     elif not os.path.exists(cfg["youtube"]["token"]):
@@ -488,20 +507,23 @@ def main(argv=None):
         log.error("a câmera de cima não abriu: escolha outra na tela Câmeras da página")
     if not autoteste(cfg, log, fontes):
         return 2
+    # 17/12/2026: endereço vazio ou "auto" acha a ponte sozinho (neste computador ou na rede); "nenhum" desliga
     mac = None
-    if cfg["mac"].get("endereco"):
+    if str(cfg["mac"].get("endereco", "auto")).strip().lower() != "nenhum":
         from mac import ClienteMac
-        mac = ClienteMac(cfg["mac"]["endereco"], cfg["pasta_logs"], log, cfg["mac"].get("intervalo_seg", 30))
+        mac = ClienteMac(cfg["mac"].get("endereco", "auto"), cfg["pasta_logs"], log, cfg["mac"].get("intervalo_seg", 30))
         mac.iniciar()
     b = Bancada(cfg, log, fontes, envio=envio, mac=mac)
     recuperar_parciais(b)
     signal.signal(signal.SIGTERM, lambda *_: b.parar.set())     # desligar pelo sistema também salva o vídeo
     envio.iniciar()
     from pagina import iniciar_pagina
-    login_drive = None
-    if cfg.get("nuvem") == "drive":
-        from nuvem_drive import LoginTV
-        login_drive = LoginTV(cfg["drive"]["cliente"], cfg["drive"]["token"], log)
+    # 17/12/2026: login pelo botão do Google; a credencial vem do Mac (Bancada na rede). Existe nos dois destinos,
+    # porque a tela Armazenamento troca entre Drive e "só neste computador" sem reiniciar.
+    from nuvem_drive import LoginGoogle
+    login_drive = LoginGoogle(cfg["drive"]["token"], (lambda novo=False: mac.google_cliente(novo)) if mac else (lambda novo=False: None),
+                              cfg["pagina_porta"], log)
+    b.criar_canal = lambda: criar_canal(cfg, log)
     iniciar_pagina(b, cfg["pagina_porta"], log, login_drive, lambda: criar_canal(cfg, log))
     log.info("bancada pronta: mostre a etiqueta para a câmera. Página: http://127.0.0.1:%d", cfg["pagina_porta"])
     b.rodar()
