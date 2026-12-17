@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
-import { ChevronDown, FileUp, FolderDown, Inbox, Printer, Search, Trash2, Upload } from 'lucide-react'
+import { ChevronDown, Download, FileUp, FolderDown, Inbox, Printer, Search, Trash2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { hora, plural } from '@/lib/formato'
 import { api, enviarArquivo, type Pedido, salvarConfig, useEstado } from '@/lib/ponte'
@@ -140,6 +140,22 @@ export function Fila() {
     return () => window.removeEventListener('keydown', tecla)
   }, [linhas, focado, ocupado, imprimir])
 
+  // PDF 10x15 das etiquetas (as marcadas ou as que não imprimiram), para imprimir em outro computador.
+  // Baixar não marca como impressa.
+  const baixar = useMutation({
+    mutationFn: async (itens: Pedido[]) => {
+      const r = await fetch('/api/fila/baixar', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ponte': '1' }, body: JSON.stringify({ jids: itens.map((p) => p.jid) }) })
+      if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { erro?: string } | null)?.erro || `A ponte recusou (${r.status}).`)
+      const nome = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '')?.[1] || 'Etiquetas.pdf'
+      const url = URL.createObjectURL(await r.blob())
+      const a = document.createElement('a'); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 60000)
+      return Number(r.headers.get('x-etiquetas')) || itens.length
+    },
+    onSuccess: (n) => { setMarcadas(new Set()); qc.invalidateQueries({ queryKey: ['estado'] }); toast.success(`${plural(n, 'etiqueta baixada', 'etiquetas baixadas')} em PDF 10x15. Imprima em escala 100%.`) },
+    onError: (e) => toast.error((e as Error).message),
+  })
+
   const todasMarcadas = linhas.length > 0 && linhas.every((p) => marcadas.has(p.jid))
   const algumaMarcada = selecionadas.length > 0
 
@@ -157,10 +173,16 @@ export function Fila() {
           </Tabs>
           <input ref={arquivo} type='file' accept='.zip,.txt,.zpl' multiple hidden onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) envio.mutate(f) }} />
           <Button variant='outline' onClick={() => arquivo.current?.click()} disabled={ocupado}><FileUp aria-hidden='true' /> Enviar arquivo</Button>
+          <div className='flex flex-wrap gap-2'>
+          <Button variant='outline' disabled={ocupado || baixar.isPending || (!algumaMarcada && !paraImprimir.length)} onClick={() => baixar.mutate(algumaMarcada ? selecionadas : paraImprimir)}>
+            <Download aria-hidden='true' />
+            {baixar.isPending ? 'Montando o PDF…' : algumaMarcada ? `Baixar selecionadas (${selecionadas.length})` : `Baixar não impressas (${paraImprimir.length})`}
+          </Button>
           <Button disabled={ocupado || (!algumaMarcada && !paraImprimir.length)} onClick={() => imprimir(algumaMarcada ? selecionadas : paraImprimir)}>
             <Printer aria-hidden='true' />
             {progresso ? `Imprimindo ${progresso.i} de ${progresso.n}…` : algumaMarcada ? `Imprimir selecionadas (${selecionadas.length})` : `Imprimir a fila (${paraImprimir.length})`}
           </Button>
+          </div>
         </>
       }
     >

@@ -213,8 +213,11 @@ O token fica só no `config.json` deste computador e é renovado sozinho; **Desc
 | **Bluetooth** | Conector próprio em Swift (`conector-bluetooth/`), por Bluetooth 4.0. | Liga sozinho, reconecta se cair, cerca de 2 s por etiqueta. Não usa o pareamento do macOS. |
 | **Bluetooth pelo Chrome** | O painel aberto no Chrome fala com a impressora (Web Bluetooth). | Serve para escolher a impressora na primeira vez e como alternativa onde não há o conector. |
 | **Rede** | Envio direto para `IP:9100`. | Para impressoras com Wi-Fi ou cabo de rede. Testado só com um receptor simulado. |
+| **Outro computador da casa** | A etiqueta vai pronta (imagem 1 bit) pela rede local para a ponte do computador que está com a impressora, que imprime pela conexão dele. | Para quem não está com a térmica (ex.: o notebook manda e o Mac imprime pelo Bluetooth). Lá: Configurações > Bancada na rede, modo rede, "Receber impressões" ligado e a pessoa marcada "pode imprimir aqui". Aqui: Impressora > Outro computador da casa, procurar e parear uma vez. Só rede local, com login; o pareamento guarda uma chave própria (a senha não fica), revogável no painel do outro computador. |
 
 A etiqueta vai sempre pela conexão que você escolheu no painel; a ponte não troca de conexão sozinha. Se a impressora não estiver disponível por ela, a etiqueta fica na fila e é reenviada sozinha quando voltar (até 30 minutos).
+
+Sem impressora (ou com o outro computador desligado ou em outra rede), a etiqueta fica na Fila com o motivo. As do mesmo dia saem sozinhas quando a impressora voltar; as de dias anteriores ficam para escolher. Na Fila, **Baixar não impressas** (ou **Baixar selecionadas**) gera um PDF 10x15, uma etiqueta por página, para imprimir em qualquer computador em escala 100%. Baixar não marca a etiqueta como impressa.
 
 ## Problemas conhecidos e como foram resolvidos
 

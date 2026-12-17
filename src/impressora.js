@@ -70,6 +70,8 @@ const pausado = (canal) => !!pausa()[canal];
 function motivoSemImprimir(canal) {
   if (cfg.imprimir !== 'direto') return 'impressão automática desligada';
   if (canal && pausado(canal)) return `impressão pausada (${canal})`;
+  // impressão em outro computador: com pareamento, a etiqueta sempre entra na fila e sai quando ele responder
+  if ((cfg.conexao || {}).tipo === 'computador') return cfg.conexao.computador ? '' : 'sem computador pareado';
   try { if (!conexoesDisponiveis().length) return 'impressora desconectada'; } catch (_) { return 'impressora desconectada'; }
   return '';
 }
@@ -78,6 +80,15 @@ const LIMITES = {
   deslocXmm: [-20, 20], deslocYmm: [-30, 30], densidade: [0, 15], velocidade: [2, 8],
   gapMm: [0, 10], offsetMm: [0, 10], faixaLinhas: [0, 1198],
 };
+// a chave do aparelho pareado (outro computador) nunca vai para o log nem para o painel
+function conexaoSemChave() {
+  const cx = cfg.conexao || {};
+  return cx.computador ? { ...cx, computador: { nome: cx.computador.nome, host: cx.computador.host, porta: cx.computador.porta, usuario: cx.computador.usuario } } : cx;
+}
+// outro computador da casa que imprime por este (17/12/2026, impressao-rede.js); criado na primeira vez
+let impRedeInst = null;
+function impRede() { return impRedeInst || (impRedeInst = require('./impressao-rede').criar({ cfg, salvar: () => salvarConfig({}), log })); }
+setInterval(() => { if ((cfg.conexao || {}).tipo === 'computador') impRede().conferir().catch(() => {}); }, 15000).unref();
 // Aplica mudanças vindas do painel, validando cada campo, e grava o config.json.
 function salvarConfig(novo) {
   if (['direto', 'conferir'].includes(novo.imprimir)) cfg.imprimir = novo.imprimir;
@@ -138,6 +149,10 @@ function salvarConfig(novo) {
       const porta = Number(n.portaRede || 9100);
       if (!/^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$/.test(n.host || '') || !(porta > 0 && porta < 65536)) throw new Error('endereço de rede inválido');
       cfg.conexao.tipo = 'rede'; cfg.conexao.host = n.host; cfg.conexao.portaRede = porta;
+    } else if (n.tipo === 'computador') {
+      // outro computador da casa imprime (impressao-rede.js); o pareamento é feito antes, pela rota própria
+      if (!cfg.conexao.computador || !cfg.conexao.computador.chave) throw new Error('pareie primeiro com o computador da impressora');
+      cfg.conexao.tipo = 'computador';
     } else if (n.tipo === 'ble') {
       cfg.conexao.tipo = 'ble';
       // nome da impressora para o conector Bluetooth do Mac ligar sozinho
@@ -146,9 +161,9 @@ function salvarConfig(novo) {
     filaCache.quando = 0;
   }
   fs.writeFileSync(ARQ_CFG, JSON.stringify(cfg, null, 2));
-  log(`config salva: conexao=${JSON.stringify(cfg.conexao)}`);
+  log(`config salva: conexao=${JSON.stringify(conexaoSemChave())}`);
   log(`config salva: imprimir=${cfg.imprimir} modo=${cfg.modo} calib=${JSON.stringify(cfg.calib)}`);
-  return { ...cfg, loja: cfg.loja ? { url: cfg.loja.url, temChave: !!(cfg.loja.chave && cfg.loja.segredo) } : undefined, ml: cfg.ml ? { appId: cfg.ml.appId, conectado: !!(cfg.ml.tokens && cfg.ml.tokens.refresh) } : undefined, mlEtiquetas: cfg.mlEtiquetas ? { ligado: !!cfg.mlEtiquetas.ligado, contas: (cfg.mlEtiquetas.contas || []).map((c) => c.apelido) } : undefined }; // nunca devolve a chave da loja
+  return { ...cfg, conexao: conexaoSemChave(), loja: cfg.loja ? { url: cfg.loja.url, temChave: !!(cfg.loja.chave && cfg.loja.segredo) } : undefined, ml: cfg.ml ? { appId: cfg.ml.appId, conectado: !!(cfg.ml.tokens && cfg.ml.tokens.refresh) } : undefined, mlEtiquetas: cfg.mlEtiquetas ? { ligado: !!cfg.mlEtiquetas.ligado, contas: (cfg.mlEtiquetas.contas || []).map((c) => c.apelido) } : undefined }; // nunca devolve a chave da loja
 }
 
 function rodar(cmd, args, tempoMs) {
@@ -434,6 +449,7 @@ function conexoesDisponiveis() {
   // troca sozinha entre cabo e Bluetooth: com o cabo ligado vai pelo USB (mais rápido); sem cabo,
   // pelo Bluetooth. Rede só quando escolhida no painel.
   if (cx.tipo === 'rede') return todas.rede ? [todas.rede] : [];
+  if (cx.tipo === 'computador') return impRede().vivo() ? [{ tipo: 'computador', nome: (cx.computador || {}).nome }] : [];
   return [todas.usb, todas.ble, todas.bluetooth].filter(Boolean);
 }
 // a fila do macOS pausa sozinha quando uma impressão falha (ex.: cabo tirado no meio);
@@ -486,6 +502,7 @@ async function enviar(gerar, rotulo) {
       const arq = path.join(DADOS, 'recebidos', `${rotulo}.tspl`);
       try {
         let r;
+        if (cx.tipo === 'computador') throw new Error('este tipo de impressão só sai na impressora ligada a este computador');
         if (cx.tipo === 'ble') r = await escreverBle(bytes, 30000 + Math.ceil(bytes.length / 1024) * 1500);
         else if (cx.tipo === 'bluetooth') r = await escreverSerial(cx.dispositivo, bytes, tempo);
         else if (cx.tipo === 'rede') r = await escreverRede(cx.host, cx.portaRede, bytes, tempo);
@@ -519,6 +536,10 @@ function situacaoFila() { return situacaoPreferida(); }
 function situacaoPreferida() {
   if (Date.now() - filaCache.quando < 3000) return filaCache.valor;
   let valor;
+  if (cfg.conexao.tipo === 'computador') {
+    const r = impRede();
+    return r.vivo() ? { ok: true, texto: `Imprime em ${(cfg.conexao.computador || {}).nome || 'outro computador'} pela rede` } : { ok: false, texto: r.motivo() || 'outro computador fora da rede' };
+  }
   if (cfg.conexao.tipo === 'bluetooth') {
     valor = fs.existsSync(cfg.conexao.dispositivo) ? { ok: true, texto: 'Bluetooth pareado' } : { ok: false, texto: 'Impressora Bluetooth não pareada' };
     filaCache = { quando: Date.now(), valor };
@@ -725,6 +746,19 @@ async function imprimirPedido(jid) {
   try {
     // trava aprendida com drivers TSPL prontos: não gastar etiqueta em branco
     if (cobertura(img) < 0.01) throw new Error('etiqueta saiu quase em branco na montagem; não foi enviada');
+    if ((cfg.conexao || {}).tipo === 'computador' && !SAIDA_TESTE) {
+      // vai pronta para o computador da impressora; a chave (computador + jid) não deixa sair duas vezes lá
+      // fora do ar: falha na hora (sem 3 tentativas de rede por etiqueta) e sai sozinha quando ele responder
+      if (!impRede().vivo()) throw new Error(impRede().motivo() || 'o outro computador está fora da rede');
+      const chave = `${require('os').hostname().replace(/[^\w.-]/g, '').slice(0, 40)}:${p.jid}`;
+      const r = await impRede().enviar({ chave, png: paraPng(img).toString('base64'), id: p.id || '', tipo: p.tipo || '', canal: p.canal || '', nome: p.nome || '', rastreio: p.rastreio || '', pedido: p.pedido || '' });
+      p.estado = 'impresso'; p.erro = ''; p.impressoes++; p.conferido = false; delete p.suspeita; p.impressaEm = new Date().toISOString();
+      p.impressaEmOutro = r.computador;
+      evento(p, 'enviada para imprimir', `${r.computador}${r.repetida ? ' (já estava lá)' : ''}`);
+      if (p.rastreio) marcarImpressoTikTok(p.rastreio); else marcarImpressoMl(p.id);
+      apagarSeImprimiu(p.arquivo);
+      return p;
+    }
     // Bluetooth: compacta (faixas com tinta). A comprimida (BITMAP modo 3) fica só com cfg.compressao=true:
     // a OIA-8370-B imprimiu um teste pequeno, mas descartou etiquetas inteiras em 18/11/2026
     // cabo USB também vai compacta: a OIA-8370-B recebe ~17 KB/s mesmo no cabo (19/11/2026: 120 KB = 7 s
@@ -743,6 +777,64 @@ async function imprimirPedido(jid) {
     throw e;
   }
   return p;
+}
+
+// Etiquetas que outro computador da casa mandou pela rede (17/12/2026, bancada-rede.js /imprimir/receber).
+// Cada uma chega pronta (PNG 1 bit da etiqueta montada lá) com uma chave única: repetir o envio não duplica.
+// Sem impressora aqui, recusa tudo antes de registrar, e a etiqueta fica na fila do outro computador.
+const recebidasRede = new Map(); // chave -> jid (as mais novas; o histórico também guarda p.chaveRede)
+function receberDaRede(itens, { computador = '', usuario = '' } = {}) {
+  const motivo = motivoSemImprimir();
+  if (motivo) { log(`rede: ${itens.length} etiqueta(s) de ${computador} recusada(s): ${motivo}`); return { semImpressora: true, erro: `o computador da impressora está sem imprimir agora (${motivo})` }; }
+  const { PNG } = require('pngjs');
+  const resultado = [];
+  for (const e of itens) {
+    const chave = String((e && e.chave) || '').slice(0, 120);
+    try {
+      if (!/^[\w.:-]{6,120}$/.test(chave)) throw new Error('etiqueta sem chave');
+      const ja = recebidasRede.get(chave) || (pedidos.find((p) => p.chaveRede === chave) || {}).jid;
+      if (ja) { resultado.push({ chave, ok: true, jid: ja, repetida: true }); continue; }
+      const canal = CANAIS.includes(e.canal) ? e.canal : '';
+      if (canal && pausado(canal)) throw new Error(`impressão pausada aqui (${canal})`);
+      const png = PNG.sync.read(Buffer.from(String(e.png || ''), 'base64'));
+      if (png.width < 400 || png.width > 900 || png.height < 600 || png.height > 1400) throw new Error('imagem fora do tamanho de uma etiqueta 10x15');
+      const bits = new Uint8Array(png.width * png.height);
+      for (let i = 0; i < bits.length; i++) bits[i] = png.data[i * 4] < 128 ? 1 : 0;
+      const id = String(e.id || '').slice(0, 60), tipo = String(e.tipo || 'envio').slice(0, 40);
+      const p = registrar(id, tipo, `rede: ${computador}`.slice(0, 60), { l: png.width, a: png.height, bits });
+      if (canal) p.canal = canal;
+      for (const k of ['nome', 'rastreio', 'pedido']) if (e[k]) p[k] = String(e[k]).slice(0, 80);
+      p.chaveRede = chave;
+      evento(p, 'veio da rede', `${computador}${usuario ? ` (${usuario})` : ''}`);
+      recebidasRede.set(chave, p.jid);
+      if (recebidasRede.size > 2000) recebidasRede.delete(recebidasRede.keys().next().value);
+      naFilaDeImpressao(() => imprimirPedido(p.jid)).catch((err) => log(`ERRO ao imprimir ${p.id} vinda de ${computador}: ${err.message} (vai tentar de novo sozinho)`));
+      resultado.push({ chave, ok: true, jid: p.jid });
+    } catch (err) { resultado.push({ chave, ok: false, erro: err.message }); }
+  }
+  gravarHistorico();
+  log(`rede: ${resultado.filter((r) => r.ok).length} de ${itens.length} etiqueta(s) de ${computador} na fila daqui`);
+  return { ok: true, etiquetas: resultado };
+}
+
+// PDF 10x15 com as etiquetas escolhidas da fila (17/12/2026), para imprimir em outro computador.
+// Baixar não marca como impressa: só registra o evento na etiqueta.
+function pdfDaFila(jids) {
+  const lista = [...new Set((Array.isArray(jids) ? jids : []).map(String))].slice(0, 200);
+  const imgs = [], usadas = [];
+  for (const jid of lista) {
+    const p = pedidos.find((x) => x.jid === jid);
+    if (!p || p.tipo === 'erro') continue;
+    const img = imagemDo(jid);
+    if (!img) continue;
+    imgs.push(img); usadas.push(p);
+  }
+  if (!imgs.length) throw new Error('nenhuma das etiquetas escolhidas tem imagem guardada');
+  const pdf = require('./pdf-etiquetas').pdfEtiquetas(imgs, { titulo: 'Etiquetas' });
+  for (const p of usadas) evento(p, 'baixada', 'PDF para imprimir em outro computador');
+  gravarHistorico();
+  log(`fila: ${usadas.length} etiqueta(s) baixada(s) em PDF`);
+  return { pdf, n: usadas.length };
 }
 
 function descartarPedido(jid) {
@@ -1106,7 +1198,9 @@ function escolherReenvio(lista, agora = Date.now()) {
   const imprimir = [], descartar = [];
   const jaSaiu = new Set(lista.filter((p) => p.estado === 'impresso' && p.id && agora - new Date(p.hora).getTime() < JANELA_REENVIO).map((p) => p.id));
   const vistos = new Set();
-  const candidatos = lista.filter((p) => p.repetir && p.estado === 'erro' && !p.impressoes && agora - new Date(p.hora).getTime() < JANELA_REENVIO)
+  // só as do mesmo dia: etiqueta de ontem não sai sozinha de manhã (fica para baixar ou imprimir escolhendo)
+  const dia = (t) => new Date(t).toDateString();
+  const candidatos = lista.filter((p) => p.repetir && p.estado === 'erro' && !p.impressoes && agora - new Date(p.hora).getTime() < JANELA_REENVIO && dia(p.hora) === dia(agora))
     .sort((a, b) => new Date(a.hora) - new Date(b.hora));
   for (const p of candidatos) {
     if (p.id && (jaSaiu.has(p.id) || vistos.has(p.id))) { descartar.push(p); continue; }
@@ -1219,7 +1313,7 @@ function nomeDoEnvio(codigo) {
   return p ? p.nome : '';
 }
 function estado() {
-  const config = { ...cfg, loja: cfg.loja ? { url: cfg.loja.url, temChave: !!(cfg.loja.chave && cfg.loja.segredo) } : undefined, ml: cfg.ml ? { appId: cfg.ml.appId, conectado: !!(cfg.ml.tokens && cfg.ml.tokens.refresh) } : undefined, mlEtiquetas: cfg.mlEtiquetas ? { ligado: !!cfg.mlEtiquetas.ligado, contas: (cfg.mlEtiquetas.contas || []).map((c) => c.apelido) } : undefined };
+  const config = { ...cfg, conexao: conexaoSemChave(), loja: cfg.loja ? { url: cfg.loja.url, temChave: !!(cfg.loja.chave && cfg.loja.segredo) } : undefined, ml: cfg.ml ? { appId: cfg.ml.appId, conectado: !!(cfg.ml.tokens && cfg.ml.tokens.refresh) } : undefined, mlEtiquetas: cfg.mlEtiquetas ? { ligado: !!cfg.mlEtiquetas.ligado, contas: (cfg.mlEtiquetas.contas || []).map((c) => c.apelido) } : undefined };
   return { config, limites: LIMITES, bleVivo: bleVivo(), bt: Date.now() - bleInfo.quando < 8000 ? bleInfo.bt : undefined, sistema: plataforma.WINDOWS ? 'windows' : 'mac', conector: { instalado: plataforma.existe('bluetooth'), rodando: Date.now() - bleInfo.quando < 20000 }, driver: driverDoFabricante(), driverProprio: driverProprio(), vigia, fila: situacaoFila(), conexoes: listarConexoes(), pedidos: pedidos.map((p) => ({ ...p, ...vendas.doEnvio(p) })), log: ultimasLinhas.slice(-25).reverse() };
 }
 
@@ -1261,4 +1355,4 @@ async function receberArquivosTikTok(arquivos) {
 
 // fila sem montar o estado inteiro (o ícone da extensão consulta a cada 5 s)
 const aguardandoNoCanal = (canal) => pedidos.filter((p) => p.estado === 'aguardando' && (p.canal || canalDe(p.origem, p)) === canal);
-module.exports = { receberArquivoShopee, pacotesImpressosSp, motivoSemImprimir, _escreverBle: escreverBle, definirSeloNoEnvio, aguardandoNoCanal, pausa, canalDe, pausado, CANAIS, remetenteDe, escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleTem, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };
+module.exports = { impRede, receberDaRede, pdfDaFila, receberArquivoShopee, pacotesImpressosSp, motivoSemImprimir, _escreverBle: escreverBle, definirSeloNoEnvio, aguardandoNoCanal, pausa, canalDe, pausado, CANAIS, remetenteDe, escolherReenvio, nomeDoEnvio, automacao, lojaAtiva, bleSaude, conferirPapel, receberArquivosTikTok, ehTermica, usbEscolhida, conexoesDisponiveis, DADOS, rastreiosImpressosTikTok, rastreiosNaFilaTikTok, enviosImpressosMl, enviarBruto, bleInformar, lerZplDeArquivo, iniciarVigia, bleProximo, bleTem, bleFeito, receberZpl, imprimirPedido, descartarPedido, diagnostico, salvarConfig, estado, log, cfg, RAIZ };

@@ -43,6 +43,7 @@ const arquivos = require('./arquivos').iniciar({ dados: DADOS, log, folha, pedid
 // bancada de vídeo em outro computador da rede (07/12/2026): desligada até ligar no painel; só com login
 const bancadaRede = require('./bancada-rede').criar({
   cfg, log, salvar: () => salvarConfig({}), dados: DADOS,
+  imprimirRecebido: async (itens, quem) => require('./impressora').receberDaRede(itens, quem),
   permitirLocal: !!process.env.ETIQUETA_SAIDA_TESTE,
   lote: async () => { const r = await separacao.repassar('GET', 'state', null); if (r.status !== 200) throw new Error('a separação não respondeu'); const j = JSON.parse(r.corpo); return { items: j.items || [], embalagens: j.embalagens || {}, modalidades: j.modalidades || {}, cancelados: cancelados.todos() }; },
   marcarEmbalado: async (b) => { const r = await separacao.repassar('POST', 'embalado', JSON.stringify(b)); const j = JSON.parse(r.corpo); if (r.status !== 200) throw new Error(j.erro || 'não marquei'); return j; },
@@ -354,6 +355,19 @@ const servidor = http.createServer(async (req, res) => {
         } catch (e) { log(`ERRO na separação: ${e.message}`); return json({ erro: e.message }, 502); }
       }
       if (req.method === 'GET' && rota === '/api/bancada-rede') return json(bancadaRede.estado());
+      // imprimir em outro computador da casa (17/12/2026): procurar, parear (a senha só passa, não fica), usar, esquecer
+      if (req.method === 'GET' && rota === '/api/impressao-rede') { const r = require('./impressora').impRede(); await r.conferir(); return json(r.estado()); }
+      if (req.method === 'POST' && rota.startsWith('/api/impressao-rede/')) {
+        try {
+          const r = require('./impressora').impRede();
+          const b = JSON.parse((await corpo(req, 16 * 1024)) || '{}');
+          const acao = rota.slice('/api/impressao-rede/'.length);
+          if (acao === 'achar') return json({ computadores: await r.achar() });
+          if (acao === 'parear') return json(await r.parear({ host: String(b.host || '').trim(), porta: Number(b.porta) || 9180, usuario: String(b.usuario || '').toLowerCase().trim(), senha: String(b.senha || '') }));
+          if (acao === 'esquecer') return json(r.esquecer());
+          return json({ erro: 'ação desconhecida' }, 404);
+        } catch (e) { log(`ERRO imprimir em outro computador: ${e.message}`); return json({ erro: e.message }, 400); }
+      }
       if (req.method === 'POST' && rota === '/api/bancada-rede') {
         try { return json(await bancadaRede.configurar(JSON.parse((await corpo(req, 64 * 1024)) || '{}'))); }
         catch (e) { return json({ erro: e.message }, 400); }
@@ -751,6 +765,14 @@ const servidor = http.createServer(async (req, res) => {
             await enviarBruto(tspl, { direto: true, rotulo: 'sku' });
             log(`SKU: impressas ${etiquetas.length} etiqueta(s) via /api/sku/imprimir`);
             return json({ ok: true, quantidade: etiquetas.length });
+          }
+          if (rota === '/api/fila/baixar') {
+            const { jids } = JSON.parse(txt || '{}');
+            const { pdf, n } = require('./impressora').pdfDaFila(jids);
+            const d = new Date(), z = (x) => String(x).padStart(2, '0');
+            const nome = `Etiquetas-10x15-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.pdf`;
+            res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${nome}"`, 'X-Etiquetas': String(n), 'Cache-Control': 'no-store' });
+            return res.end(pdf);
           }
           const mAcao = rota.match(/^\/api\/pedido\/([0-9]+-[0-9]+)\/(imprimir|descartar)$/);
           if (mAcao) return json(mAcao[2] === 'imprimir' ? await imprimirPedido(mAcao[1]) : descartarPedido(mAcao[1]));

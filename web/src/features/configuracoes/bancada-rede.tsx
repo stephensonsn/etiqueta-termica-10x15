@@ -3,10 +3,12 @@
 // cadastrados aqui (a senha nunca é guardada em texto, só o hash).
 // 17/12/2026: dois jeitos de montar (neste computador, só 127.0.0.1; ou outro da rede, que acha o Mac sozinho) e a
 // credencial do Google ("App para computador"), enviada uma vez aqui e entregue às bancadas depois do login.
+// 17/12/2026: "receber impressões": outro computador da casa (pareado por uma pessoa marcada "pode imprimir aqui")
+// manda as etiquetas e elas saem na impressora deste.
 // 17/12/2026 (0.5.10): e-mail de cada pessoa e o Resend, para a bancada ter "Esqueci a senha" com código.
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Cloud, Eye, EyeOff, FileUp, KeyRound, Laptop, Mail, MonitorSmartphone, Network, Send, Trash2, UserPlus, Wifi, WifiOff } from 'lucide-react'
+import { ChevronDown, Cloud, Printer, Eye, EyeOff, FileUp, KeyRound, Laptop, Mail, MonitorSmartphone, Network, Send, Trash2, UserPlus, Wifi, WifiOff } from 'lucide-react'
 import { toast } from 'sonner'
 import { dataHora } from '@/lib/formato'
 import { api } from '@/lib/ponte'
@@ -22,9 +24,10 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 
-type Usuario = { usuario: string; nome: string; email: string; ativo: boolean; criadoEm: number; visto: { quando: number; ip: string; bancada?: string } | null }
+type Aparelho = { id: string; nome: string; criadoEm: number; vistoEm: number }
+type Usuario = { usuario: string; nome: string; email: string; ativo: boolean; podeImprimir?: boolean; aparelhos?: Aparelho[]; criadoEm: number; visto: { quando: number; ip: string; bancada?: string } | null }
 type Estado = {
-  ligado: boolean; porta: number; endereco: string; ipRede: string; erro: string; usuarios: Usuario[]
+  ligado: boolean; receberImpressoes?: boolean; porta: number; endereco: string; ipRede: string; erro: string; usuarios: Usuario[]
   modo: 'rede' | 'local'; nome: string; google: { final: string } | null; resend: { final: string; remetente: string } | null
 }
 
@@ -302,6 +305,15 @@ export function SecaoBancadaRede() {
             <Switch id='br-ligado' checked={data.ligado} disabled={salvar.isPending || (!data.ligado && ativos === 0)}
               onCheckedChange={(v) => salvar.mutate({ ligado: v })} />
           </div>
+          <div className='flex items-center justify-between gap-4 rounded-lg border p-4'>
+            <div className='min-w-0'>
+              <Label htmlFor='br-imprimir' className='flex items-center gap-2 text-sm font-medium'><Printer className='size-4 text-muted-foreground' aria-hidden='true' /> Receber impressões de outros computadores da casa</Label>
+              <p className='mt-0.5 text-xs text-muted-foreground'>
+                {data.modo === 'local' ? 'Precisa do modo "Em outro computador da rede".' : 'As etiquetas de outro computador saem na impressora deste.'} Só para quem estiver marcado como "pode imprimir aqui".
+              </p>
+            </div>
+            <Switch id='br-imprimir' checked={!!data.receberImpressoes} disabled={salvar.isPending} onCheckedChange={(v) => salvar.mutate({ receberImpressoes: v })} />
+          </div>
           {!data.ligado && ativos === 0 && <p className='text-xs text-muted-foreground'>Cadastre pelo menos uma pessoa antes de ligar.</p>}
           {data.erro && <Alert variant='destructive'><WifiOff className='size-4' aria-hidden='true' /><AlertDescription>{data.erro}</AlertDescription></Alert>}
           <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
@@ -340,12 +352,24 @@ export function SecaoBancadaRede() {
                     <p className='flex items-center gap-2 font-medium'>{u.nome || u.usuario}
                       <Badge variant={u.ativo ? 'secondary' : 'outline'}>{u.ativo ? 'Ativo' : 'Desativado'}</Badge>
                     </p>
+                    {u.podeImprimir && (
+                      <p className='text-xs text-muted-foreground'>
+                        {u.aparelhos?.length ? <>Imprime daqui: {u.aparelhos.map((a, i) => (
+                          <span key={a.id}>{i ? ', ' : ''}{a.nome} ({a.vistoEm ? `última vez ${dataHora(new Date(a.vistoEm).toISOString())}` : 'ainda não mandou'}){' '}
+                            <button type='button' className='underline underline-offset-2 hover:text-foreground' disabled={salvar.isPending}
+                              onClick={() => salvar.mutate({ usuario: u.usuario, removerAparelho: a.id })}>remover</button>
+                          </span>))}</> : 'Pode imprimir aqui: nenhum computador pareado ainda.'}
+                      </p>
+                    )}
                     <p className='text-xs text-muted-foreground'>
                       {u.usuario} · {u.email || 'sem e-mail'} · {u.visto ? `última vez ${dataHora(new Date(u.visto.quando).toISOString())} (${u.visto.ip})` : 'ainda não entrou'}
                     </p>
                   </div>
                   <div className='flex flex-wrap gap-2'>
                     <Button size='sm' variant='outline' onClick={() => setDialogo(u)}><KeyRound className='size-4' aria-hidden='true' /> Senha e e-mail</Button>
+                    <Button size='sm' variant={u.podeImprimir ? 'secondary' : 'outline'} aria-pressed={!!u.podeImprimir} disabled={salvar.isPending} onClick={() => salvar.mutate({ usuario: u.usuario, podeImprimir: !u.podeImprimir })}>
+                      <Printer className='size-4' aria-hidden='true' /> {u.podeImprimir ? 'Pode imprimir aqui' : 'Não imprime aqui'}
+                    </Button>
                     <Button size='sm' variant='outline' disabled={salvar.isPending} onClick={() => salvar.mutate({ usuario: u.usuario, ativo: !u.ativo })}>
                       {u.ativo ? 'Desativar' : 'Ativar'}
                     </Button>

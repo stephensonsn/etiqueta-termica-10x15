@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { SecaoOutroComputador } from './outro-computador'
 import { Pagina } from '@/components/layout/pagina'
 import { type CartaoConexao, conexoes, diagnostico, TESTES } from './regras'
 
@@ -71,7 +72,7 @@ export function Impressora() {
           </span>
           <div className='min-w-0 flex-1'>
             <p className='text-lg font-semibold'>{data.fila.ok ? 'Pronta para imprimir' : 'Precisa de atenção'}</p>
-            <p className='text-sm text-muted-foreground'>{data.fila.texto} · {emUso ? `por ${emUso.titulo.toLowerCase()}` : 'nenhuma conexão em uso'}</p>
+            <p className='text-sm text-muted-foreground'>{data.fila.texto} · {emUso ? `por ${emUso.titulo.toLowerCase()}` : data.config.conexao.tipo === 'computador' ? 'pela rede, em outro computador da casa' : 'nenhuma conexão em uso'}</p>
           </div>
           <Button onClick={() => teste.mutate('regua')} disabled={teste.isPending}><Printer aria-hidden='true' /> Imprimir teste</Button>
         </CardContent>
@@ -114,6 +115,8 @@ export function Impressora() {
           })}
         </div>
       </section>
+
+      <SecaoOutroComputador tipoAtual={data.config.conexao.tipo} voltarPara={data.sistema === 'windows' ? 'usb' : 'ble'} />
 
       {/* diagnóstico: uma linha por checagem, ação ao lado do que está pendente */}
       <section aria-labelledby='t-diag'>

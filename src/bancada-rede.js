@@ -8,6 +8,8 @@
 // 17/12/2026: modo "local" (bancada no mesmo computador): escuta só em 127.0.0.1. No modo "rede" a bancada acha a
 // ponte varrendo a própria rede no 9180: /bancada/saude sem login responde 401 com o nome do computador, e só isso.
 // A credencial do Google (App para computador) fica em <dados>/google-cliente.json e só sai com login.
+// 17/12/2026: "receber impressões" (desligado por padrão). Outro computador da casa entra com um usuário marcado
+// "pode imprimir aqui" e manda as etiquetas já montadas (PNG 1 bit) para a fila deste Mac: POST /imprimir/receber.
 // 17/12/2026 (0.5.10): "esqueci a senha". Cada usuário pode ter um e-mail; a ponte manda pelo Resend um código de
 // 6 dígitos (vale 15 min, 5 tentativas, guardado só como hash). A chave do Resend fica em <dados>/resend.json.
 'use strict';
@@ -22,6 +24,8 @@ const SESSAO_MS = 12 * 3600 * 1000;
 const TENTATIVAS_MIN = 5;
 const CODIGO_MS = 15 * 60 * 1000;
 const CODIGO_ERROS = 5;
+const IMPRIMIR_MAX = 8 * 1024 * 1024; // corpo de /imprimir/receber (até 50 etiquetas em PNG base64)
+const IMPRIMIR_ITENS = 50;
 const URL_RESEND = 'https://api.resend.com/emails';
 const emailValido = (s) => /^[^\s@<>]{1,64}@[^\s@<>]{1,190}\.[^\s@<>]{2,}$/.test(String(s || ''));
 // j***@g***.com: mostra para quem pediu o código sem expor o endereço inteiro
@@ -129,7 +133,7 @@ function lerCredencial(texto) {
 }
 const nomeDoComputador = () => String(os.hostname() || '').replace(/\.local$/i, '').slice(0, 60);
 
-function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = Date.now, permitirLocal = false, dados = '', nome = nomeDoComputador,
+function criar({ cfg, salvar, log, lote, marcarEmbalado, imprimirRecebido = null, ip = ipDaRede, agora = Date.now, permitirLocal = false, dados = '', nome = nomeDoComputador,
   buscar = (...a) => fetch(...a), esperar = (ms) => new Promise((ok) => setTimeout(ok, ms)) }) {
   if (!cfg.bancadaRede || typeof cfg.bancadaRede !== 'object') cfg.bancadaRede = {};
   const c = cfg.bancadaRede;
@@ -137,6 +141,7 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
   if (!Number.isInteger(c.porta)) c.porta = PORTA_PADRAO;
   if (!Array.isArray(c.usuarios)) c.usuarios = [];
   if (c.modo !== 'local' && c.modo !== 'rede') c.modo = 'rede';
+  if (typeof c.receberImpressoes !== 'boolean') c.receberImpressoes = false;
   const arqGoogle = dados ? path.join(dados, 'google-cliente.json') : '';
   const google = () => { try { return arqGoogle ? JSON.parse(fs.readFileSync(arqGoogle, 'utf8')) : null; } catch (_) { return null; } };
   const arqResend = dados ? path.join(dados, 'resend.json') : '';
@@ -149,9 +154,9 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
 
   const usuario = (nome) => c.usuarios.find((u) => u.usuario === nome);
   const resp = (res, cod, obj) => { res.writeHead(cod, { 'Content-Type': 'application/json;charset=UTF-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify(obj)); };
-  const lerCorpo = (req) => new Promise((ok, falha) => {
+  const lerCorpo = (req, limite = 64 * 1024) => new Promise((ok, falha) => {
     const partes = []; let total = 0;
-    req.on('data', (d) => { total += d.length; if (total > 64 * 1024) { falha(new Error('corpo grande demais')); req.destroy(); } else partes.push(d); });
+    req.on('data', (d) => { total += d.length; if (total > limite) { falha(new Error('corpo grande demais')); req.destroy(); } else partes.push(d); });
     req.on('end', () => { try { ok(JSON.parse(Buffer.concat(partes).toString('utf8') || '{}')); } catch (_) { falha(new Error('JSON inválido')); } });
     req.on('error', falha);
   });
@@ -160,7 +165,22 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
     lista.push(t); tentativas.set(quem, lista);
     return lista.length <= TENTATIVAS_MIN;
   };
-  const derrubar = (nome) => { for (const [t, s] of sessoes) if (s.usuario === nome) sessoes.delete(t); };
+  const derrubar = (nome) => {
+    for (const [t, s] of sessoes) if (s.usuario === nome) sessoes.delete(t);
+    const u = usuario(nome);
+    if (u && Array.isArray(u.aparelhos) && u.aparelhos.length) { u.aparelhos = []; log(`bancada na rede: aparelhos pareados de ${nome} cancelados`); }
+  };
+  // Aparelho pareado (computador que imprime aqui): chave longa, guardada só como SHA-256; vale até ser
+  // removida no painel, a senha ser trocada ou o usuário perder "pode imprimir aqui".
+  const hashAparelho = (k) => crypto.createHash('sha256').update(k).digest('hex');
+  function parear(u, nomeAparelho) {
+    const chave = crypto.randomBytes(32).toString('hex');
+    if (!Array.isArray(u.aparelhos)) u.aparelhos = [];
+    u.aparelhos.push({ id: crypto.randomBytes(4).toString('hex'), nome: String(nomeAparelho || '').replace(/[^\w .-]/g, '').slice(0, 40) || 'computador', hash: hashAparelho(chave), criadoEm: agora() });
+    while (u.aparelhos.length > 5) u.aparelhos.shift();
+    salvar();
+    return chave;
+  }
 
   // Envio pelo Resend: 10 s por tentativa, até 3 tentativas com espera crescente; erro de configuração (4xx) não repete.
   // O log nunca leva a chave nem o código.
@@ -236,6 +256,15 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
   }
 
   const sessao = (req) => {
+    const ap = /^Aparelho ([a-f0-9]{64})$/.exec(req.headers.authorization || '');
+    if (ap) {
+      const h = hashAparelho(ap[1]);
+      for (const u of c.usuarios) {
+        const a = u.ativo && Array.isArray(u.aparelhos) && u.aparelhos.find((x) => x.hash === h);
+        if (a) { a.vistoEm = agora(); return { usuario: u.usuario, aparelho: a.nome, expira: 0 }; }
+      }
+      return null;
+    }
     const m = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization || '');
     const s = m && sessoes.get(m[1]);
     if (!s) return null;
@@ -259,6 +288,12 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
         sessoes.set(token, { usuario: u.usuario, expira: agora() + SESSAO_MS });
         vistos[u.usuario] = { quando: agora(), ip: quem, bancada: String(b.bancada || '').slice(0, 60) };
         log(`bancada na rede: ${u.usuario} entrou (${quem})`);
+        if (b.aparelho !== undefined) {
+          if (!u.podeImprimir) return resp(res, 403, { erro: `o usuário ${u.usuario} não pode imprimir aqui (marque "pode imprimir aqui" no painel do Mac)` });
+          const chave = parear(u, b.aparelho);
+          log(`bancada na rede: ${u.usuario} pareou o computador ${String(b.aparelho).slice(0, 40)} para imprimir aqui (${quem})`);
+          return resp(res, 200, { aparelho: chave, usuario: u.usuario, nome: nome() });
+        }
         return resp(res, 200, { token, usuario: u.usuario, nome: u.nome || u.usuario, expira: agora() + SESSAO_MS });
       }
       if (req.method === 'POST' && (rota === '/bancada/esqueci' || rota === '/bancada/redefinir')) {
@@ -274,7 +309,8 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
       if (!s && req.method === 'GET' && rota === '/bancada/saude') return resp(res, 401, { erro: 'entre de novo', ponte: 'etiqueta', nome: nome() });
       if (!s) return resp(res, 401, { erro: 'entre de novo' });
       vistos[s.usuario] = { ...(vistos[s.usuario] || {}), quando: agora(), ip: quem };
-      if (req.method === 'GET' && rota === '/bancada/saude') return resp(res, 200, { ok: true, usuario: s.usuario, expira: s.expira });
+      if (req.method === 'GET' && rota === '/bancada/saude') return resp(res, 200, { ok: true, usuario: s.usuario, expira: s.expira, nome: nome(), recebeImpressoes: !!c.receberImpressoes });
+      if (s.aparelho && rota !== '/imprimir/receber') return resp(res, 403, { erro: 'aparelho pareado só imprime' });
       if (req.method === 'GET' && rota === '/bancada/google-cliente') {
         const g = google();
         return g ? resp(res, 200, g) : resp(res, 404, { erro: 'a credencial do Google ainda não foi enviada no painel' });
@@ -290,6 +326,17 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
         const b = await lerCorpo(req);
         const r = await marcarEmbalado({ group: String(b.group || ''), video: String(b.video || ''), link: String(b.link || ''), operador: s.usuario, quando: Number(b.quando) || agora() / 1000 });
         return resp(res, 200, r);
+      }
+      if (req.method === 'POST' && rota === '/imprimir/receber') {
+        const u = usuario(s.usuario);
+        if (!c.receberImpressoes || !imprimirRecebido) return resp(res, 403, { erro: 'este computador não está recebendo impressões (painel do Mac: Bancada na rede)' });
+        if (!u || !u.podeImprimir) return resp(res, 403, { erro: `o usuário ${s.usuario} não pode imprimir aqui (marque "pode imprimir aqui" no painel do Mac)` });
+        let b;
+        try { b = await lerCorpo(req, IMPRIMIR_MAX); } catch (e) { return resp(res, 413, { erro: e.message }); }
+        const itens = Array.isArray(b.etiquetas) ? b.etiquetas : [];
+        if (!itens.length || itens.length > IMPRIMIR_ITENS) return resp(res, 400, { erro: `mande de 1 a ${IMPRIMIR_ITENS} etiquetas por vez` });
+        const r = await imprimirRecebido(itens, { usuario: s.usuario, ip: quem, computador: String(b.computador || '').replace(/[^\w .-]/g, '').slice(0, 40) || quem });
+        return resp(res, r.semImpressora ? 503 : 200, r);
       }
       return resp(res, 404, { erro: 'rota desconhecida' });
     } catch (e) {
@@ -329,10 +376,10 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
 
   function estadoPainel() {
     return {
-      ligado: c.ligado, porta: c.porta, endereco: escutando, ipRede: c.ip || ip(), erro, modo: c.modo, nome: nome(),
+      ligado: c.ligado, porta: c.porta, endereco: escutando, receberImpressoes: c.receberImpressoes, ipRede: c.ip || ip(), erro, modo: c.modo, nome: nome(),
       google: (() => { const g = google(); return g ? { final: g.client_id.split('.')[0].slice(-6) } : null; })(),
       resend: (() => { const r = resend(); return r ? { final: String(r.chave).slice(-4), remetente: r.remetente } : null; })(),
-      usuarios: c.usuarios.map((u) => ({ usuario: u.usuario, nome: u.nome || '', email: u.email || '', ativo: !!u.ativo, criadoEm: u.criadoEm || 0, visto: vistos[u.usuario] || null })),
+      usuarios: c.usuarios.map((u) => ({ usuario: u.usuario, nome: u.nome || '', email: u.email || '', ativo: !!u.ativo, podeImprimir: !!u.podeImprimir, aparelhos: (u.aparelhos || []).map((a) => ({ id: a.id, nome: a.nome, criadoEm: a.criadoEm, vistoEm: a.vistoEm || 0 })), criadoEm: u.criadoEm || 0, visto: vistos[u.usuario] || null })),
     };
   }
 
@@ -358,6 +405,15 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
         const email = b.email.trim().toLowerCase();
         if (email && !emailValido(email)) throw new Error('e-mail inválido');
         u.email = email;
+      }
+      if (typeof b.removerAparelho === 'string') {
+        u.aparelhos = (u.aparelhos || []).filter((a) => a.id !== b.removerAparelho);
+        log(`bancada na rede: aparelho ${b.removerAparelho} de ${nome} removido`);
+      }
+      if (typeof b.podeImprimir === 'boolean') {
+        u.podeImprimir = b.podeImprimir;
+        if (!b.podeImprimir) u.aparelhos = [];
+        log(`bancada na rede: ${nome} ${b.podeImprimir ? 'pode' : 'não pode mais'} imprimir neste computador`);
       }
       if (typeof b.ativo === 'boolean') {
         u.ativo = b.ativo;
@@ -404,6 +460,10 @@ function criar({ cfg, salvar, log, lote, marcarEmbalado, ip = ipDaRede, agora = 
     if (b.modo !== undefined) {
       if (b.modo !== 'local' && b.modo !== 'rede') throw new Error('modo: local ou rede');
       if (b.modo !== c.modo) { c.modo = b.modo; religar = true; }
+    }
+    if (typeof b.receberImpressoes === 'boolean' && b.receberImpressoes !== c.receberImpressoes) {
+      c.receberImpressoes = b.receberImpressoes;
+      log(`bancada na rede: receber impressões de outros computadores ${c.receberImpressoes ? 'ligado' : 'desligado'}`);
     }
     if (typeof b.ligado === 'boolean' && b.ligado !== c.ligado) { c.ligado = b.ligado; religar = true; }
     if (b.porta !== undefined) {
