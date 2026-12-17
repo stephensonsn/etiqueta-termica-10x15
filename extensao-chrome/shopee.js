@@ -89,6 +89,12 @@
     return out.filter((p) => p.pacote && !/cancel/i.test(p.status));
   }
 
+  // só vale a etiqueta de envio (waybill): a lista de separação (pick list) sai mesmo sem o envio organizado
+  function liberado(item) {
+    const flags = Object.entries(item || {}).filter(([k, v]) => /waybill/i.test(k) && typeof v === 'boolean');
+    return flags.length ? flags.some(([, v]) => v) : !item.fail_reason && !item.error;
+  }
+
   // quais pacotes a Shopee deixa imprimir agora
   async function podeImprimir(pacotes, loja) {
     if (!pacotes.length) return new Set();
@@ -101,9 +107,7 @@
       catch (e) { await registrar(`não li se pode imprimir: ${e.message}`, true); }
       for (const item of lista) {
         const num = String(item.primary_package_number || item.package_number || '');
-        const flags = Object.entries(item).filter(([k, v]) => /print/i.test(k) && typeof v === 'boolean');
-        const ok = flags.length ? flags.some(([, v]) => v) : !item.fail_reason && !item.error;
-        if (num && ok) pode.add(num);
+        if (num && liberado(item)) pode.add(num);
       }
       // resposta sem lista: vale o rastreio já gerado (envio organizado)
       if (!lista.length) for (const p of parte) if (p.rastreio) pode.add(p.pacote);
@@ -222,8 +226,9 @@
     // todos os pedidos a enviar, inclusive os de etiqueta já impressa: a Shopee pode liberar a etiqueta antes da nota
     try { nfe = await cuidarNfe([...new Set(pacotes.map((p) => p.pedido))]); } catch (e) { await registrar(`não consegui ver as NF-e: ${e.message}`, true); }
     const avisoNfe = nfe.avisos.length ? `Shopee: ${nfe.avisos.join('; ')}.` : null;
+    const aviso = () => [ler('erroEtiqueta', null), avisoNfe].filter(Boolean).join(' ') || null;
     const notas = nfe.pedidas ? `; ${nfe.pedidas} NF-e pedida(s), a etiqueta sai quando a Shopee autorizar` : '';
-    if (!fila.length) { etapa(`${pacotes.length} pacote(s) a enviar; nenhum novo para imprimir${esperando ? ` (${esperando} esperando NF-e ou envio organizado na Shopee)` : ''}${notas}`); gravar('travas', travas); pedir({ tipo: 'pendencia', fonte: 'shopee', texto: avisoNfe }); return; }
+    if (!fila.length) { etapa(`${pacotes.length} pacote(s) a enviar; nenhum novo para imprimir${esperando ? ` (${esperando} esperando NF-e ou envio organizado na Shopee)` : ''}${notas}`); gravar('travas', travas); pedir({ tipo: 'pendencia', fonte: 'shopee', texto: aviso() }); return; }
     let falhou = false;
     // um documento por canal de envio
     const porCanal = new Map();
@@ -242,11 +247,12 @@
       } catch (e) {
         await registrar(e.message, true);
         falhou = true;
-        pedir({ tipo: 'pendencia', fonte: 'shopee', texto: [`Shopee: a etiqueta não saiu (${e.message}). Gere pelo "Imprimir" da própria Shopee.`, avisoNfe].filter(Boolean).join(' ') });
+        gravar('erroEtiqueta', `Shopee: a etiqueta não saiu (${e.message}). Gere pelo "Imprimir" da própria Shopee.`);
+        pedir({ tipo: 'pendencia', fonte: 'shopee', texto: aviso() });
       }
     }
     etapa(`${fila.length} pacote(s) enviados à térmica${notas}`);
-    if (!falhou) pedir({ tipo: 'pendencia', fonte: 'shopee', texto: avisoNfe });
+    if (!falhou) { gravar('erroEtiqueta', null); pedir({ tipo: 'pendencia', fonte: 'shopee', texto: aviso() }); }
   }
 
   async function laco() {
@@ -261,6 +267,6 @@
       if (!(ainda && ainda.sou)) { etapa('parou: esta aba não é mais a da automação'); return; }
     }
   }
-  if (globalThis.__TESTE__) globalThis.__shopee = { pacotesDe, acharLink, triagemNfe };
+  if (globalThis.__TESTE__) globalThis.__shopee = { pacotesDe, acharLink, triagemNfe, liberado };
   else laco();
 })();

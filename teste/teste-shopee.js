@@ -10,7 +10,7 @@ const codigo = fs.readFileSync(path.join(__dirname, '..', 'extensao-chrome', 'sh
 const ctx = { __TESTE__: true, location: { pathname: '/portal/sale/order' }, sessionStorage: { getItem: () => null, setItem() {} }, document: {}, chrome: { runtime: { onMessage: { addListener() {} } }, storage: { local: { get: async () => ({}), set: async () => {} } } } };
 ctx.window = ctx; ctx.top = ctx;
 vm.runInNewContext(codigo, ctx);
-const { pacotesDe, acharLink, triagemNfe } = ctx.__shopee;
+const { pacotesDe, acharLink, triagemNfe, liberado } = ctx.__shopee;
 
 const cartao = (status, pacotes, pedido = 111) => ({ order_card: { card_header: { order_sn: 'SN' + pedido }, status_info: { status }, order_ext_info: { order_id: pedido }, package_ext_info_list: pacotes } });
 const pk = (n, extra = {}) => ({ package_number: n, fulfilment_channel_id: 90006, has_tracking: false, ...extra });
@@ -41,6 +41,13 @@ const t = JSON.parse(JSON.stringify(triagemNfe([
 assert.deepStrictEqual(t, { emitir: ['900000000000001'], cadastro: ['900000000000002'], preVenda: ['900000000000003'], recusado: ['900000000000004'] });
 assert.deepStrictEqual(JSON.parse(JSON.stringify(triagemNfe(undefined))), { emitir: [], cadastro: [], preVenda: [], recusado: [] });
 assert.ok(!/Nunca emite NF-e/.test(codigo), 'a Shopee agora emite a NF-e');
+
+// etiqueta liberada: só a de envio conta; a lista de separação sai mesmo sem o envio organizado
+assert.strictEqual(liberado({ can_print_normal_waybill: false, can_print_c2c_waybill: false, can_print_pick_list: true, can_print_packing_list: false }), false);
+assert.strictEqual(liberado({ can_print_normal_waybill: true, can_print_pick_list: true }), true);
+assert.strictEqual(liberado({ can_print_c2c_waybill: true }), true);
+assert.strictEqual(liberado({ primary_package_number: 'X' }), true, 'sem flags e sem erro: libera');
+assert.strictEqual(liberado({ fail_reason: 'sem rastreio' }), false);
 
 // manifesto: Shopee carrega o robô só na lista de pedidos e o ícone em toda a Central do Vendedor
 const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'extensao-chrome', 'manifest.json'), 'utf8'));
