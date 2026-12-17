@@ -127,7 +127,7 @@
   }
   const fim = (id) => `…${String(id).slice(-6)}`;
 
-  // pedidos sem etiqueta liberada: emite a NF-e dos que estão com "Emitir NF-e". Devolve avisos para a pessoa.
+  // pedidos a enviar: emite a NF-e dos que estão com "Emitir NF-e". Devolve avisos para a pessoa.
   async function cuidarNfe(pedidos) {
     const out = { pedidas: 0, avisos: [] };
     const travas = ler('nfe', {});
@@ -219,8 +219,8 @@
     const fila = novos.filter((p) => pode.has(p.pacote)).slice(0, MAX_IMPRIMIR);
     const esperando = novos.length - novos.filter((p) => pode.has(p.pacote)).length;
     let nfe = { pedidas: 0, avisos: [] };
-    const semEtiqueta = [...new Set(novos.filter((p) => !pode.has(p.pacote)).map((p) => p.pedido))];
-    try { nfe = await cuidarNfe(semEtiqueta); } catch (e) { await registrar(`não consegui ver as NF-e: ${e.message}`, true); }
+    // todos os pedidos a enviar, inclusive os de etiqueta já impressa: a Shopee pode liberar a etiqueta antes da nota
+    try { nfe = await cuidarNfe([...new Set(pacotes.map((p) => p.pedido))]); } catch (e) { await registrar(`não consegui ver as NF-e: ${e.message}`, true); }
     const avisoNfe = nfe.avisos.length ? `Shopee: ${nfe.avisos.join('; ')}.` : null;
     const notas = nfe.pedidas ? `; ${nfe.pedidas} NF-e pedida(s), a etiqueta sai quando a Shopee autorizar` : '';
     if (!fila.length) { etapa(`${pacotes.length} pacote(s) a enviar; nenhum novo para imprimir${esperando ? ` (${esperando} esperando NF-e ou envio organizado na Shopee)` : ''}${notas}`); gravar('travas', travas); pedir({ tipo: 'pendencia', fonte: 'shopee', texto: avisoNfe }); return; }

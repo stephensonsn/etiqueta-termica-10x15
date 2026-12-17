@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Etiqueta Térmica 10x15 - impressão direta",
-  "version": "1.17.0",
+  "version": "1.17.1",
   "description": "TikTok Shop, Mercado Livre e Shopee num grupo só (Automação): manda as etiquetas novas para a ponte local imprimir, sem mexer nas abas da pessoa.",
   "content_scripts": [
     {
