@@ -245,7 +245,7 @@ function pedir(porta, metodo, rota, corpo, cab = {}) {
     r = await pedir(P3, 'POST', '/bancada/esqueci', { usuario: 'caio' });
     assert.equal(r.status, 502); assert.match(r.json.erro, /tente de novo/);
     assert.ok(!logs.join('\n').includes(CHAVE) && !logs.join('\n').includes(codigo), 'log sem chave e sem código');
-    assert.equal((fs.statSync(path.join(dados, 'resend.json')).mode & 0o777), 0o600);
+    if (process.platform !== 'win32') assert.equal((fs.statSync(path.join(dados, 'resend.json')).mode & 0o777), 0o600, 'chave só para o dono'); // Windows não tem permissão Unix
     e = await b3.configurar({ resend: null });
     assert.equal(e.resend, null);
     await b3.configurar({ ligado: false });
