@@ -10,7 +10,7 @@ const codigo = fs.readFileSync(path.join(__dirname, '..', 'extensao-chrome', 'sh
 const ctx = { __TESTE__: true, location: { pathname: '/portal/sale/order' }, sessionStorage: { getItem: () => null, setItem() {} }, document: {}, chrome: { runtime: { onMessage: { addListener() {} } }, storage: { local: { get: async () => ({}), set: async () => {} } } } };
 ctx.window = ctx; ctx.top = ctx;
 vm.runInNewContext(codigo, ctx);
-const { pacotesDe, acharLink } = ctx.__shopee;
+const { pacotesDe, acharLink, triagemNfe } = ctx.__shopee;
 
 const cartao = (status, pacotes, pedido = 111) => ({ order_card: { card_header: { order_sn: 'SN' + pedido }, status_info: { status }, order_ext_info: { order_id: pedido }, package_ext_info_list: pacotes } });
 const pk = (n, extra = {}) => ({ package_number: n, fulfilment_channel_id: 90006, has_tracking: false, ...extra });
@@ -30,6 +30,18 @@ assert.strictEqual(lista[0].grupo, 0, 'sem grupo de envio vale 0, como a página
 assert.strictEqual(acharLink({ list: [{ file_link: 'https://arquivo.exemplo/x.zip' }] }), 'https://arquivo.exemplo/x.zip');
 assert.strictEqual(acharLink({ status: 'gerando' }), '');
 
+// NF-e: só emite o que a Shopee libera; cadastro fiscal incompleto e pré-venda ficam com a pessoa
+const t = JSON.parse(JSON.stringify(triagemNfe([
+  { order_id: 900000000000001, can_issue_nfe_invoice: true, incomplete_tax_info_item_id_list: [], pre_order_ship_by_date_alert: false },
+  { order_id: 900000000000002, can_issue_nfe_invoice: true, incomplete_tax_info_item_id_list: [123], pre_order_ship_by_date_alert: false },
+  { order_id: 900000000000003, can_issue_nfe_invoice: true, incomplete_tax_info_item_id_list: [], pre_order_ship_by_date_alert: true },
+  { order_id: 900000000000004, can_issue_nfe_invoice: false, incomplete_tax_info_item_id_list: [] },
+  { can_issue_nfe_invoice: true },
+])));
+assert.deepStrictEqual(t, { emitir: ['900000000000001'], cadastro: ['900000000000002'], preVenda: ['900000000000003'], recusado: ['900000000000004'] });
+assert.deepStrictEqual(JSON.parse(JSON.stringify(triagemNfe(undefined))), { emitir: [], cadastro: [], preVenda: [], recusado: [] });
+assert.ok(!/Nunca emite NF-e/.test(codigo), 'a Shopee agora emite a NF-e');
+
 // manifesto: Shopee carrega o robô só na lista de pedidos e o ícone em toda a Central do Vendedor
 const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'extensao-chrome', 'manifest.json'), 'utf8'));
 const scripts = (arq) => m.content_scripts.filter((c) => c.js.includes(arq)).flatMap((c) => c.matches);
@@ -37,4 +49,4 @@ assert.deepStrictEqual(scripts('shopee.js'), ['https://seller.shopee.com.br/port
 assert.deepStrictEqual(scripts('painel-shopee.js'), ['https://seller.shopee.com.br/*']);
 assert.ok(scripts('aviso-automacao.js').includes('https://seller.shopee.com.br/portal/sale/order*'));
 assert.ok(m.host_permissions.includes('https://seller.shopee.com.br/*'));
-console.log('ok: shopee (cartões, link e manifesto)');
+console.log('ok: shopee (cartões, link, NF-e e manifesto)');

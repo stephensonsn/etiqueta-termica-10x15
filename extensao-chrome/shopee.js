@@ -8,7 +8,10 @@
 //      "Térmica ZPL" (create_sd_jobs, ZIP com etiqueta ZPL), espera ficar pronto (get_sd_job),
 //      baixa pelo link (download_sd_job_filelink) e manda o ZIP para a ponte imprimir;
 //   4. a ponte fora, pausada ou sem impressora: o ZIP cai em Downloads (a vigia imprime depois).
-// Nunca emite NF-e nem organiza o envio: pedido que ainda não pode imprimir fica esperando a pessoa.
+// NF-e (17/12/2026, a pedido do usuário): pedido com o botão "Emitir NF-e" tem a nota emitida pela mesma
+// chamada que o botão usa (issue_nfe_invoice). Antes pergunta à Shopee se pode (batch_can_issue_nfe_invoice):
+// produto com cadastro fiscal incompleto ou pré-venda não emite e vira aviso para a pessoa. Na rodada
+// seguinte, com a nota autorizada, a etiqueta sai sozinha. Nunca organiza o envio.
 (() => {
   'use strict';
   if (!globalThis.__TESTE__ && !/^\/portal\/sale\/order/.test(location.pathname)) return;
@@ -20,6 +23,9 @@
   const RECARREGAR = 30;              // rodadas até recarregar a página (sessão da Shopee fresca)
   const CH = 'etiqueta-termica-sp';
   const ARQUIVO = { file_type: 'ZIP', file_name: 'Etiqueta de Envio (ZPL) + Declaração', file_contents: [9, 10] };
+  const MAX_NFE = 10;                 // notas pedidas por rodada
+  const TRAVA_NFE = 10 * 60 * 1000;   // nota pedida: espera a Shopee autorizar antes de pedir de novo
+  const BOTAO_EMITIR = 3;             // tipo do botão "Emitir NF-e" (mapeado no código da página)
 
   const pedir = (msg) => new Promise((ok) => { try { chrome.runtime.sendMessage(msg, (r) => { void (chrome.runtime && chrome.runtime.lastError); ok(r); }); } catch (_) { ok(undefined); } });
   const esperar = async (ms) => { if ((await pedir({ tipo: 'dormir', ms })) === true) return; await new Promise((ok) => setTimeout(ok, ms)); };
@@ -105,6 +111,62 @@
     return pode;
   }
 
+  // ---------- NF-e ----------
+  // separa, pela resposta do batch_can_issue_nfe_invoice, o que emite do que precisa da pessoa
+  function triagemNfe(lista) {
+    const r = { emitir: [], cadastro: [], preVenda: [], recusado: [] };
+    for (const x of lista || []) {
+      const id = String(x.order_id || '');
+      if (!id) continue;
+      if ((x.incomplete_tax_info_item_id_list || []).length) r.cadastro.push(id);
+      else if (x.pre_order_ship_by_date_alert) r.preVenda.push(id);
+      else if (x.can_issue_nfe_invoice) r.emitir.push(id);
+      else r.recusado.push(id);
+    }
+    return r;
+  }
+  const fim = (id) => `…${String(id).slice(-6)}`;
+
+  // pedidos sem etiqueta liberada: emite a NF-e dos que estão com "Emitir NF-e". Devolve avisos para a pessoa.
+  async function cuidarNfe(pedidos) {
+    const out = { pedidas: 0, avisos: [] };
+    const travas = ler('nfe', {});
+    const agora = Date.now();
+    for (const k of Object.keys(travas)) if (agora - travas[k] > TRAVA_NFE) delete travas[k];
+    const ids = pedidos.filter((id) => id && !travas[id]);
+    if (!ids.length) return out;
+    const semNota = [];
+    for (let i = 0; i < ids.length; i += 20) {
+      const d = await api('POST', '/api/v4/invoice/seller/batch_get_nfe_invoice_button_type', { order_id_list: ids.slice(i, i + 20).map(Number) });
+      for (const b of d.list || []) if (Number(b.btn_type) === BOTAO_EMITIR) semNota.push(String(b.order_id));
+    }
+    if (!semNota.length) return out;
+    const lista = [];
+    for (let i = 0; i < semNota.length; i += 20) {
+      lista.push(...((await api('POST', '/api/v3/shipment/batch_can_issue_nfe_invoice', { order_id_list: semNota.slice(i, i + 20).map(Number) })).nfe_invoice_list || []));
+    }
+    const t = triagemNfe(lista);
+    for (const id of t.cadastro) out.avisos.push(`pedido ${fim(id)} sem NF-e: falta dado fiscal do produto no cadastro da Shopee`);
+    for (const id of t.preVenda) out.avisos.push(`pedido ${fim(id)} é pré-venda: emita a NF-e na Shopee quando for enviar`);
+    for (const id of t.recusado) out.avisos.push(`pedido ${fim(id)}: a Shopee não deixou emitir a NF-e agora`);
+    for (const id of t.emitir.slice(0, MAX_NFE)) {
+      if (parado) break;
+      travas[id] = Date.now();
+      gravar('nfe', travas);
+      etapa(`emitindo a NF-e do pedido ${fim(id)}`);
+      try {
+        const d = await api('POST', '/api/v3/shipment/issue_nfe_invoice', { invoice_type: 1, order_id: Number(id) });
+        if (d.error_reason) { out.avisos.push(`pedido ${fim(id)}: NF-e recusada (${String(d.error_reason).slice(0, 120)})`); await registrar(`NF-e recusada no pedido ${fim(id)}: ${d.error_reason}`, true); continue; }
+        out.pedidas++;
+        await registrar(`NF-e pedida: pedido ${fim(id)}`);
+      } catch (e) {
+        delete travas[id]; gravar('nfe', travas); // falha de rede: tenta na próxima rodada
+        await registrar(`NF-e do pedido ${fim(id)} não foi pedida: ${e.message}`, true);
+      }
+    }
+    return out;
+  }
+
   // documento "Térmica ZPL" dos pacotes (mesmo canal), já baixado como ZIP
   async function gerarZip(pacotes, loja) {
     const d = await api('POST', '/api/v3/logistics/create_sd_jobs', {
@@ -156,7 +218,13 @@
     const pode = await podeImprimir(novos, loja);
     const fila = novos.filter((p) => pode.has(p.pacote)).slice(0, MAX_IMPRIMIR);
     const esperando = novos.length - novos.filter((p) => pode.has(p.pacote)).length;
-    if (!fila.length) { etapa(`${pacotes.length} pacote(s) a enviar; nenhum novo para imprimir${esperando ? ` (${esperando} esperando NF-e ou envio organizado na Shopee)` : ''}`); gravar('travas', travas); return; }
+    let nfe = { pedidas: 0, avisos: [] };
+    const semEtiqueta = [...new Set(novos.filter((p) => !pode.has(p.pacote)).map((p) => p.pedido))];
+    try { nfe = await cuidarNfe(semEtiqueta); } catch (e) { await registrar(`não consegui ver as NF-e: ${e.message}`, true); }
+    const avisoNfe = nfe.avisos.length ? `Shopee: ${nfe.avisos.join('; ')}.` : null;
+    const notas = nfe.pedidas ? `; ${nfe.pedidas} NF-e pedida(s), a etiqueta sai quando a Shopee autorizar` : '';
+    if (!fila.length) { etapa(`${pacotes.length} pacote(s) a enviar; nenhum novo para imprimir${esperando ? ` (${esperando} esperando NF-e ou envio organizado na Shopee)` : ''}${notas}`); gravar('travas', travas); pedir({ tipo: 'pendencia', fonte: 'shopee', texto: avisoNfe }); return; }
+    let falhou = false;
     // um documento por canal de envio
     const porCanal = new Map();
     for (const p of fila) { if (!porCanal.has(p.canal)) porCanal.set(p.canal, []); porCanal.get(p.canal).push(p); }
@@ -173,11 +241,12 @@
         else { baixar(zip); await registrar(`ponte não recebeu (${(r && r.erro) || 'sem resposta'}); arquivo em Downloads`, true); }
       } catch (e) {
         await registrar(e.message, true);
-        pedir({ tipo: 'pendencia', fonte: 'shopee', texto: `Shopee: a etiqueta não saiu (${e.message}). Gere pelo "Imprimir" da própria Shopee.` });
+        falhou = true;
+        pedir({ tipo: 'pendencia', fonte: 'shopee', texto: [`Shopee: a etiqueta não saiu (${e.message}). Gere pelo "Imprimir" da própria Shopee.`, avisoNfe].filter(Boolean).join(' ') });
       }
     }
-    etapa(`${fila.length} pacote(s) enviados à térmica`);
-    pedir({ tipo: 'pendencia', fonte: 'shopee', texto: null });
+    etapa(`${fila.length} pacote(s) enviados à térmica${notas}`);
+    if (!falhou) pedir({ tipo: 'pendencia', fonte: 'shopee', texto: avisoNfe });
   }
 
   async function laco() {
@@ -192,6 +261,6 @@
       if (!(ainda && ainda.sou)) { etapa('parou: esta aba não é mais a da automação'); return; }
     }
   }
-  if (globalThis.__TESTE__) globalThis.__shopee = { pacotesDe, acharLink };
+  if (globalThis.__TESTE__) globalThis.__shopee = { pacotesDe, acharLink, triagemNfe };
   else laco();
 })();
