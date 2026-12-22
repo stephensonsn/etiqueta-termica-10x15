@@ -12,7 +12,8 @@
 (() => {
   'use strict';
   const NA_LISTA = /\/vendas\/omni\/lista/.test(location.pathname);
-  const NA_NOTA = /\/invoices\/order\//.test(location.pathname);
+  // 22/12/2026: depois de emitir, o ML termina em /invoices/sku/invoice/<n>/status; sem entrar nela, a aba só voltava 3 min depois
+  const NA_NOTA = /\/invoices\/(order|sku)\//.test(location.pathname);
   if (!globalThis.__TESTE__ && !NA_LISTA && !NA_NOTA) return;
 
   const ABAS = ['TAB_TODAY', 'TAB_NEXT_DAYS'];
@@ -44,6 +45,9 @@
   const etapa = (t) => { try { document.documentElement.setAttribute('data-etiqueta-ml', `${new Date().toTimeString().slice(0, 8)} ${t}`); chrome.storage.local.set({ mlEtapa: { t, quando: Date.now() } }); } catch (_) { /* nada */ } };
 
   // ---------- leitura da lista ----------
+  // 22/12/2026: o ML trocou o botão "Emitir NF-e" por "Emitir nota fiscal"; aceita os dois nomes
+  const EMITIR = /^Emitir (NF-?e|nota fiscal)$/i;
+  const mesmoRotulo = (txt, rotulo) => (rotulo instanceof RegExp ? rotulo.test(txt) : txt === rotulo);
   function situacao(t) {
     if (/venda cancelada|cancelad[ao]\. n[ãa]o envi/i.test(t)) return 'cancelada';
     if (/devolu[çc][ãa]o/i.test(t) && !/pronta|imprimir/i.test(t)) return 'devolucao';
@@ -58,8 +62,8 @@
     const envio = (t.match(/Identificador do envio:\s*#?(\d{8,14})/i) || [])[1] || '';
     const links = [...row.querySelectorAll('a')].map((a) => a.href || a.getAttribute && a.getAttribute('href') || '').filter(Boolean);
     const pedidosLink = links.map((h) => (h.match(/\/order\/(\d{10,20})/) || [])[1]).filter(Boolean);
-    const botao = (rotulo) => [...row.querySelectorAll('a, button')].find((b) => texto(b) === rotulo && !/disabled/.test(String(b.className || '')) && !b.disabled);
-    const emitir = botao('Emitir NF-e');
+    const botao = (rotulo) => [...row.querySelectorAll('a, button')].find((b) => mesmoRotulo(texto(b), rotulo) && !/disabled/.test(String(b.className || '')) && !b.disabled);
+    const emitir = botao(EMITIR);
     const fiscal = botao('Adicionar dados fiscais');
     const titulo = (t.split('\n').map((x) => x.trim()).find((x) => /^(Kit|Mini|Squishy|Pacote|[A-ZÁ-Ú][a-zá-ú]+ )/.test(x) && x.length > 15 && !/^(Etiqueta|Pronta|Anúncio|Para enviar|Você|Identificador|Não afeta|Iniciar|Logo|Adicione|O comprador)/.test(x)) || '').slice(0, 120);
     // comprador do cartão: o ML escreve apelido, nome e apelido de novo (03/12/2026: a etiqueta sai no nome de
@@ -92,12 +96,12 @@
     const d = (b && b.data) || {};
     const idf = d.identificationData || {}, st = d.statusActionsData || {}, prod = d.productData || {};
     const acoes = [st.primaryAction, ...(((st.secondaryActions || {}).actions) || [])].filter(Boolean);
-    const acao = (rotulo) => acoes.find((a) => String(a.text || '').trim() === rotulo && !a.disabled);
+    const acao = (rotulo) => acoes.find((a) => mesmoRotulo(String(a.text || '').trim(), rotulo) && !a.disabled);
     const t = [st.status, st.description, ...acoes.map((a) => a.text)].filter(Boolean).join('\n');
     const venda = digitos(idf.id);
     const envio = idf.shipmentId ? String(idf.shipmentId) : '';
     const daLinha = String(b.id || '').match(/\d{10,20}/g) || [];
-    const emitir = acao('Emitir NF-e'), fiscal = acao('Adicionar dados fiscais');
+    const emitir = acao(EMITIR), fiscal = acao('Adicionar dados fiscais');
     const comprador = (idf.buyer || {}).name || '', nick = (idf.buyer || {}).nickName || '';
     return {
       venda, envio, situacao: situacao(t), titulo: String(prod.label || '').slice(0, 120), nick: nick === comprador ? '' : nick, comprador: comprador.slice(0, 80),
@@ -172,7 +176,8 @@
       const tr = travas[c.venda];
       return !tr || (tr.n < MAX_TENTATIVAS_NFE && agora - tr.quando > TRAVA_NFE);
     });
-    const parados = lista.filter((c) => c.situacao === 'emitir' && (travas[c.venda] || {}).n >= MAX_TENTATIVAS_NFE);
+    // sem o link do botão (o ML mudou a tela) também vira aviso, para não ficar parada sem ninguém saber
+    const parados = lista.filter((c) => c.situacao === 'emitir' && ((travas[c.venda] || {}).n >= MAX_TENTATIVAS_NFE || !/^https:\/\/[a-z]+\.mercadolivre\.com\.br\//.test(c.urlEmitir)));
     const fiscais = lista.filter((c) => c.situacao === 'fiscal').map((c) => ({
       pedido: c.venda, motivo: 'Anúncio sem dados fiscais: adicione NCM e origem para emitir a NF-e', quando: agora,
       produtos: [{ id: 'ml-' + c.venda, nome: c.titulo || `Venda ${c.venda}`, url: c.urlFiscal }],
@@ -202,7 +207,7 @@
     const voltar = () => { gravar('-emitindo', null); irPara(urlAba(em.aba || 'TAB_TODAY')); };
     if (!em.clicado) {
       let bt = null;
-      for (let i = 0; i < 40 && !bt; i++) { bt = [...document.querySelectorAll('main button')].reverse().find((b) => texto(b) === 'Emitir NF-e' && !b.disabled); if (!bt) await esperar(500); }
+      for (let i = 0; i < 40 && !bt; i++) { bt = [...document.querySelectorAll('main button')].reverse().find((b) => EMITIR.test(texto(b)) && !b.disabled); if (!bt) await esperar(500); }
       if (!bt) { mostrar(`venda ${em.venda}: a página da nota não abriu o botão Emitir NF-e`, true); await pendencia(`Venda ${em.venda}: não consegui emitir a NF-e (página mudou ou pediu dado). Emita à mão.`); await esperar(3000); return voltar(); }
       gravar('-emitindo', { ...em, clicado: Date.now() });
       mostrar(`emitindo a NF-e da venda ${em.venda}…`);
@@ -270,7 +275,7 @@
     }
     // pendências de dado fiscal e notas que não saíram
     await chrome.storage.local.set({ mlFiscais: d.fiscais, mlConferencia: { res: r && r.ok ? 'ok' : 'sem-ponte', quando: Date.now() } });
-    if (d.parados.length) await pendencia(`${d.parados.length} venda(s) sem NF-e depois de ${MAX_TENTATIVAS_NFE} tentativas: ${d.parados.map((c) => c.venda).join(', ')}`);
+    if (d.parados.length) await pendencia(`${d.parados.length} venda(s) sem NF-e emitida sozinha (${MAX_TENTATIVAS_NFE} tentativas ou botão não reconhecido); emita à mão: ${d.parados.map((c) => c.venda).join(', ')}`);
     else await pendencia(null);
     // comprador e apelido de cada envio: a busca da Fila acha a etiqueta por eles
     // (os produtos vêm pela API da mesma aba: o cartão desenhado não traz SKU nem quantidade)

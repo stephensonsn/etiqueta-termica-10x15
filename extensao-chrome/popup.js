@@ -124,7 +124,11 @@ desenharMl();
 // Pausar = só a impressão: a etiqueta chega (e a nota é emitida), mas espera na Fila de impressão.
 // Retomar não imprime as que esperaram: o botão "Imprimir as N" faz isso quando a pessoa quiser.
 const CANAIS = [['mercadoLivre', 'Mercado Livre'], ['tiktok', 'TikTok'], ['shopee', 'Shopee']];
-let impEstado = null, impOcupado = false;
+// 22/12/2026: a loja desligada em Configurações aparecia aqui como "Imprime sozinho", porque só a pausa era
+// lida. Desligada, a chave fica apagada e leva para Configurações (só o app liga e desliga a loja).
+const CHAVES_LOJA = { mercadoLivre: 'mlAuto', tiktok: 'ttAuto', shopee: 'spAuto' };
+let impEstado = null, impOcupado = false, lojasLigadas = null;
+const desligadaNoApp = (canal) => !!(canal && lojasLigadas && !lojasLigadas[canal] && !(impEstado && impEstado.pausa[canal])); // pausada também para a loja: a pausa vale primeiro
 async function impApi(metodo, rota, corpo) {
   const r = await fetch(APP + rota, { method: metodo, cache: 'no-store', headers: corpo ? { 'content-type': 'application/json' } : {}, body: corpo ? JSON.stringify(corpo) : undefined });
   if (!r.ok) throw new Error(`a ponte respondeu ${r.status}`);
@@ -142,8 +146,10 @@ function desenharImpressao() {
   }
   const { pausa, esperando, conferirTudo } = impEstado;
   const nPaus = CANAIS.filter(([c]) => pausa[c]).length;
+  const desl = CANAIS.filter(([c]) => desligadaNoApp(c)).map(([, nome]) => nome);
   const nEsp = CANAIS.reduce((a, [c]) => a + (esperando[c] || 0), 0);
   resumo.textContent = conferirTudo ? 'A Fila está em "Conferir antes": nada sai sozinho.'
+    : desl.length ? `Desligada em Configurações: ${desl.join(', ')}.`
     : nPaus === 0 ? 'Imprimindo sozinha nos 3 canais.'
     : nPaus === 3 ? `Pausada nos 3 canais${nEsp ? ` · ${nEsp} esperando` : ''}.`
     : `Parcial: ${nPaus} de 3 pausado(s)${nEsp ? ` · ${nEsp} esperando` : ''}.`;
@@ -156,16 +162,17 @@ function desenharImpressao() {
 function linhaCanal(nome, canal, esperam) {
   const li = document.createElement('li');
   const pausado = !!(canal && impEstado && impEstado.pausa[canal]);
-  li.className = 'canal' + (pausado ? ' pausado' : '');
+  const desl = desligadaNoApp(canal);
+  li.className = 'canal' + (pausado || desl ? ' pausado' : '');
   const n = document.createElement('span'); n.className = 'canal-nome'; n.textContent = nome;
   const est = document.createElement('span'); est.className = 'canal-est';
-  est.textContent = !canal ? 'Sem resposta da ponte' : pausado ? `Pausado${esperam ? ` · ${esperam} esperando na fila` : ': guarda na fila'}` : `Imprime sozinho${esperam ? ` · ${esperam} na fila` : ''}`;
+  est.textContent = !canal ? 'Sem resposta da ponte' : desl ? 'Desligado: não emite nota nem imprime. Toque para ligar em Configurações' : pausado ? `Pausado${esperam ? ` · ${esperam} esperando na fila` : ': guarda na fila'}` : `Imprime sozinho${esperam ? ` · ${esperam} na fila` : ''}`;
   const chave = document.createElement('button');
   chave.type = 'button'; chave.className = 'chave'; chave.setAttribute('role', 'switch');
-  chave.setAttribute('aria-checked', String(!!canal && !pausado));
-  chave.setAttribute('aria-label', `Impressão automática do ${nome}: ${pausado ? 'pausada' : 'ligada'}`);
+  chave.setAttribute('aria-checked', String(!!canal && !pausado && !desl));
+  chave.setAttribute('aria-label', `Impressão automática do ${nome}: ${desl ? 'desligada em Configurações' : pausado ? 'pausada' : 'ligada'}`);
   chave.disabled = !canal || impOcupado;
-  chave.onclick = () => mudarPausa({ [canal]: !pausado });
+  chave.onclick = () => (desl ? abrir('/configuracoes') : mudarPausa({ [canal]: !pausado }));
   li.append(n, chave, est);
   if (canal && esperam > 0) {
     const b = document.createElement('button');
@@ -189,6 +196,7 @@ async function mudarPausa(pausa) {
 }
 async function lerImpressao() {
   if (impOcupado) return;
+  try { const r = await chrome.storage.local.get(Object.values(CHAVES_LOJA)); lojasLigadas = Object.fromEntries(Object.entries(CHAVES_LOJA).map(([c, k]) => [c, !!(r[k] && r[k].dono)])); } catch (_) { lojasLigadas = null; }
   try { impEstado = await impApi('GET', '/api/impressao'); } catch (_) { impEstado = null; }
   desenharImpressao();
 }

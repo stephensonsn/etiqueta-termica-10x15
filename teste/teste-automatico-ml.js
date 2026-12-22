@@ -132,4 +132,17 @@ assert.ok(/mlLog/.test(fonte) && !/quadro\.style/.test(fonte), 'mensagens da aut
     ['Sem SKU inteiro', '', '', 2, ''],
   ], 'SKU completo, quantidade, variação e anúncio; SKU cortado não vale');
 }
+// 22/12/2026: o ML passou a chamar o botão de "Emitir nota fiscal"
+{
+  const novo = f.lerCartao(cartao(['#2000000000000099', 'Identificador do envio: #40000000099', 'Pronta para emitir NF-e da venda', 'Emitir nota fiscal'],
+    [botao('Emitir nota fiscal', { tag: 'A', href: 'https://myaccount.mercadolivre.com.br/invoices/order/2000000000000099?source=ml' })]));
+  assert.strictEqual(novo.situacao, 'emitir');
+  assert.ok(novo.urlEmitir, 'acha o link do botão Emitir nota fiscal');
+  const dn = f.decidir([novo], [], {}, Date.now());
+  assert.deepStrictEqual([dn.emitir.length, dn.parados.length], [1, 0]);
+  const semLink = { ...novo, urlEmitir: '' };
+  const ds = f.decidir([semLink], [], {}, Date.now());
+  assert.deepStrictEqual([ds.emitir.length, ds.parados.length], [0, 1], 'sem link vira aviso');
+}
+
 console.log('ok Mercado Livre pela extensão: imprime a pronta, emite a NF-e, pendência fiscal, abertos sem cancelada');

@@ -215,5 +215,14 @@ function montar({ agora, ttAuto, mlAuto, versaoDisco = '1.0.0', acessoMl = true,
   await m.tique();
   assert.strictEqual(m.chamadas.reload, 0, 'mesma versão não recarrega');
 
+  // 22/12/2026: login caiu (página de entrada): não recarrega sem parar; de volta à loja, volta ao normal
+  const relogio = { t: 5e9 };
+  m = montar({ agora: relogio, ttAuto: { dono: 'icone', quando: 5e9 - 600000 }, abas: [{ id: 7, groupId: 1, url: 'https://seller-br.tiktok.com/account/login?redirect=x' }] });
+  await m.tique();
+  assert.deepStrictEqual([m.chamadas.update.length, m.local.loginCaiu_tiktok], [0, true], 'login caído avisa e não recarrega');
+  m.abas.get(7).url = 'https://seller-br.tiktok.com/order';
+  await m.tique();
+  assert.deepStrictEqual([m.chamadas.update.length, m.local.loginCaiu_tiktok], [1, false], 'entrou de novo: volta a cuidar da aba');
+
   console.log('ok aba da automação: recarrega quando trava, sem loop, uma aba por loja no grupo Automação');
 })().catch((e) => { console.error(e); process.exit(1); });

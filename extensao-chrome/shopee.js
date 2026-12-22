@@ -1,7 +1,7 @@
 // Shopee: impressão automática pela extensão (16/12/2026), como o Mercado Livre e o TikTok. Roda só na aba
 // própria da automação (grupo "Automação", aberta pelo background) e na conta logada nela.
 //
-// A cada minuto, pelas mesmas chamadas internas que a página "Meus Pedidos" usa (sem clicar na tela):
+// A cada 3 minutos, pelas mesmas chamadas internas que a página "Meus Pedidos" usa (sem clicar na tela):
 //   1. lista os pedidos da aba "A Enviar" (search_order_list_index + get_order_list_card_list);
 //   2. pergunta à Shopee quais pacotes já podem imprimir a etiqueta (can_print_waybill);
 //   3. pacote que pode imprimir e ainda não foi para a térmica (lista da ponte): pede o documento
@@ -15,12 +15,17 @@
 // Envio (17/12/2026, a pedido do usuário): pacote com a nota já emitida e sem rastreio é organizado para
 // postagem na agência, pela mesma chamada do botão "Organizar Envio" (get_drop_off + init_order, modo
 // "dropoff"). Canal só de coleta não é organizado: vira aviso para a pessoa escolher o horário.
+// Recusa (22/12/2026): a Shopee respondeu 403 e a extensão insistiu por quase uma hora, com o site quase sem
+// abrir para a pessoa. Agora, recusada (403, 418 ou 429), para tudo na hora, avisa e espera 15, 30 e depois
+// 60 min antes de tentar de novo. Desligar e ligar em Configurações tenta já.
 (() => {
   'use strict';
   if (!globalThis.__TESTE__ && !/^\/portal\/sale\/order/.test(location.pathname)) return;
   if (window.top !== window) return;
 
-  const INTERVALO = 60 * 1000;
+  const INTERVALO = 3 * 60 * 1000;
+  const RECUSAS = [403, 418, 429];
+  const ESPERAS_RECUSA = [15, 30, 60]; // minutos, na ordem das recusas seguidas
   const MAX_IMPRIMIR = 10;
   const TRAVA = 15 * 60 * 1000;      // pacote pedido: não pede de novo por 15 min (a ponte também guarda)
   const RECARREGAR = 30;              // rodadas até recarregar a página (sessão da Shopee fresca)
@@ -47,9 +52,28 @@
     } catch (_) { /* nada */ }
   }
 
+  // ---------- recusa da Shopee ----------
+  let recusada = 0; // código da recusa nesta rodada; com ele, nenhuma outra chamada sai
+  const proximaEspera = (n) => ESPERAS_RECUSA[Math.min(Math.max(n, 1), ESPERAS_RECUSA.length) - 1] * 60 * 1000;
+  // quanto falta esperar; ligar de novo em Configurações depois da recusa libera na hora
+  function faltaEsperar(rec, spAuto, agora) {
+    if (!rec || !rec.ate || (spAuto && Number(spAuto.quando) > rec.quando)) return 0;
+    return Math.max(0, rec.ate - agora);
+  }
+  const hhmm = (t) => new Date(t).toTimeString().slice(0, 5);
+  async function anotarRecusa(codigo) {
+    const { spRecusa } = await chrome.storage.local.get('spRecusa');
+    const n = ((spRecusa && spRecusa.n) || 0) + 1, quando = Date.now(), ate = quando + proximaEspera(n);
+    await chrome.storage.local.set({ spRecusa: { n, quando, ate, codigo } });
+    await registrar(`a Shopee recusou a leitura (${codigo}); parei e tento às ${hhmm(ate)}`, true);
+    pedir({ tipo: 'pendencia', fonte: 'shopee', texto: `Shopee: recusou a leitura automática (${codigo}). Tento de novo às ${hhmm(ate)}; até lá, emita a NF-e e imprima pela própria Shopee.` });
+  }
+
   // ---------- chamadas internas da Central do Vendedor ----------
   async function api(metodo, caminho, corpo) {
+    if (recusada) throw new Error(`Shopee recusou a leitura (${recusada})`);
     const r = await fetch(caminho, { method: metodo, credentials: 'include', headers: corpo ? { 'content-type': 'application/json' } : {}, body: corpo ? JSON.stringify(corpo) : undefined });
+    if (RECUSAS.includes(r.status)) recusada = r.status;
     if (!r.ok) throw new Error(`Shopee respondeu ${r.status} em ${caminho.split('?')[0]}`);
     const j = await r.json();
     if (j && j.code && j.code !== 0) throw new Error(`Shopee: ${j.user_message || j.message || 'código ' + j.code} (${caminho.split('?')[0]})`);
@@ -244,11 +268,14 @@
 
   // ---------- rodada ----------
   async function rodada() {
-    const { spAuto, pausaCanais } = await chrome.storage.local.get(['spAuto', 'pausaCanais']);
+    const { spAuto, pausaCanais, spRecusa } = await chrome.storage.local.get(['spAuto', 'pausaCanais', 'spRecusa']);
     if (!(spAuto && spAuto.dono)) { etapa('desligada em Configurações'); return; }
     if (pausaCanais && pausaCanais.shopee) { etapa('pausada: nada roda até retomar'); return; }
+    const falta = faltaEsperar(spRecusa, spAuto, Date.now());
+    if (falta) { etapa(`esperando: a Shopee recusou a leitura; tento às ${hhmm(Date.now() + falta)}`); return; }
     etapa('lendo os pedidos a enviar');
     const { indices, cartoes } = await pedidosAEnviar();
+    if (spRecusa) { await chrome.storage.local.remove('spRecusa'); pedir({ tipo: 'pendencia', fonte: 'shopee', texto: null }); }
     const loja = { id: Number((indices[0] || {}).shop_id) || 0, regiao: String((indices[0] || {}).region_id || 'BR').toUpperCase() };
     const pacotes = pacotesDe(cartoes);
     if (!pacotes.length) { etapa('nenhum pedido a enviar'); return; }
@@ -301,13 +328,16 @@
     if (!(sou && sou.sou)) return; // aba da pessoa: só olha, nunca age
     etapa('automação ligada nesta aba');
     for (let n = 1; !parado; n++) {
-      try { await rodada(); } catch (e) { etapa(`erro: ${e.message}`); await registrar(e.message, true); }
-      await esperar(INTERVALO);
+      recusada = 0;
+      try { await rodada(); } catch (e) { etapa(`erro: ${e.message}`); if (!recusada) await registrar(e.message, true); }
+      if (recusada) await anotarRecusa(recusada);
+      // espera em partes de 1 min dando sinal: sem sinal por 3 min o background recarrega a página inteira
+      for (let t = 0; t < INTERVALO && !parado; t += 60000) { await esperar(60000); try { await chrome.storage.local.set({ spSinal: Date.now() }); } catch (_) { /* nada */ } }
       if (n % RECARREGAR === 0 && !parado) { location.reload(); return; }
       const ainda = await pedir({ tipo: 'souAuto', loja: 'shopee' });
       if (!(ainda && ainda.sou)) { etapa('parou: esta aba não é mais a da automação'); return; }
     }
   }
-  if (globalThis.__TESTE__) globalThis.__shopee = { pacotesDe, acharLink, triagemNfe, liberado, aOrganizar };
+  if (globalThis.__TESTE__) globalThis.__shopee = { pacotesDe, acharLink, triagemNfe, liberado, aOrganizar, proximaEspera, faltaEsperar };
   else laco();
 })();

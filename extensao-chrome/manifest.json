@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Etiqueta Térmica 10x15 - impressão direta",
-  "version": "1.18.0",
+  "version": "1.18.2",
   "description": "TikTok Shop, Mercado Livre e Shopee num grupo só (Automação): manda as etiquetas novas para a ponte local imprimir, sem mexer nas abas da pessoa.",
   "content_scripts": [
     {
@@ -37,7 +37,9 @@
       "matches": [
         "https://vendedores.mercadolivre.com.br/vendas/omni/lista*",
         "https://vendedores.mercadolivre.com.br/invoices/order/*",
-        "https://myaccount.mercadolivre.com.br/invoices/order/*"
+        "https://vendedores.mercadolivre.com.br/invoices/sku/*",
+        "https://myaccount.mercadolivre.com.br/invoices/order/*",
+        "https://myaccount.mercadolivre.com.br/invoices/sku/*"
       ],
       "js": [
         "mercadolivre.js"
@@ -77,7 +79,9 @@
         "https://seller-br.tiktok.com/*",
         "https://vendedores.mercadolivre.com.br/vendas/omni/lista*",
         "https://vendedores.mercadolivre.com.br/invoices/order/*",
+        "https://vendedores.mercadolivre.com.br/invoices/sku/*",
         "https://myaccount.mercadolivre.com.br/invoices/order/*",
+        "https://myaccount.mercadolivre.com.br/invoices/sku/*",
         "https://seller.shopee.com.br/portal/sale/order*"
       ],
       "js": [

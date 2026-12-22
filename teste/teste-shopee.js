@@ -117,3 +117,32 @@ console.log('ok: shopee (cartões, link, NF-e e manifesto)');
   assert.strictEqual(abrirAssinaturaShopee(img, cod, 200), null, 'sem as duas linhas: não mexe');
   console.log('ok: Shopee com espaço para escrever no Recebedor e na Assinatura');
 }
+
+// 22/12/2026: recusa (403) para tudo, espera 15/30/60 min e avisa; antes insistia a cada 3 min
+(async () => {
+  const MIN = 60000;
+  const { proximaEspera, faltaEsperar } = ctx.__shopee;
+  assert.deepStrictEqual([1, 2, 3, 9].map((n) => proximaEspera(n) / MIN), [15, 30, 60, 60]);
+  assert.strictEqual(faltaEsperar({ quando: 1000, ate: 5000 }, { quando: 500 }, 2000), 3000);
+  assert.strictEqual(faltaEsperar({ quando: 1000, ate: 5000 }, { quando: 1500 }, 2000), 0, 'religou em Configurações: tenta já');
+  // a aba inteira com relógio falso: 60 min recusada
+  let t = 1e12, chamadas = 0;
+  const horas = [], pend = [], local = { spAuto: { dono: 'app', quando: 1 } }, inicio = t, FIM = t + 60 * MIN;
+  let acabou; const fim = new Promise((ok) => { acabou = ok; });
+  class Rel extends Date { constructor(...a) { super(...(a.length ? a : [t])); } static now() { return t; } }
+  const c = { Date: Rel, setTimeout, console, location: { pathname: '/portal/sale/order', reload() { acabou(); } }, sessionStorage: { getItem: () => null, setItem() {} }, document: { documentElement: { setAttribute() {} } },
+    fetch: async () => { chamadas++; horas.push((t - inicio) / MIN); return { ok: false, status: 403 }; },
+    chrome: { runtime: { onMessage: { addListener() {} }, sendMessage: (m, r) => {
+      if (m.tipo === 'souAuto') return r({ sou: t < FIM || (acabou(), false) });
+      if (m.tipo === 'dormir') { t += m.ms; return r(true); }
+      if (m.tipo === 'pendencia') pend.push(m.texto);
+      r({});
+    } }, storage: { local: { get: async () => ({ ...local }), set: async (o) => { Object.assign(local, o); }, remove: async (k) => { delete local[k]; } } } } };
+  c.window = c; c.top = c;
+  vm.runInNewContext(codigo, c);
+  await fim;
+  assert.deepStrictEqual(horas, [0, 15, 45], 'três leituras em uma hora, uma chamada por vez');
+  assert.strictEqual(local.spRecusa.n, 3, 'recusas seguidas contadas');
+  assert.ok(pend.length === 3 && pend.every((x) => /403/.test(x)), 'avisa a pessoa');
+  console.log('ok Shopee: recusada, recua 15/30/60 min e avisa');
+})().catch((e) => { console.error(e); process.exit(1); });

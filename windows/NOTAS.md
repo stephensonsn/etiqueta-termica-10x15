@@ -10,6 +10,13 @@ Instaladores para **macOS 12+** (`EtiquetaTermica-<versão>.dmg`) e **Windows 10
   - A configuração, o histórico e os dados da bancada (ambiente, vídeos, login do Drive) ficam.
   - A versão anterior vai para backup e volta sozinha se a nova não responder.
 
+## Novidade da 0.5.14
+
+- **NF-e do Mercado Livre volta a sair sozinha.** O site trocou o botão "Emitir NF-e" por "Emitir nota fiscal"; a extensão aceita os dois e avisa se não achar o botão.
+- **Shopee mais leve.** A leitura passou de 1 para 3 minutos. Se a Shopee recusar, a extensão para, avisa e espera 15, 30 e depois 60 minutos, em vez de insistir.
+- **Janelinha da extensão mostra a loja desligada.** Antes, uma loja interrompida ainda aparecia como "Imprime sozinho".
+- **Aviso quando o login da loja cai** no Chrome, sem recarregar a página sem parar.
+
 ## Novidade da 0.5.13
 - **Botão Atualizar no painel.** Em Configurações → Atualização aparecem a versão instalada e a última publicada, com "Atualizar agora" e "Procurar agora". Quando sai uma versão nova, o rodapé da barra lateral avisa "Versão X disponível". O botão baixa, confere a soma, espera a impressão parar (5 minutos sem etiqueta, no máximo 3 horas) e instala; se a nova não responder, a anterior volta sozinha.
 - **O Mac também se atualiza sozinho**, todo dia às 8h, igual ao Windows, pela chave "Atualizar o programa sozinho". No Mac, instale o .dmg da 0.5.13 uma vez à mão; a partir dela, a atualização é pelo botão ou sozinha.

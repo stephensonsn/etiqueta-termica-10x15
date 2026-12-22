@@ -100,7 +100,7 @@ const GRUPO = 'Automação';
 const GRUPOS_ANTIGOS = ['Automação TikTok'];
 const LOJAS_AUTO = {
   tiktok: { chave: 'ttAba', url: URL_PEDIDOS, host: /^https:\/\/seller-br\.tiktok\.com\//, pagina: /^https:\/\/seller-br\.tiktok\.com\/order/, auto: 'ttAuto', sinal: (r) => r.ttAuto && r.ttAuto.quando, recarga: 'ttRecarga', fixadaAntiga: 'https://seller-br.tiktok.com/*' },
-  mercadoLivre: { chave: 'mlAba', url: URL_ML, host: /^https:\/\/[a-z]+\.mercadolivre\.com\.br\//, pagina: /\.mercadolivre\.com\.br\/(vendas\/omni\/lista|invoices\/order)/, auto: 'mlAuto', sinal: (r) => r.mlSinal, recarga: 'mlRecarga' },
+  mercadoLivre: { chave: 'mlAba', url: URL_ML, host: /^https:\/\/[a-z]+\.mercadolivre\.com\.br\//, pagina: /\.mercadolivre\.com\.br\/(vendas\/omni\/lista|invoices\/(order|sku))/, auto: 'mlAuto', sinal: (r) => r.mlSinal, recarga: 'mlRecarga' },
   shopee: { chave: 'spAba', url: URL_SP, host: /^https:\/\/seller\.shopee\.com\.br\//, pagina: /^https:\/\/seller\.shopee\.com\.br\/portal\/sale\/order/, auto: 'spAuto', sinal: (r) => r.spSinal, recarga: 'spRecarga' },
 };
 async function gruposAuto() {
@@ -187,6 +187,18 @@ async function abaTravada(loja, sinal, agora = Date.now()) {
   await chrome.storage.session.set({ [chave]: agora });
   return true;
 }
+// Login caiu (22/12/2026): a loja troca a página pela de entrada. Recarregar não resolve e só repete o pedido:
+// avisa a pessoa uma vez e espera ela entrar. Só olha o endereço, sem os parâmetros (pura, testada).
+const paginaDeLogin = (url) => /^https:\/\/accounts\.shopee\.|\/(login|signin|sign-in)(\/|$)|\/jms\//i.test(String(url || '').split(/[?#]/)[0]);
+const NOMES = { tiktok: 'TikTok Shop', mercadoLivre: 'Mercado Livre', shopee: 'Shopee' };
+async function avisarLogin(loja, caiu) {
+  const chave = `loginCaiu_${loja}`;
+  // sem queda e nada avisado: nada a fazer. Caído, repete a cada minuto (a ponte pode ter reiniciado)
+  if (!caiu && !(await chrome.storage.local.get(chave))[chave]) return;
+  await chrome.storage.local.set({ [chave]: caiu });
+  const texto = caiu ? `${NOMES[loja]}: o login caiu no Chrome. Abra a aba do grupo Automação e entre de novo; enquanto isso, nada é emitido nem impresso.` : null;
+  await fetch(`${PONTE}/api/pendencias/extensao`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fonte: `login-${loja}`, texto }) }).catch(() => {});
+}
 let abrindo = null;
 function garantirAbaAuto() {
   if (abrindo) return abrindo;
@@ -195,12 +207,17 @@ function garantirAbaAuto() {
     for (const loja of Object.keys(LOJAS_AUTO)) {
       const L = LOJAS_AUTO[loja];
       const ligada = !!(reg[L.auto] && reg[L.auto].dono);
-      if (!ligada) { await fecharAbaAuto(loja); continue; }
+      if (!ligada) { await avisarLogin(loja, false); await fecharAbaAuto(loja); continue; }
       const id = await abaAuto(loja);
       // sem acesso ao site do ML o Chrome esconde o endereço das abas e o script não entra: abrir outra
       // aba não adianta (03/12/2026: abria uma nova a cada rodada). Fica só a pendência pedindo o acesso.
       if (!id && loja === 'mercadoLivre' && !(await temAcessoMl())) continue;
       if (id) {
+        let url = '';
+        try { const t = await chrome.tabs.get(id); url = t.url || t.pendingUrl || ''; } catch (_) { /* fechou agora */ }
+        const semLogin = paginaDeLogin(url);
+        await avisarLogin(loja, semLogin);
+        if (semLogin) continue;
         // a aba existe mas parou de dar sinal (página de erro, loja fora do ar, aba congelada): recarrega
         if (await abaTravada(loja, L.sinal(reg))) await chrome.tabs.update(id, { url: L.url });
         continue;
